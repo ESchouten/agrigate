@@ -2,10 +2,11 @@
 #include "BtLink.h"
 
 #include <BluetoothSerial.h>
-#include <esp_gap_ble_api.h>
+#include <esp_gattc_api.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 
 namespace {
 const char* kService = driver::kBle.service;
@@ -114,14 +115,17 @@ bool BtLink::connect() {
     std::lock_guard<std::mutex> g(mu_);
     inbox_.clear();
   }
-  // Bluetooth sometimes fails once and works the next time: three tries, a second apart. After
-  // each failed one the Bluetooth stack restarts, as a power cycle does, so a stack that got
-  // stuck starts clean (Erik 2026-11-16: two presses failed, after a power cycle it worked).
-  for (int i = 0; i < 3; i++) {
-    if (i) delay(1000);
+  // Two tries. Between them the Bluetooth stack restarts, as a power cycle does, so a stack that
+  // got stuck starts clean (Erik 2026-11-16: two presses failed, after a power cycle it worked).
+  // Only a second after the failed try: the stack is still letting go of it, and stopping it
+  // then crashes the M5 (coredump 2026-12-04).
+  for (int i = 0; i < 2; i++) {
+    if (i) {
+      delay(1000);
+      release();
+    }
     if (cancelled && cancelled()) return false;   // the user cancelled: no more tries
     if (classic_ ? connectClassic() : connectBle()) return true;
-    release();
   }
   if (cancelled && cancelled()) return false;
   // Robot moved: search once and retry. A BLE robot stays BLE: no classic search (8 s) then.
@@ -134,23 +138,43 @@ bool BtLink::connect() {
   return false;
 }
 
+// The framework's BLEClient opens a link through this call, with Bluedroid's own way of looking
+// for the robot: listening 30 ms of every 60. A robot shows itself only once every 1.5 s
+// (measured 2026-12-04), so a try often saw nothing with the robot right there. The linker
+// puts this in its place (platformio.ini, --wrap): listening all the time, and a short
+// connection interval (7.5 to 15 ms; 30 to 50 ms by default), so every key and every answer of
+// the robot crosses sooner. Supervision timeout 4 s.
+extern "C" esp_err_t __wrap_esp_ble_gattc_open(esp_gatt_if_t gattc, esp_bd_addr_t address, esp_ble_addr_type_t type, bool direct) {
+  static const esp_ble_conn_params_t how = {
+    .scan_interval = 96, .scan_window = 96, .interval_min = 6, .interval_max = 12,
+    .latency = 0, .supervision_timeout = 400, .min_ce_len = 0, .max_ce_len = 0};
+  esp_ble_gatt_creat_conn_params_t to = {};
+  memcpy(to.remote_bda, address, sizeof to.remote_bda);
+  to.remote_addr_type = type;
+  to.is_direct = direct;
+  to.own_addr_type = (esp_ble_addr_type_t)0xff;   // ours, as the framework's call has it
+  to.phy_mask = ESP_BLE_PHY_1M_PREF_MASK;
+  to.phy_1m_conn_params = &how;
+  return esp_ble_gattc_enh_open(gattc, &to);
+}
+
 bool BtLink::connectBle() {
   startBle();
   if (!client) client = BLEDevice::createClient();
-  // A short connection interval (7.5 to 15 ms; Bluedroid takes 30 to 50 ms by itself), so
-  // every key and every answer of the robot crosses sooner. Supervision timeout 4 s.
-  // A robot in reach answers within a second: 3 s per try.
-  esp_bd_addr_t a;
-  if (sscanf(address_.c_str(), "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx", &a[0], &a[1], &a[2], &a[3], &a[4], &a[5]) == 6)
-    esp_ble_gap_set_prefer_conn_params(a, 6, 12, 0, 400);
+  // 5 s per try: three times the robot shows itself.
   uint32_t t0 = millis();
-  if (!client->connect(BLEAddress(address_.c_str()), BLE_ADDR_TYPE_PUBLIC, 3000))
-    return failed(millis() - t0 >= 2900 ? "BLE: no connection within 3 s (robot busy with another device, or out of reach?)" : "BLE: connection refused");
+  if (!client->connect(BLEAddress(address_.c_str()), BLE_ADDR_TYPE_PUBLIC, 5000))
+    return failed(millis() - t0 >= 4900 ? "BLE: no connection within 5 s (robot busy with another device, or out of reach?)" : "BLE: connection refused");
+  char took[40];
+  snprintf(took, sizeof took, "BLE: link after %u ms", unsigned(millis() - t0));
+  if (log) log(took);
   BLERemoteService* svc = client->getService(BLEUUID(kService));
-  if (!svc) { client->disconnect(); return failed("BLE: connected, but no serial service"); }
-  rx_ = svc->getCharacteristic(BLEUUID(kRx));
-  BLERemoteCharacteristic* tx = svc->getCharacteristic(BLEUUID(kTx));
-  if (!rx_ || !tx) { client->disconnect(); return failed("BLE: connected, but no serial characteristics"); }
+  BLERemoteCharacteristic* tx = svc ? svc->getCharacteristic(BLEUUID(kTx)) : nullptr;
+  rx_ = svc ? svc->getCharacteristic(BLEUUID(kRx)) : nullptr;
+  if (!rx_ || !tx) {
+    disconnect();
+    return failed(svc ? "BLE: connected, but no serial characteristics" : "BLE: connected, but no serial service");
+  }
   notifyTo = this;
   tx->registerForNotify([](BLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { if (notifyTo) notifyTo->received(d, n); });
   return true;
@@ -180,7 +204,10 @@ void BtLink::disconnect() {
   if (classic_) {
     if (sppStarted && spp.connected(0)) spp.disconnect();
   } else if (client && client->isConnected()) {
+    // Until the link is really gone (the framework only asks for it): a connect right after
+    // would be refused, and a Bluetooth stop would crash on the link still closing.
     client->disconnect();
+    for (uint32_t t0 = millis(); client->isConnected() && millis() - t0 < 1000;) delay(10);
   }
   notifyTo = nullptr;
   rx_ = nullptr;

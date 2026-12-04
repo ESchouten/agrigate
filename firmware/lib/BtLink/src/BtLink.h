@@ -37,9 +37,9 @@ class BtLink : public driver::Transport {
   // taken (the M5 turns its wifi off here, and on again after).
   static std::function<void()> makeRoom;
   // Called as a connect starts: wifi that is still looking for its network shares the radio and
-  // makes BLE miss its 3 s (the M5 stops that search here).
+  // makes BLE miss the robot (the M5 stops that search here).
   static std::function<void()> quiet;
-  // Optional: where each failed try says what went wrong (the M5's log).
+  // Optional: where each try says how it went (the M5's log).
   static std::function<void(const char*)> log;
 
   // address: the robot's address, or "" to search for one; classic: how it was found.
