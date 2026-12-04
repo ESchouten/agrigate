@@ -116,24 +116,24 @@ bool BtLink::connect() {
     std::lock_guard<std::mutex> g(mu_);
     inbox_.clear();
   }
-  // Two tries, a second apart. A try that did not hear the robot is simply tried again. One that
-  // was refused at once means the Bluetooth stack is stuck on our side: it restarts first, as a
-  // power cycle does. Never right after a try: the stack is still letting go of it then, and
-  // stopping it crashes the M5 (coredump 2026-12-04).
-  for (int i = 0; i < 2; i++) {
-    if (i) {
-      delay(1000);
-      if (stuck) release();
-    }
-    if (cancelled && cancelled()) return false;   // the user cancelled: no more tries
-    if (classic_ ? connectClassic() : connectBle()) return true;
+  // One long try: giving up early and starting again only loses time, and hears nothing in
+  // between (Erik 2026-12-04). Only a try refused at once, the Bluetooth stack stuck on our
+  // side, gets a second one, after the stack restarted as a power cycle does. A second later,
+  // not at once: the stack is still letting go of the try then, and stopping it crashes the M5
+  // (coredump 2026-12-04).
+  auto link = [this] { return classic_ ? connectClassic() : connectBle(); };
+  if (link()) return true;
+  if (stuck && !(cancelled && cancelled())) {
+    delay(1000);
+    release();
+    if (link()) return true;
   }
   if (cancelled && cancelled()) return false;
   // Robot moved: search once and retry. A BLE robot stays BLE: no classic search (8 s) then.
   std::string keepAddress = address_;
   bool keepClassic = classic_;
   address_.clear();
-  if (search(keepClassic) && (classic_ ? connectClassic() : connectBle())) return true;
+  if (search(keepClassic) && link()) return true;
   address_ = keepAddress;
   classic_ = keepClassic;
   return false;
@@ -162,11 +162,11 @@ extern "C" esp_err_t __wrap_esp_ble_gattc_open(esp_gatt_if_t gattc, esp_bd_addr_
 bool BtLink::connectBle() {
   startBle();
   if (!client) client = BLEDevice::createClient();
-  // 5 s per try: three times the robot shows itself.
+  // 8 s: five times the robot shows itself. A robot that is there links at the first.
   uint32_t t0 = millis();
-  if (!client->connect(BLEAddress(address_.c_str()), BLE_ADDR_TYPE_PUBLIC, 5000)) {
-    stuck = millis() - t0 < 4900;
-    return failed(stuck ? "BLE: connection refused" : "BLE: no connection within 5 s (robot busy with another device, or out of reach?)");
+  if (!client->connect(BLEAddress(address_.c_str()), BLE_ADDR_TYPE_PUBLIC, 8000)) {
+    stuck = millis() - t0 < 7900;
+    return failed(stuck ? "BLE: connection refused" : "BLE: no connection within 8 s (robot busy with another device, or out of reach?)");
   }
   char took[40];
   snprintf(took, sizeof took, "BLE: link after %u ms", unsigned(millis() - t0));
