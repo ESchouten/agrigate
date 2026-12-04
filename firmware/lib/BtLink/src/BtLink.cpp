@@ -19,6 +19,7 @@ BluetoothSerial spp;   // the classic link (one robot at a time)
 bool sppStarted = false;
 BLEClient* client = nullptr;   // the BLE link's, kept for every session (BLEDevice owns it)
 BtLink* notifyTo = nullptr;   // the BLE link that gets notifications
+bool stuck = false;   // the last try failed on our side (BtLink::connect)
 
 bool prefixed(const std::string& a) { return !kPrefix.empty() && a.rfind(kPrefix, 0) == 0; }
 
@@ -115,14 +116,14 @@ bool BtLink::connect() {
     std::lock_guard<std::mutex> g(mu_);
     inbox_.clear();
   }
-  // Two tries. Between them the Bluetooth stack restarts, as a power cycle does, so a stack that
-  // got stuck starts clean (Erik 2026-11-16: two presses failed, after a power cycle it worked).
-  // Only a second after the failed try: the stack is still letting go of it, and stopping it
-  // then crashes the M5 (coredump 2026-12-04).
+  // Two tries, a second apart. A try that did not hear the robot is simply tried again. One that
+  // was refused at once means the Bluetooth stack is stuck on our side: it restarts first, as a
+  // power cycle does. Never right after a try: the stack is still letting go of it then, and
+  // stopping it crashes the M5 (coredump 2026-12-04).
   for (int i = 0; i < 2; i++) {
     if (i) {
       delay(1000);
-      release();
+      if (stuck) release();
     }
     if (cancelled && cancelled()) return false;   // the user cancelled: no more tries
     if (classic_ ? connectClassic() : connectBle()) return true;
@@ -163,8 +164,10 @@ bool BtLink::connectBle() {
   if (!client) client = BLEDevice::createClient();
   // 5 s per try: three times the robot shows itself.
   uint32_t t0 = millis();
-  if (!client->connect(BLEAddress(address_.c_str()), BLE_ADDR_TYPE_PUBLIC, 5000))
-    return failed(millis() - t0 >= 4900 ? "BLE: no connection within 5 s (robot busy with another device, or out of reach?)" : "BLE: connection refused");
+  if (!client->connect(BLEAddress(address_.c_str()), BLE_ADDR_TYPE_PUBLIC, 5000)) {
+    stuck = millis() - t0 < 4900;
+    return failed(stuck ? "BLE: connection refused" : "BLE: no connection within 5 s (robot busy with another device, or out of reach?)");
+  }
   char took[40];
   snprintf(took, sizeof took, "BLE: link after %u ms", unsigned(millis() - t0));
   if (log) log(took);
@@ -182,7 +185,8 @@ bool BtLink::connectBle() {
 
 bool BtLink::connectClassic() {
   if (!startClassic()) return false;
-  return spp.connect(BTAddress(String(address_.c_str())), 0, ESP_SPP_SEC_NONE, ESP_SPP_ROLE_MASTER) || failed("classic: no connection");
+  stuck = !spp.connect(BTAddress(String(address_.c_str())), 0, ESP_SPP_SEC_NONE, ESP_SPP_ROLE_MASTER);
+  return !stuck || failed("classic: no connection");
 }
 
 bool BtLink::linkUp() {

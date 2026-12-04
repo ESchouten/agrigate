@@ -116,7 +116,8 @@ static void put(const char* fmt, ...) {
 static void say(const char* fmt, ...) {
   static bool lineStart = true;
   if (lineStart) put("(%lu) ", (unsigned long)millis());
-  lineStart = fmt[strlen(fmt) - 1] == '\n';
+  size_t n = strlen(fmt);
+  lineStart = n && fmt[n - 1] == '\n';
   va_list ap;
   va_start(ap, fmt);
   logVprintf(fmt, ap);
@@ -946,11 +947,13 @@ static bool wifiUp(uint32_t ms = 20000) {
   return WiFi.status() == WL_CONNECTED;
 }
 
-// A search for the network stops (a connected wifi stays); the next wifiTick try starts it again.
+// A search for the network stops (a connected wifi stays, and the wifi itself stays on: turning
+// it off and on every minute would wear the little memory); the next wifiTick try searches again.
+static bool wifiSearching = false;
 static void wifiQuiet() {
-  if (WiFi.status() == WL_CONNECTED || WiFi.getMode() == WIFI_OFF) return;
-  WiFi.disconnect(true);
-  WiFi.mode(WIFI_OFF);
+  if (!wifiSearching || WiFi.status() == WL_CONNECTED) return;
+  wifiSearching = false;
+  WiFi.disconnect();
 }
 
 static void wifiDown() {
@@ -1409,6 +1412,7 @@ static void wifiTick() {
       lastWifiTry = now | 1;
       WiFi.mode(WIFI_STA);
       WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+      wifiSearching = true;
     } else if (now - lastWifiTry >= kWifiSearchMs) {
       wifiQuiet();   // not found: the radio back to Bluetooth until the next try
     }
