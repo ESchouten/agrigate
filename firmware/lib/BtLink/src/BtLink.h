@@ -36,6 +36,9 @@ class BtLink : public driver::Transport {
   // Called right before Bluetooth starts: its start fails, and crashes, when the memory is
   // taken (the M5 turns its wifi off here, and on again after).
   static std::function<void()> makeRoom;
+  // Called as a connect starts: wifi that is still looking for its network shares the radio and
+  // makes BLE miss its 3 s (the M5 stops that search here).
+  static std::function<void()> quiet;
   // Optional: where each failed try says what went wrong (the M5's log).
   static std::function<void(const char*)> log;
 

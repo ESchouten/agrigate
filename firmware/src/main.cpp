@@ -933,6 +933,13 @@ static bool wifiUp(uint32_t ms = 20000) {
   return WiFi.status() == WL_CONNECTED;
 }
 
+// A search for the network stops (a connected wifi stays); the next wifiTick try starts it again.
+static void wifiQuiet() {
+  if (WiFi.status() == WL_CONNECTED || WiFi.getMode() == WIFI_OFF) return;
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+}
+
 static void wifiDown() {
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
@@ -1349,7 +1356,11 @@ static void selfUpdate() {
 // checks the latest release; a newer signed version is installed at once and the M5 restarts.
 // Never while in use (2 minutes after the last press or API command), never while a planning
 // is still owed to the robot (that is only in RAM); a button press stops a download.
-static const uint32_t kWifiTryEveryMs = 60UL * 1000, kCheckEveryMs = 24UL * 3600 * 1000;
+// Wifi that is not there (a barn with only a phone's hotspot now and then, Erik 2026-12-04) is
+// looked for 20 s a minute, not all the time: wifi and Bluetooth share one radio, and the search
+// made BLE miss its 3 s.
+static const uint32_t kWifiTryEveryMs = 60UL * 1000, kWifiSearchMs = 20UL * 1000,
+                      kCheckEveryMs = 24UL * 3600 * 1000;
 static uint32_t lastCheck = 0;   // 0 = not yet since the start
 
 static void installIfNewer() {
@@ -1385,6 +1396,8 @@ static void wifiTick() {
       lastWifiTry = now | 1;
       WiFi.mode(WIFI_STA);
       WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+    } else if (now - lastWifiTry >= kWifiSearchMs) {
+      wifiQuiet();   // not found: the radio back to Bluetooth until the next try
     }
     return;
   }
@@ -1657,6 +1670,7 @@ void setup() {
     wifiDown();
   };
   BtLink::log = [](const char* why) { say("%s\n", why); };
+  BtLink::quiet = wifiQuiet;
   classicAtStart = btClassicInUse();
   BtLink::start();
   logHeap("bluetooth");

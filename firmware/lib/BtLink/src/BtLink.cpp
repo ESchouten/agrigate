@@ -48,6 +48,7 @@ void sortByRssi(std::vector<FoundRobot>& v) {
 }  // namespace
 
 std::function<void()> BtLink::makeRoom;
+std::function<void()> BtLink::quiet;
 std::function<void(const char*)> BtLink::log;
 
 namespace {
@@ -107,6 +108,7 @@ bool BtLink::search(bool classic) {   // the strongest robot nearby
 }
 
 bool BtLink::connect() {
+  if (quiet) quiet();
   if (address_.empty() && !search()) return false;
   {
     std::lock_guard<std::mutex> g(mu_);
