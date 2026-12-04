@@ -105,7 +105,19 @@ static int logVprintf(const char* fmt, va_list ap) {
   return n;
 }
 
+static void put(const char* fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  logVprintf(fmt, ap);
+  va_end(ap);
+}
+
+// A line of the M5's own: it starts with the milliseconds since the start, as ESP-IDF's do.
 static void say(const char* fmt, ...) {
+  static bool lineStart = true;
+  if (lineStart) put("(%lu) ", (unsigned long)millis());
+  size_t n = strlen(fmt);
+  lineStart = n && fmt[n - 1] == '\n';
   va_list ap;
   va_start(ap, fmt);
   logVprintf(fmt, ap);
@@ -154,7 +166,8 @@ static void logStart() {
   logRing.begin();
   esp_log_set_vprintf(logVprintf);
   esp_reset_reason_t why = esp_reset_reason();
-  say("\n---- start %s, reset reason %d\n", FW_VERSION, int(why));
+  put("\n");
+  say("---- start %s, reset reason %d\n", FW_VERSION, int(why));
   esp_core_dump_summary_t crash;
   if ((why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT) &&
       esp_core_dump_get_summary(&crash) == ESP_OK) {
@@ -259,8 +272,9 @@ static void logHeap(const char* where) {
 
 static void idle() {
   using namespace ui;
-  static uint32_t heapAt = 0;
-  if (!heapAt || millis() - heapAt > 60000) { heapAt = millis() | 1; logHeap("home"); }
+  // Only when it moved 2 KB: a line a minute pushed what happened out of the log in an hour.
+  static uint32_t heapFree = 0;
+  if (uint32_t f = ESP.getFreeHeap(); f + 2048 < heapFree || f > heapFree + 2048) { heapFree = f; logHeap("home"); }
   homeDrawnAt = millis();
   ui::Screen scr("Agrigate Clean");
   card(10, 56, 300, 54, kCard);
@@ -933,6 +947,15 @@ static bool wifiUp(uint32_t ms = 20000) {
   return WiFi.status() == WL_CONNECTED;
 }
 
+// A search for the network stops (a connected wifi stays, and the wifi itself stays on: turning
+// it off and on every minute would wear the little memory); the next wifiTick try searches again.
+static bool wifiSearching = false;
+static void wifiQuiet() {
+  if (!wifiSearching || WiFi.status() == WL_CONNECTED) return;
+  wifiSearching = false;
+  WiFi.disconnect();
+}
+
 static void wifiDown() {
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
@@ -1349,7 +1372,11 @@ static void selfUpdate() {
 // checks the latest release; a newer signed version is installed at once and the M5 restarts.
 // Never while in use (2 minutes after the last press or API command), never while a planning
 // is still owed to the robot (that is only in RAM); a button press stops a download.
-static const uint32_t kWifiTryEveryMs = 60UL * 1000, kCheckEveryMs = 24UL * 3600 * 1000;
+// Wifi that is not there (a barn with only a phone's hotspot now and then, Erik 2026-12-04) is
+// looked for 20 s a minute, not all the time: wifi and Bluetooth share one radio, and the search
+// made BLE miss the robot.
+static const uint32_t kWifiTryEveryMs = 60UL * 1000, kWifiSearchMs = 20UL * 1000,
+                      kCheckEveryMs = 24UL * 3600 * 1000;
 static uint32_t lastCheck = 0;   // 0 = not yet since the start
 
 static void installIfNewer() {
@@ -1385,6 +1412,9 @@ static void wifiTick() {
       lastWifiTry = now | 1;
       WiFi.mode(WIFI_STA);
       WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+      wifiSearching = true;
+    } else if (now - lastWifiTry >= kWifiSearchMs) {
+      wifiQuiet();   // not found: the radio back to Bluetooth until the next try
     }
     return;
   }
@@ -1657,6 +1687,7 @@ void setup() {
     wifiDown();
   };
   BtLink::log = [](const char* why) { say("%s\n", why); };
+  BtLink::quiet = wifiQuiet;
   classicAtStart = btClassicInUse();
   BtLink::start();
   logHeap("bluetooth");
