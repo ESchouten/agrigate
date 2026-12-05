@@ -110,7 +110,7 @@ TEXTS = {
 
 
 class FakeRobot:
-    def __init__(self, address=None, on_data=None, *, planning=True, mode="home", version=b"DIS0018T4", slow=False, after=0.0, lang="nl", stop_asks=True, silent_pins=0, mute_after_pin=0):
+    def __init__(self, address=None, on_data=None, *, planning=True, mode="home", version=b"DIS0018T4", slow=False, after=0.0, lang="nl", stop_asks=True, silent_pins=0, mute_after_pin=0, stray=0):
         self.on, self.planning, self.mode, self.sel = on_data, planning, mode, 0
         self.version, self.pressed, self.answer, self.images_sent = version, [], None, 0
         self._images_announced = False
@@ -123,6 +123,7 @@ class FakeRobot:
         self.stop_asks = stop_asks # Stop during a route asks "route afmaken?" (seen 2026-11-11)
         self.silent_pins = silent_pins  # this many PIN requests get no answer (a link that came up silent)
         self.mute_after_pin, self._muted = mute_after_pin, False   # this many links: PIN ok, then nothing
+        self.stray = stray         # this many Enters on the home screen pop up a notice instead of the menu
         self.drive_events = []     # Start/Stop events in HANDBEDIENING: 0 down, 1 repeat, 7 up
         self.t = TEXTS[lang]
         self.main_sel = 3          # main menu (Instellingen highlighted, as seen): Werken, Routes, Testen, Instellingen, Alarmen, Service
@@ -296,6 +297,9 @@ class FakeRobot:
         if self.mode == "home":
             # the real robot only leaves the home screen while the planning is OFF
             if k == "start_stop": self.planning = not self.planning
+            elif k == "enter" and not self.planning and self.stray:
+                self.stray -= 1
+                self.mode = "notice"
             elif k == "enter" and not self.planning: self.mode = "menu"
             elif k == "back" and not self.planning: self.mode = "mainmenu"
         elif self.mode == "mainmenu":

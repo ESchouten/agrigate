@@ -319,6 +319,9 @@ void Robot::mainMenuToHome() {
 }
 
 Result Robot::goHome() {
+  // A screen still being drawn can look like another one (Erik 2026-12-05: "denkt dat het
+  // een verkeerd scherm is"): let it finish before deciding, unless it is plainly done or busy.
+  if (!screen.isHome() && !screen.drawn() && !screen.isDriving() && !screen.isStopQuestion()) settle();
   for (int i = 0, escapes = 0; i < 12; i++) {
     if (screen.isHome()) return Result::Ok;
     if (onMainMenu()) { mainMenuToHome(); continue; }
@@ -337,13 +340,26 @@ Result Robot::goHome() {
   return screen.isHome() ? Result::Ok : fail(Result::Unexpected, tr("beginscherm niet bereikt", "home screen not reached"));
 }
 
+// Erik 2026-12-05: a step that finds a screen it did not expect (a key the robot missed, a
+// notice popping up, a key on the panel) does not end the action. Back to the home screen
+// (planning as before the action, wasOn; -1 = leave it), then the whole action once more.
+// Never once Start was pressed for a route, nor after a cancel.
+Result Robot::again(const std::function<Result()>& action, int wasOn) {
+  Result r = action();
+  if (r != Result::Unexpected || committed_ || cancel_ || !t_.linkUp()) return r;
+  std::string e = err_;
+  say(tr("onverwacht scherm: terug naar het beginscherm, nog een keer", "unexpected screen: back to the home screen, once more"));
+  if ((wasOn < 0 ? goHome() : restore(wasOn == 1)) != Result::Ok) { err_ = e; return r; }
+  return action();
+}
+
 Result Robot::setPlanning(bool on) {
   if (cancelNow()) return fail(Result::Cancelled, tr("geannuleerd", "cancelled"));
   // The user's choice: from now on this is the state to leave the robot in, also if the
   // link drops halfway.
   int before = planningAtConnect_;
   planningAtConnect_ = on ? 1 : 0;
-  Result r = switchPlanning(on);
+  Result r = again([&] { return switchPlanning(on); });
   if (r != Result::Ok) {
     planningAtConnect_ = before;
     if (owed_ >= 0) owe(before);
@@ -379,11 +395,8 @@ Result Robot::switchPlanning(bool on) {
 }
 
 Result Robot::select(char letter) {
-  tap(Key::Enter, [](const Screen& s) { return s.isRouteMenu(); });
-  if (!screen.isRouteMenu()) return fail(Result::Unexpected, tr("routemenu niet gezien", "route menu not seen"));
   // the selection bar can come after the text
   waitUntil([](const Screen& s) { return !s.highlighted().empty(); }, 2000);
-  step(Step::Menu);
   for (int i = 0; i < 6; i++) {
     if (cancelNow()) return fail(Result::Cancelled, tr("geannuleerd", "cancelled"));
     std::string sel = screen.highlighted();
@@ -433,17 +446,37 @@ Result Robot::readRoutes(std::vector<std::string>& out) {
   Result r = goHome();
   if (r != Result::Ok) return r;
   bool wasOn = screen.planning() == 1;
+  return again([&] {
+    Result r = toRouteMenu(wasOn);
+    if (r != Result::Ok) return r;
+    out = screen.routeContents();
+    say(tr("routes gelezen", "routes read"));
+    Result rr = restore(wasOn);
+    if (rr == Result::Ok) step(Step::Restored);
+    return rr;
+  }, wasOn);
+}
+
+// From wherever the action left the robot: home, planning off, Enter = HANDM. ROUTE.
+Result Robot::toRouteMenu(bool wasOn) {
+  Result r = goHome();
+  if (r != Result::Ok) return r;
   if (cancelNow()) return putBack(wasOn);
-  if (wasOn && (r = switchPlanning(false)) != Result::Ok) return r;
+  if (screen.planning() == 1 && (r = switchPlanning(false)) != Result::Ok) return r;
   if (cancelNow()) return putBack(wasOn);
   tap(Key::Enter, [](const Screen& s) { return s.isRouteMenu(); });
-  if (!screen.isRouteMenu()) { restore(wasOn); return fail(Result::Unexpected, tr("routemenu niet gezien", "route menu not seen")); }
+  if (!screen.isRouteMenu()) return failBack(wasOn, tr("routemenu niet gezien", "route menu not seen"));
   step(Step::Menu);
-  out = screen.routeContents();
-  say(tr("routes gelezen", "routes read"));
-  Result rr = restore(wasOn);
-  if (rr == Result::Ok) step(Step::Restored);
-  return rr;
+  return Result::Ok;
+}
+
+// A step went wrong: the error with the screen it found, then the robot back as before.
+Result Robot::failBack(bool wasOn, const std::string& why) {
+  fail(Result::Unexpected, why);
+  std::string e = err_;
+  restore(wasOn);
+  err_ = e;
+  return Result::Unexpected;
 }
 
 Result Robot::startRoute(char letter, bool dryRun) {
@@ -452,10 +485,12 @@ Result Robot::startRoute(char letter, bool dryRun) {
   Result r = goHome();
   if (r != Result::Ok) return r;
   bool wasOn = screen.planning() == 1;
-  if (cancelNow()) return putBack(wasOn);
-  if (wasOn && (r = switchPlanning(false)) != Result::Ok) return r;
-  if (cancelNow()) return putBack(wasOn);
+  return again([&] { return route(letter, dryRun, wasOn); }, wasOn);
+}
 
+Result Robot::route(char letter, bool dryRun, bool wasOn) {
+  Result r = toRouteMenu(wasOn);
+  if (r != Result::Ok) return r;
   r = select(letter);   // Cancelled before each move
   if (r != Result::Ok) { std::string e = err_; restore(wasOn); err_ = e; return r; }
   if (dryRun) {
@@ -493,28 +528,31 @@ Result Robot::enterManual() {
   }
   Result r = goHome();
   if (r != Result::Ok) return r;
-  manualWasOn_ = screen.planning() == 1;
-  if (cancelNow()) return putBack(manualWasOn_);
-  if (manualWasOn_ && (r = switchPlanning(false)) != Result::Ok) return r;
-  if (cancelNow()) return putBack(manualWasOn_);
-  tap(Key::Enter, [](const Screen& s) { return s.isRouteMenu(); });
-  if (!screen.isRouteMenu()) { restore(manualWasOn_); return fail(Result::Unexpected, tr("routemenu niet gezien", "route menu not seen")); }
-  step(Step::Menu);
-  if (cancelNow()) return putBack(manualWasOn_);
-  tap(Key::Enter, [](const Screen& s) { return s.isQuestion(); });
-  if (!screen.isQuestion()) { restore(manualWasOn_); return fail(Result::Unexpected, tr("veiligheidsvraag niet gezien", "safety question not seen")); }
-  if (cancelNow()) {   // Nee on the safety question, back to the route menu, then home
-    tap(Key::Soft3, [](const Screen& s) { return s.isRouteMenu(); });
-    return putBack(manualWasOn_);
-  }
-  tap(Key::Soft1, [](const Screen& s) { return s.isManual(); });   // Ja
-  if (!screen.isManual()) {
-    exitManual();
-    return fail(Result::Unexpected, tr("handbediening niet gezien", "manual control not seen"));
-  }
-  say(tr("handbediening", "manual control"));
-  step(Step::Manual);
-  return Result::Ok;
+  bool wasOn = screen.planning() == 1;
+  return again([&] {
+    manualWasOn_ = false;   // toRouteMenu / failBack put the planning back themselves
+    Result r = toRouteMenu(wasOn);
+    if (r != Result::Ok) return r;
+    if (cancelNow()) return putBack(wasOn);
+    tap(Key::Enter, [](const Screen& s) { return s.isQuestion(); });
+    if (!screen.isQuestion()) return failBack(wasOn, tr("veiligheidsvraag niet gezien", "safety question not seen"));
+    if (cancelNow()) {   // Nee on the safety question, back to the route menu, then home
+      tap(Key::Soft3, [](const Screen& s) { return s.isRouteMenu(); });
+      return putBack(wasOn);
+    }
+    tap(Key::Soft1, [](const Screen& s) { return s.isManual(); });   // Ja
+    manualWasOn_ = wasOn;   // exitManual() switches it back on
+    if (!screen.isManual()) {
+      fail(Result::Unexpected, tr("handbediening niet gezien", "manual control not seen"));
+      std::string e = err_;
+      exitManual();
+      err_ = e;
+      return Result::Unexpected;
+    }
+    say(tr("handbediening", "manual control"));
+    step(Step::Manual);
+    return Result::Ok;
+  }, wasOn);
 }
 
 Result Robot::enterCharger() {
