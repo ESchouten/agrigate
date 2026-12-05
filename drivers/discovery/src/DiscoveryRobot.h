@@ -33,7 +33,7 @@ enum class Result {
   PinRejected,     // robot answered 2020 with "no"
   NoScreen,        // connected, but no panel screen arrived
   Busy,            // not on home screen / route menu (driving?): nothing pressed
-  Unexpected,      // a step did not show the expected screen; robot was put back
+  Unexpected,      // a step did not show the expected screen, also once more from home; robot was put back
   StartedNoAnswer, // Start pressed but the planning question did not appear
   Cancelled,       // the user cancelled before Start: the robot was put back as it was
 };
@@ -171,6 +171,10 @@ class Robot {
   void mainMenuToHome();
   Result select(char letter);
   Result restore(bool wasOn);
+  Result again(const std::function<Result()>& action, int wasOn = -1);
+  Result toRouteMenu(bool wasOn);                       // home, planning off, Enter
+  Result failBack(bool wasOn, const std::string& why);  // Unexpected, robot put back as before
+  Result route(char letter, bool dryRun, bool wasOn);   // startRoute from the home screen
   void owe(int v);
   void track();                     // after a key: nothing owed once back as found
   void payBack();                   // at connect: settle what an earlier session owed

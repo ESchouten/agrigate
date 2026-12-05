@@ -257,6 +257,18 @@ case("submenu left open: Esc to the main menu, then home, route started", {"plan
      ok=lambda r, e: r.pressed[0] == "back" and r.mode == "driving" and r.sel == 1 and "RESULT ok" in e)
 case("submenu left open: planning switched from there", {"planning": False, "mode": "submenu"}, ("toggle",),
      ok=lambda r, e: r.mode == "home" and r.planning and "RESULT ok" in e)
+# An unexpected screen halfway an action (Erik 2026-12-05): back home, planning as before, once more.
+AGAIN = "onverwacht scherm: terug naar het beginscherm, nog een keer"
+for slow in (False, True):
+    case(f"notice instead of the route menu{' (slow)' if slow else ''}: back home, route started the second time",
+         {"planning": True, "stray": 1, "slow": slow}, ("route", "C"),
+         ok=lambda r, e: AGAIN in e and r.mode == "driving" and r.sel == 2 and r.answer == "ja" and "RESULT ok" in e)
+case("unexpected screen twice: robot back as found, error", {"planning": True, "stray": 2}, ("route", "C"),
+     ok=lambda r, e: e.count(AGAIN) == 1 and r.mode == "home" and r.planning and r.answer is None and "RESULT onverwacht scherm" in e)
+case("notice instead of the route menu: manual control the second time", {"planning": True, "stray": 1}, ("manual",),
+     ok=lambda r, e: AGAIN in e and "INMANUAL 1" in e and r.mode == "home" and r.planning and "RESULT ok" in e)
+case("notice instead of the route menu: routes read the second time", {"planning": False, "stray": 1}, ("routes",),
+     ok=lambda r, e: AGAIN in e and "ROUTES A=1|B=2 3|C=1 2 3|D=4" in e and r.mode == "home" and not r.planning)
 case("charger control (L / R like a question): nothing pressed", {"planning": False, "mode": "charger"}, ("route", "A"),
      ok=lambda r, e: r.pressed == [] and "RESULT robot is bezig" in e)
 
