@@ -1368,18 +1368,16 @@ static void selfUpdate() {
 // With a network set the M5 stays on it (Erik 2026-11-16) and answers the web API (handleApi):
 // a robot session and wifi side by side are fine, only a download over https needs Bluetooth
 // off (apiOff). A lost connection comes back by itself; if not, it tries again every minute.
-// Every hour (the first time when the wifi first connects after a start) it checks the latest
-// release; a newer signed version is installed at once and the M5 restarts. It was once a day
-// (Erik 2026-11-17), counted from the check before: a release that came out just after a check
-// waited a day, or more where the wifi is only there now and then, so the M5 only seemed to
-// update after a restart (Erik 2026-12-05). The check itself is one small file.
+// Once a day (Erik 2026-11-17; the first time when the wifi first connects after a start) it
+// checks the latest release; a newer signed version is installed at once and the M5 restarts.
+// A release just after a check waits for the next one (Erik 2026-12-05: a day is fine).
 // Never while in use (2 minutes after the last press or API command), never while a planning
 // is still owed to the robot (that is only in RAM); a button press stops a download.
 // Wifi that is not there (a barn with only a phone's hotspot now and then, Erik 2026-12-04) is
 // looked for 20 s a minute, not all the time: wifi and Bluetooth share one radio, and the search
 // made BLE miss the robot.
 static const uint32_t kWifiTryEveryMs = 60UL * 1000, kWifiSearchMs = 20UL * 1000,
-                      kCheckEveryMs = 3600UL * 1000;
+                      kCheckEveryMs = 24UL * 3600 * 1000;
 static uint32_t lastCheck = 0;   // 0 = not yet since the start
 
 static void installIfNewer() {
