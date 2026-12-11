@@ -28,9 +28,9 @@ class FakeSession:
     made = []
     server_fails = False
 
-    def __init__(self, driver, address, user="", password="", refresh=0, on_event=None):
+    def __init__(self, driver, address, user="", password="", refresh=0, on_event=None, contracts=None):
         self.driver, self.address, self.on_event, self.seq = driver, address, on_event, 0
-        self.contracts = ["identity"] if driver == "astronaut" else ["milk", "cow"]
+        self.contracts = [c for c in (["identity"] if driver == "astronaut" else ["milk", "cow", "identity"]) if contracts is None or c in contracts]
         self.place = {"id": address, "name": "", "kind": "milkingRobot", "animal": None}
         FakeSession.made.append(self)
 
@@ -57,7 +57,7 @@ def start(server=True, token=""):
     config = {"listen": "127.0.0.1:0", "token": token,
               "sources": [{"name": "Robot 1", "driver": "astronaut", "address": "10.4.1.101"}, {"name": "Robot 2", "driver": "astronaut", "address": "10.4.1.102"}]}
     if server:
-        config["sources"].append({"driver": "t4c", "address": "10.4.1.1:6969", "user": "", "password": "key"})
+        config["sources"].append({"driver": "t4c", "address": "10.4.1.1:6969", "user": "", "password": "key", "contracts": ["milk", "cow"]})
     httpd, service = serve(config, session=FakeSession)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = "http://127.0.0.1:%d" % httpd.server_port

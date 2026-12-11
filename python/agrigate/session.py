@@ -51,7 +51,8 @@ def _hide(value):
 
 
 class Session:
-    """One source. `contracts`: what its driver serves ("milk", "cow", "identity").
+    """One source. `contracts`: what is read from it ("milk", "cow", "identity"): what its driver
+    serves, or only those of them given, so that what another source already tells is not read twice.
     on_event: called with each new identity event, on the thread that found it.
     refresh: read every contract again every so many seconds, on a thread of its own, for latest();
     identity every IDENTITY_SECONDS.
@@ -59,11 +60,14 @@ class Session:
     see what a real server says)."""
 
     def __init__(self, driver: str, address: str, user: str = "", password: str = "", timeout: float = 15,
-                 recording: list | None = None, on_event=None, refresh: float = 0):
+                 recording: list | None = None, on_event=None, refresh: float = 0, contracts: list[str] | None = None):
         info = next((d for d in drivers() if d["id"] == driver), None)
         if not info:
             raise ValueError(f"no driver '{driver}': one of " + ", ".join(d["id"] for d in drivers()))
-        self.driver, self.address, self.contracts, self.link = driver, address, info["contracts"], info["links"][0]
+        if contracts is not None and (unknown := set(contracts) - set(info["contracts"])):
+            raise ValueError(f"'{driver}' does not serve " + ", ".join(sorted(unknown)) + ": only " + ", ".join(info["contracts"]))
+        self.driver, self.address, self.link = driver, address, info["links"][0]
+        self.contracts = [c for c in info["contracts"] if contracts is None or c in contracts]
         if self.link["kind"] not in ("http", "udp"):
             raise ValueError(f"'{driver}' is reached over {self.link['kind']}: see agrigate.Robot")
         self.timeout, self.recording, self.on_event = timeout, recording, on_event
