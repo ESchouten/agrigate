@@ -48,6 +48,24 @@ def test_driver_is_listed():
     assert d["contracts"] == ["milk", "cow", "identity"] and d["links"] == [{"kind": "http", "scheme": "http", "port": 6969}]
 
 
+def test_only_the_contracts_asked_for_are_read():
+    # e.g. the robots themselves tell which cow is where: the server is not asked that as well
+    import time
+    for contracts, overviews in ((None, 2), (["milk", "cow"], 1)):
+        farm = server()
+        with Session("t4c", farm.address, "erik", "geheim", refresh=30, contracts=contracts) as f:
+            while f.latest("milk")[1] == "not read yet":
+                time.sleep(0.05)
+            time.sleep(0.3)
+            assert f.contracts == (contracts or ["milk", "cow", "identity"])
+        assert farm.count("GET /t4capi/astronaut/overviews") == overviews, contracts
+    try:
+        Session("t4c", farm.address, contracts=["clean"])
+        assert False
+    except ValueError as e:
+        assert "does not serve clean" in str(e)
+
+
 def test_robots_alarms_and_figures():
     one, two = read(server())
     assert (one["id"], one["name"], one["group"], one["lastVisit"]) == ("101", "Robot 1", "Stal één", "2026-11-22T15:01:10")

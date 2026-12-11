@@ -32,14 +32,17 @@ FARM_SERVER_TOKEN=<token> FARM_SERVER_PASSWORD=<licence key> python farm_server.
   "sources": [
     {"name": "Robot 1", "driver": "astronaut", "address": "10.4.1.101"},
     {"name": "Robot 2", "driver": "astronaut", "address": "10.4.1.102"},
-    {"driver": "t4c", "address": "10.4.1.1:6969", "user": ""}
+    {"driver": "t4c", "address": "10.4.1.1:6969", "user": "", "contracts": ["milk", "cow"]}
   ],
   "refreshSeconds": 300
 }
 ```
 
 - `sources`: one per robot or server; `python farm.py` lists the drivers and what each serves.
-  The service reads every contract a source serves.
+  The service reads every contract a source serves, or only those in `contracts`.
+- `contracts`: let one source tell which animal is where, not two. Above the robots tell it
+  themselves, as it happens, so the T4C server is only read for `milk` and `cow`; without the
+  robots, leave `contracts` out and the server is asked every 10 s.
 - `name` names the source's place where the source has no name for it (a robot does not know
   what the farmer calls it).
 - `address` for `astronaut`: the robot's own address on the robot network, not the farm

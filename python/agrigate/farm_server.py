@@ -9,15 +9,17 @@ The configuration (JSON):
     {"listen": "0.0.0.0:8099",
      "token": "",
      "sources": [{"name": "Robot 1", "driver": "astronaut", "address": "10.4.1.101"},
-                 {"driver": "t4c", "address": "10.4.1.1:6969", "user": "", "password": ""}],
+                 {"driver": "t4c", "address": "10.4.1.1:6969", "user": "", "password": "", "contracts": ["milk", "cow"]}],
      "refreshSeconds": 300}
 "token": what every request carries (Authorization: Bearer <token>); without one only this
 computer itself is answered. A source is anything a driver reaches (python farm.py lists them);
 "name" names its place when the source has none of its own; "password" is the user's, or the
-farm's licence key with an empty user where the server takes one. A source that has to be asked
-is asked again every "refreshSeconds" (which animal is where: every 10 s). Token and password can also come from the environment
-(FARM_SERVER_TOKEN, FARM_SERVER_PASSWORD), so that they do not have to be in the file. It only
-reads: nothing here changes anything on the farm.
+farm's licence key with an empty user where the server takes one; "contracts": only these of
+what the source serves are read (default: all), so that one source tells which animal is where,
+not two at once (above: the robots tell it themselves, so the server is not asked). A source that
+has to be asked is asked again every "refreshSeconds" (which animal is where: every 10 s). Token
+and password can also come from the environment (FARM_SERVER_TOKEN, FARM_SERVER_PASSWORD), so
+that they do not have to be in the file. It only reads: nothing here changes anything on the farm.
 """
 from __future__ import annotations
 
@@ -54,7 +56,8 @@ class FarmService:
         for c in config.get("sources", []):
             password = c.get("password") or os.environ.get("FARM_SERVER_PASSWORD", "")
             name = c.get("name", "")
-            self.sources.append((name, session(c["driver"], c["address"], c.get("user", ""), password, refresh=every, on_event=self._on_event(name))))
+            self.sources.append((name, session(c["driver"], c["address"], c.get("user", ""), password, refresh=every, on_event=self._on_event(name),
+                                                       contracts=c.get("contracts"))))
 
     def _latest(self, contract: str):
         """(name, session, data, error) of every source that serves the contract."""
