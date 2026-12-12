@@ -103,11 +103,12 @@ class FarmService:
 
     # ---- cow, milk
     def animals_json(self) -> dict:
-        at = {}
+        at = {}   # by responder or by number: one animal's responder can be another's number
         for p in self.places_json()["places"]:
-            if p["animal"]:
-                at[p["animal"]["responder"] or p["animal"]["number"]] = {"place": p["name"], "since": p["animal"]["since"]}
-        return {"animals": [dict(a, at=at.get(a.get("responder")) or at.get(a.get("number")))
+            if animal := p["animal"]:
+                key = ("responder", animal["responder"]) if animal["responder"] else ("number", animal["number"])
+                at[key] = {"place": p["name"], "since": animal["since"]}
+        return {"animals": [dict(a, at=at.get(("responder", a.get("responder"))) or at.get(("number", a.get("number"))))
                             for _, _, data, _ in self._latest("cow") for a in data.get("animals", [])]}
 
     def robots_json(self) -> dict:
@@ -169,9 +170,11 @@ def handler(service: FarmService):
                     return self._json(200, service.animals_json())
                 if path.startswith("/api/cow/animals/"):
                     key = urllib.parse.unquote(path[len("/api/cow/animals/"):])
-                    for a in service.animals_json()["animals"]:
-                        if key in (a.get("number"), a.get("responder"), a.get("lifeNumber")):
-                            return self._json(200, a)
+                    animals = service.animals_json()["animals"]
+                    for field in ("number", "responder", "lifeNumber"):   # a number before another animal's responder
+                        for a in animals:
+                            if a.get(field) == key:
+                                return self._json(200, a)
                     return self._json(404, {"error": "no such animal"})
                 if path == "/api/milk/robots":
                     return self._json(200, service.robots_json())

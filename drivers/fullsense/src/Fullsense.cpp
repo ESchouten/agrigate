@@ -1,8 +1,8 @@
 // The FULLSENSE farm management server: its milking robots, which cow is in them, and its herd,
 // read only. The robots and the cows in them from the server's own API (/api), the herd and the
-// milkings from its ICAR lists (/ICAR, Icar.h). Written from the server's API description; see
-// ../API.md for what a real server still has to confirm.
-#include <cstdlib>
+// milkings from its ICAR lists (/ICAR, Icar.h). Its answers were checked against those of a real
+// server (API 1.5, one M²erlin, November 2026); see ../API.md.
+#include <cctype>
 #include <random>
 
 #include "Icar.h"
@@ -77,6 +77,12 @@ const char* severity(const std::string& alarmClass) {
 // MerlinDecisionCode: what the robot does with the cow in it
 const char* const kDecision[] = {"Milking", "Visit", "NotAllowed", "Timeout"};
 
+/** The server's own times (/api) are UTC without a word about it: say so, or they read as the farm's time. */
+std::string utc(const std::string& when) {
+  const size_t t = when.find('T');
+  return t == std::string::npos || when.back() == 'Z' || when.find_first_of("+-", t) != std::string::npos ? when : when + "Z";
+}
+
 bool given(const std::string& id) { return !id.empty() && id != "00000000-0000-0000-0000-000000000000"; }
 
 constexpr int64_t kDayMs = 24 * 3600 * 1000LL;
@@ -100,17 +106,26 @@ void withFarm(Session& s, std::function<void(const std::string& path)> then, boo
   }, optional);
 }
 
-// The milkings of the last 24 hours, page by page: the figures per robot (its box number).
-void readMilkings(Session& s, const std::string& farm, std::shared_ptr<std::map<int, size_t>> boxes, int page) {
+// The robots by their name, which is what a milking gives as its box "number" (a renamed robot's
+// older milkings have the new name too). Two robots with one name cannot be told apart: kShared.
+using Boxes = std::map<std::string, size_t>;
+constexpr size_t kShared = (size_t)-1;
+
+// The milkings of the last 24 hours, page by page: the figures per robot.
+void readMilkings(Session& s, const std::string& farm, std::shared_ptr<Boxes> boxes, int page) {
   const int64_t from = s.now - kDayMs;
   s.get(farm + "milking-visits?pageSize=100&currentPage=" + std::to_string(page) + "&meta-modified-from=" + timeText(from),
         [&s, farm, boxes, page, from](const Json& answer) {
     if (page == 1)
-      for (milk::Robot& r : s.milk.robots) r.milkKg = r.milkings = r.failedMilkings = 0;
+      for (const auto& b : *boxes)
+        if (b.second != kShared) {
+          milk::Robot& r = s.milk.robots[b.second];
+          r.milkKg = r.milkings = r.failedMilkings = 0;
+        }
     for (const Json& v : icar::items(answer).items) {
-      auto it = boxes->find(atoi(v["milkingBoxNumber"].str().c_str()));
+      auto it = boxes->find(v["milkingBoxNumber"].str());
       const std::string& start = v["milkingStartingDateTime"].str();
-      if (it == boxes->end() || timeMs(start) < from) continue;   // changed lately, milked before
+      if (it == boxes->end() || it->second == kShared || timeMs(start) < from) continue;   // changed lately, milked before
       milk::Robot& r = s.milk.robots[it->second];
       (v["milkingComplete"].str() == "true" ? r.milkings : r.failedMilkings) += 1;
       const Json& kg = v["milkingMilkWeight"];
@@ -123,26 +138,26 @@ void readMilkings(Session& s, const std::string& farm, std::shared_ptr<std::map<
 
 void readMilk(Session& s) {
   s.get("/api/Location/GetLocations?locationType=1", [&s](const Json& locations) {   // 1: the milking robots
-    auto boxes = std::make_shared<std::map<int, size_t>>();
+    auto boxes = std::make_shared<Boxes>();
     for (const Json& l : locations.items) {
       milk::Robot r;
       r.id = l["id"].str();
       r.name = l["description"].str();
       r.group = l["locationGroup"]["name"].str();
       size_t i = s.milk.robots.size();
-      (*boxes)[(int)l["locationIndex"].num()] = i;
+      if (!boxes->emplace(r.name, i).second) (*boxes)[r.name] = kShared;
       s.milk.robots.push_back(r);
       if (given(l["currentStatusRecordingId"].str()))
         s.get("/api/MerlinStatus/GetMerlinStatus?merlinStatusId=" + l["currentStatusRecordingId"].str(), [&s, i](const Json& status) {
           milk::Robot& robot = s.milk.robots[i];
           robot.raw = name(status["displayStatus"], kDisplay);
           robot.state = state(robot.raw);
-          robot.since = status["start"].str();
+          robot.since = utc(status["start"].str());
         }, true);
       if (given(l["currentMerlinAlarmId"].str()))
         s.get("/api/MerlinAlarm/GetMerlinAlarm?merlinAlarmId=" + l["currentMerlinAlarmId"].str(), [&s, i](const Json& a) {
           milk::Alarm alarm;
-          alarm.time = a["timestamp"].str();
+          alarm.time = utc(a["timestamp"].str());
           alarm.severity = severity(name(a["alarmClass"], kAlarmClass));
           alarm.code = name(a["alarmCode"], kAlarm);
           alarm.text = words(alarm.code);
@@ -200,6 +215,22 @@ const char* reproduction(const std::string& r) {
   return cow::reproduction::Unknown;
 }
 
+/** The animal's tag: "fw.tagType1" (pedometer) on a real server, another number for another kind of tag. */
+std::string responder(const Json& identifiers) {
+  for (const Json& i : identifiers.items)
+    if (i["scheme"].str().compare(0, 10, "fw.tagType") == 0) return i["id"].str();
+  return "";
+}
+
+/** A life number as it was once typed in ("NL 1234 5678 9", "NL123456789", spaces around it): "NL 123456789". */
+std::string lifeNumber(const std::string& typed) {
+  std::string o;
+  for (char c : typed)
+    if (!isspace((unsigned char)c)) o += c;
+  if (o.size() > 2 && isalpha((unsigned char)o[0]) && isalpha((unsigned char)o[1]) && isdigit((unsigned char)o[2])) o.insert(2, " ");
+  return o;
+}
+
 // What the server does not count itself, counted from the events on the day of the read (UTC).
 void count(cow::Animal& x, int64_t now) {
   const int64_t today = timeMs(timeText(now).substr(0, 10));
@@ -231,7 +262,8 @@ void readCow(Session& s) {
         x.id = a["identifier"]["id"].str();
         x.number = a["managementTag"].str();
         x.name = a["name"].str();
-        x.lifeNumber = icar::idOf(a["alternativeIdentifiers"], "eu.bovine");
+        x.lifeNumber = lifeNumber(icar::idOf(a["alternativeIdentifiers"], "fw.registrationNumber"));
+        x.responder = responder(a["alternativeIdentifiers"]);
         x.birthDate = cow::day(a["birthDate"].str());
         x.production = production(a["lactationStatus"].str());
         x.reproductionRaw = a["reproductionStatus"].str();

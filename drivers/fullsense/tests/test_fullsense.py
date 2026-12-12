@@ -1,5 +1,5 @@
-"""Offline tests: the FULLSENSE driver through the Python API, against a server that answers as
-the FULLSENSE API description says. Run: python3 drivers/fullsense/tests/test_fullsense.py"""
+"""Offline tests: the FULLSENSE driver through the Python API, against a server that answers as a
+real one does (the form of its answers; the farm is made up). Run: python3 drivers/fullsense/tests/test_fullsense.py"""
 import math, os, sys, time
 from datetime import datetime, timedelta, timezone
 
@@ -16,7 +16,7 @@ def location(n, status=NONE, alarm=NONE, group="Groep 1"):
             "currentStatusRecordingId": status, "currentMerlinAlarmId": alarm, "currentMilkRecordingId": None}
 
 
-def status(display, start="2026-11-22T15:30:00+01:00"):
+def status(display, start="2026-11-22T14:30:00.067605"):   # UTC, though it does not say so
     return {"id": "s", "locationId": "l", "start": start, "end": None, "operationStatus": 1, "status": 7, "displayStatus": display}
 
 
@@ -28,15 +28,15 @@ def server() -> FakeFarm:
         "GET /api/Location/GetLocations?locationType=1": [
             location(1, status="s-1"), location(2, status="s-2", alarm="a-2"), location(3, group=None)],
         "GET /api/MerlinStatus/GetMerlinStatus?merlinStatusId=s-1": status(4),
-        "GET /api/MerlinStatus/GetMerlinStatus?merlinStatusId=s-2": status(5, start="2026-11-22T15:12:00+01:00"),
+        "GET /api/MerlinStatus/GetMerlinStatus?merlinStatusId=s-2": status(5, start="2026-11-22T14:12:00.5"),
         "GET /api/MerlinAlarm/GetMerlinAlarm?merlinAlarmId=a-2": {
-            "timestamp": "2026-11-22T15:12:00+01:00", "locationId": "l", "locationDescription": "Robot 2",
-            "alarmClass": 4, "alarmCode": 16, "animalNumber": 412},
+            "timestamp": "2026-11-22T14:12:00.896094", "locationId": "l", "locationDescription": None,
+            "alarmClass": 4, "alarmCode": 16, "animalNumber": None, "animalId": "c-1", "milkRecordingId": "m-0"},
     }
     return farm
 
 
-FARM = "/ICAR/locations/nl.ubn/1234567/"
+FARM = f"/ICAR/locations/fw.farmIdentifier/{NONE}/"
 DAY = 86400
 
 
@@ -48,45 +48,50 @@ def days_ago(n: int) -> str:   # a day's date, as the server gives it at 08:00 U
     return (datetime.now(timezone.utc) - timedelta(days=n)).strftime("%Y-%m-%dT08:00:00Z")
 
 
-def cow(guid, number, name, life, lactation="Lactating", reproduction="Pregnant", status="Alive", born="2020-03-01T00:00:00"):
-    return {"meta": {"modified": "2026-11-20T10:00:00Z"}, "identifier": {"id": guid, "scheme": "com.fullsense"},
-            "alternativeIdentifiers": [{"id": life, "scheme": "eu.bovine"}] if life else [], "specie": "Cattle", "gender": "Female",
+def cow(guid, number, name, life, tag="", lactation="Lactating", reproduction="Pregnant", status="Alive", born="2020-02-29T23:00:00Z"):   # a day: the farm's midnight, in UTC
+    others = [{"id": id, "scheme": scheme} for id, scheme in ((tag, "fw.tagType1"), (life, "fw.registrationNumber")) if id]
+    return {"meta": {"modified": "2026-11-20T10:00:00Z"}, "identifier": {"id": guid, "scheme": "fw.animalIdentifier"},
+            "alternativeIdentifiers": others, "specie": "Cattle", "gender": "Female",
             "birthDate": born, "managementTag": number, "name": name, "status": status, "healthStatus": "Healthy",
             "lactationStatus": lactation, "reproductionStatus": reproduction}
 
 
 def event(guid, when, **more):
-    return {"meta": {}, "animal": {"id": guid, "scheme": "com.fullsense"}, "eventDateTime": when, **more}
+    return {"meta": {}, "animal": {"id": guid, "scheme": "fw.animalIdentifier"}, "eventDateTime": when, **more}
 
 
 def members(*items):
-    return {"view": {"totalItems": len(items), "totalPages": 1, "pageSize": 100, "currentPage": 1}, "member": list(items)}
+    return {"view": {"totalItems": len(items), "totalPages": 1, "pageSize": len(items), "currentPage": 1}, "member": list(items)}
+
+
+def robot(n):   # its name, which a milking calls its box number
+    return location(n)["description"]
 
 
 def visit(box, start, kg, complete=True, unit="KGM"):
-    return {"meta": {}, "animal": {"id": "c-1", "scheme": "com.fullsense"}, "milkingStartingDateTime": start,
-            "milkingDuration": {"unitCode": "MIN", "value": 7}, "milkingMilkWeight": {"unitCode": unit, "value": kg},
+    return {"meta": {}, "animal": {"id": "c-1", "scheme": "fw.animalIdentifier"}, "milkingStartingDateTime": start,
+            "milkingDuration": {"unitCode": "SEC", "value": 301}, "milkingType": "Automated", "milkingMilkWeight": {"unitCode": unit, "value": kg},
             "milkingComplete": complete, "milkingBoxNumber": box}
 
 
 def with_icar(farm: FakeFarm) -> FakeFarm:
     farm.routes.update({
-        "GET /ICAR/locations": members({"meta": {}, "identifier": {"id": "1234567", "scheme": "nl.ubn"}, "name": "Boerderij", "timeZoneId": "Europe/Amsterdam"}),
+        "GET /ICAR/locations": members({"meta": {}, "identifier": {"id": NONE, "scheme": "fw.farmIdentifier"}, "name": "Boerderij", "timeZoneId": "Etc/UTC"}),
         "GET " + FARM + "animals": members(
-            cow("c-1", "15", "DINA", "NL 100000001"),
-            cow("c-2", "41", "JANNA", "NL 100000002", reproduction="Inseminated"),
-            cow("c-3", "3055", "GLORIA", "", lactation="Dry", reproduction="Open", born="2025-05-18T00:00:00"),
+            cow("c-1", "15", "DINA", "\t NL 1000 0000 1 ", tag="41"),   # her responder is another cow's number
+            cow("c-2", "41", "JANNA", "NL100000002", tag="7", reproduction="Inseminated"),
+            cow("c-3", "3055", "GLORIA", "", lactation="Dry", reproduction="Open", born="2025-05-17T22:00:00Z"),
             cow("c-4", "99", "WEG", "NL 100000004", status="OffFarm")),
         "GET " + FARM + "parturitions": members(event("c-1", days_ago(400)), event("c-1", days_ago(160)), event("c-9", days_ago(3))),
         "GET " + FARM + "inseminations": members(event("c-1", days_ago(90), id="i1"), event("c-1", days_ago(67), id="i2"), event("c-2", days_ago(10), id="i3")),
         "GET " + FARM + "pregnancy-checks": members(event("c-1", days_ago(30), result="Multiple"), event("c-2", days_ago(200), result="Empty")),
-        "GET " + FARM + "heats": members(event("c-1", days_ago(88), heatDetectionMethod="Activity"), event("c-2", days_ago(10), heatDetectionMethod="Visual")),
+        "GET " + FARM + "heats": members(event("c-1", days_ago(88), heatDetectionMethod="Other"), event("c-2", days_ago(10), heatDetectionMethod="Visual")),
         "GET " + FARM + "drying-offs": members(event("c-1", days_ago(220), id="l1")),
         "GET " + FARM + "do-not-breeds": members(event("c-2", days_ago(300), doNotBreed=False)),
         "GET " + FARM + "lactations": members(
-            {"meta": {}, "id": "l1", "animal": {"id": "c-1", "scheme": "com.fullsense"}, "beginDate": days_ago(400), "endDate": days_ago(220), "parity": 5, "lactationLength": 180},
-            {"meta": {}, "id": "l2", "animal": {"id": "c-1", "scheme": "com.fullsense"}, "beginDate": days_ago(160), "parity": 6, "lactationLength": 160},
-            {"meta": {}, "id": "l3", "animal": {"id": "c-2", "scheme": "com.fullsense"}, "beginDate": days_ago(100), "parity": 2, "lactationLength": 100}),
+            {"meta": {}, "id": "l1", "animal": {"id": "c-1", "scheme": "fw.animalIdentifier"}, "beginDate": days_ago(400), "endDate": days_ago(220), "parity": 5, "lactationLength": 180},
+            {"meta": {}, "id": "l2", "animal": {"id": "c-1", "scheme": "fw.animalIdentifier"}, "beginDate": days_ago(160), "parity": 6, "lactationLength": 160},
+            {"meta": {}, "id": "l3", "animal": {"id": "c-2", "scheme": "fw.animalIdentifier"}, "beginDate": days_ago(100), "parity": 2, "lactationLength": 100}),
     })
     return farm
 
@@ -104,10 +109,10 @@ def test_driver_is_listed():
 def test_robots_states_and_alarm():
     one, two, three = read(server())
     assert (one["name"], one["group"], one["state"], one["raw"], one["since"]) == \
-        ("Robot n\u00b0 1 \U0001F404", "Groep 1", "milking", "Milking", "2026-11-22T15:30:00+01:00")
+        ("Robot n\u00b0 1 \U0001F404", "Groep 1", "milking", "Milking", "2026-11-22T14:30:00.067605Z")
     assert one["alarms"] == [] and one["milkings"] is None
     assert (two["state"], two["raw"]) == ("assistance", "WaitingForAssistance")
-    assert two["alarms"] == [{"time": "2026-11-22T15:12:00+01:00", "severity": "warning", "code": "ArmAssistRequest", "text": "Arm assist request"}]
+    assert two["alarms"] == [{"time": "2026-11-22T14:12:00.896094Z", "severity": "warning", "code": "ArmAssistRequest", "text": "Arm assist request"}]
     assert (three["group"], three["state"], three["raw"], three["since"]) == ("", "unknown", "", "")   # no status recording
 
 
@@ -173,12 +178,12 @@ def test_the_figures_of_the_last_24_hours():
     farm, now = with_icar(server()), time.time()
     farm.routes["GET " + FARM + "milking-visits?pageSize=100&currentPage=1&*"] = {
         "view": {"totalItems": 6, "totalPages": 2, "pageSize": 3, "currentPage": 1},
-        "member": [visit("1", iso(now - 3600), 10.5), visit("1", iso(now - 600), 0.4, complete=False), visit("2", iso(now - 7200), 12000, unit="GRM")]}
+        "member": [visit(robot(1), iso(now - 3600), 10.5), visit(robot(1), iso(now - 600), 0.4, complete=False), visit(robot(2), iso(now - 7200), 12000, unit="GRM")]}
     farm.routes["GET " + FARM + "milking-visits?pageSize=100&currentPage=2&*"] = {
         "view": {"totalItems": 6, "totalPages": 2, "pageSize": 3, "currentPage": 2},
-        "member": [visit("1", iso(now - 2 * DAY), 9.0),   # changed lately, milked two days ago
-                   visit("9", iso(now - 60), 9.0),          # a box the server did not list
-                   visit("01", iso(now - 300), 8.25)]}
+        "member": [visit(robot(1), iso(now - 2 * DAY), 9.0),   # changed lately, milked two days ago
+                   visit(robot(9), iso(now - 60), 9.0),          # a box the server did not list
+                   visit(robot(1), iso(now - 300), 8.25)]}
     one, two, three = read(farm)
     assert (one["milkKg"], one["milkings"], one["failedMilkings"], one["lastVisit"]) == (19.15, 2, 1, iso(now - 300))
     assert (two["milkKg"], two["milkings"], two["failedMilkings"]) == (12.0, 1, 0)
@@ -188,6 +193,13 @@ def test_the_figures_of_the_last_24_hours():
     assert abs(since - (now - DAY)) < 5
 
 
+def test_two_robots_with_one_name_have_no_figures():
+    farm, now = with_icar(server()), time.time()
+    farm.routes["GET /api/Location/GetLocations?locationType=1"][1]["description"] = robot(1)
+    farm.routes["GET " + FARM + "milking-visits?pageSize=100&currentPage=1&*"] = members(visit(robot(1), iso(now - 600), 10.5), visit(robot(3), iso(now - 900), 7.5))
+    assert [(r["milkKg"], r["milkings"], r["lastVisit"]) for r in read(farm)] == [(None, None, ""), (None, None, ""), (7.5, 1, iso(now - 900))]
+
+
 def test_the_herd_from_icar():
     farm = with_icar(server())
     with Session("fullsense", farm.address, "erik", "geheim") as f:
@@ -195,18 +207,21 @@ def test_the_herd_from_icar():
     assert [a["number"] for a in herd] == ["15", "41", "3055"]   # not the one that left the farm
     dina, janna, gloria = herd
     assert (dina["id"], dina["name"], dina["lifeNumber"], dina["birthDate"]) == ("c-1", "DINA", "NL 100000001", "2020-03-01")
+    assert (janna["lifeNumber"], gloria["birthDate"]) == ("NL 100000002", "2025-05-18")
+    assert [a["responder"] for a in herd] == ["41", "7", ""]
     assert (dina["production"], dina["reproduction"], dina["reproductionRaw"], dina["lactation"]) == ("milking", "pregnant", "Pregnant", 6)
     assert (dina["calvingDate"], dina["dryOffDate"]) == (days_ago(160)[:10], days_ago(220)[:10])
     assert (dina["daysInMilk"], dina["pregnantDays"], dina["daysSinceInsemination"], dina["daysSinceHeat"], dina["inseminationsThisLactation"]) == (160, 67, 67, 88, 2)
     assert [i["date"] for i in dina["inseminations"]] == [days_ago(90)[:10], days_ago(67)[:10]]
     assert dina["pregnancyChecks"] == [{"date": days_ago(30)[:10], "result": "pregnant"}]
-    assert dina["heats"] == [{"date": days_ago(88)[:10], "method": "activity"}]
+    assert dina["heats"] == [{"date": days_ago(88)[:10], "method": "unknown"}]
     assert (janna["reproduction"], janna["doNotBreedDate"], janna["lactation"], janna["daysInMilk"]) == ("inseminated", "", 2, 100)
     assert (gloria["production"], gloria["lactation"], gloria["lifeNumber"], gloria["daysInMilk"]) == ("young", 0, "", None)
 
 
 def test_no_icar_for_this_user():
-    farm = server()   # the server lists no farm in ICAR for this login
+    farm = server()
+    farm.routes["GET /ICAR/locations"] = (403, "")   # a user of the type "Gebruiker", not "Programma"
     with Session("fullsense", farm.address, "erik", "geheim") as f:
         try:
             f.cow()
@@ -217,31 +232,31 @@ def test_no_icar_for_this_user():
         assert f.milk()["robots"][0]["state"] == "milking"   # the robots still are
 
 
-def recording(number, name, tag, start, decision=0, finished=False):
-    return {"id": "m", "animalId": "c", "locationId": "l", "milkingStartTime": iso(start), "isFinished": finished, "merlinDecision": decision,
-            "destination": 0, "endOfMilkingStatus": 3, "animal": {"id": "c", "animalNumber": number, "name": name, "tags": [{"id": "t", "tagType": 2, "tagNumber": tag}]}}
+def recording(number, name, start, decision=0, finished=False):   # the cow without her tags; the time without its "Z"
+    return {"id": "m", "animalId": "c", "locationId": "l", "milkingStartTime": iso(start)[:-1] + ".719963", "isFinished": finished, "merlinDecision": decision,
+            "destination": 0, "endOfMilkingStatus": 3, "animal": {"id": "c", "animalNumber": number, "name": name, "tags": [], "tagNumbers": ""}}
 
 
 def test_which_cow_is_in_a_robot():
     farm, now = server(), time.time()
     robots = farm.routes["GET /api/Location/GetLocations?locationType=1"]
     robots[0]["currentMilkRecordingId"] = "m-1"
-    farm.routes["GET /api/Milking/GetMilkRecording?id=m-1"] = recording(15, "DINA", 1000015, now - 60)
+    farm.routes["GET /api/Milking/GetMilkRecording?id=m-1"] = recording(15, "DINA", now - 60)
     with Session("fullsense", farm.address, "erik", "geheim") as f:
         places = f.identity()["places"]
         assert [(p["name"], p["kind"]) for p in places] == [(f"Robot n° {n} 🐄", "milkingRobot") for n in (1, 2, 3)]
         start = int(now - 60) * 1000
-        assert places[0]["animal"] == {"number": "15", "name": "DINA", "responder": "1000015", "since": start} and places[0]["visitSince"] == start
+        assert places[0]["animal"] == {"number": "15", "name": "DINA", "responder": "", "since": start} and places[0]["visitSince"] == start
         assert places[1]["animal"] is None
         kinds = lambda: [(e["kind"], e["animal"]["number"]) for e in f.events(0)["events"]]
         assert kinds() == [("identified", "15"), ("visitStarted", "15")] and f.events(0)["events"][1]["time"] == start
         f.identity()   # nothing new
         assert len(kinds()) == 2
-        farm.routes["GET /api/Milking/GetMilkRecording?id=m-1"] = recording(15, "DINA", 1000015, now - 60, finished=True)
+        farm.routes["GET /api/Milking/GetMilkRecording?id=m-1"] = recording(15, "DINA", now - 60, finished=True)
         f.identity()
         assert kinds()[2:] == [("visitEnded", "15")] and f.identity()["places"][0]["visitSince"] is None
         robots[0]["currentMilkRecordingId"] = "m-2"   # the next cow, sent away: not her time yet
-        farm.routes["GET /api/Milking/GetMilkRecording?id=m-2"] = recording(41, "JANNA", 1000041, math.ceil(time.time()) + 1, decision="NotAllowed")
+        farm.routes["GET /api/Milking/GetMilkRecording?id=m-2"] = recording(41, "JANNA", math.ceil(time.time()) + 1, decision="NotAllowed")
         f.identity()
         robots[0]["currentMilkRecordingId"] = None
         f.identity()
@@ -252,7 +267,7 @@ def test_which_cow_is_in_a_robot():
 def test_a_milking_done_between_two_reads():
     farm, now = server(), time.time()
     farm.routes["GET /api/Location/GetLocations?locationType=1"][1]["currentMilkRecordingId"] = "m-3"
-    farm.routes["GET /api/Milking/GetMilkRecording?id=m-3"] = recording(7, "ROOS", 1000007, now - 600, finished=True)
+    farm.routes["GET /api/Milking/GetMilkRecording?id=m-3"] = recording(7, "ROOS", now - 600, finished=True)
     with Session("fullsense", farm.address, "erik", "geheim") as f:
         f.identity()
         f.identity()
@@ -280,8 +295,8 @@ def setup_server(users=()):
         accounts[body["userName"]] = body["newPassword"]
         return 200, ""
 
-    farm.routes.update({LOGIN: login, "GET /api/Settings/GetRoles": ["Administrator", "Engineer", "Programma"],
-                        "GET /api/Settings/GetUsers": [{"id": "u-1", "isActive": True, "userName": "erik", "role": "Administrator"}, *users],
+    farm.routes.update({LOGIN: login, "GET /api/Settings/GetRoles": ["User", "Application"],
+                        "GET /api/Settings/GetUsers": [{"id": "u-1", "isActive": True, "userName": "erik", "role": "User"}, *users],
                         "POST /api/Settings/SaveUser": save, "POST /api/Authentication/ChangeUserPassword": change})
     return farm, made
 
@@ -291,7 +306,7 @@ def test_setup_makes_the_program_user():
     with Session("fullsense", farm.address, "erik", "geheim") as f:
         f.setup("Agrigate", "eigen-wachtwoord")
     user = made["user"]
-    assert (user["userName"], user["role"], user["isActive"]) == ("Agrigate", "Programma", True) and "id" not in user
+    assert (user["userName"], user["role"], user["isActive"]) == ("Agrigate", "Application", True) and "id" not in user
     assert user["oneTimePassword"] != "eigen-wachtwoord"   # used once, then changed to the user's own
     with Session("fullsense", farm.address, "Agrigate", "eigen-wachtwoord") as f:
         assert len(f.milk()["robots"]) == 3
@@ -300,7 +315,7 @@ def test_setup_makes_the_program_user():
 
 
 def test_setup_again_gives_the_user_a_new_password():
-    farm, made = setup_server([{"id": "u-7", "isActive": True, "userName": "Agrigate", "role": "Programma"}])
+    farm, made = setup_server([{"id": "u-7", "isActive": True, "userName": "Agrigate", "role": "Application"}])
     with Session("fullsense", farm.address, "erik", "geheim") as f:
         f.setup("Agrigate", "nieuw")
     assert made["user"]["id"] == "u-7"
@@ -308,12 +323,12 @@ def test_setup_again_gives_the_user_a_new_password():
 
 def test_setup_without_a_program_role():
     farm, made = setup_server()
-    farm.routes["GET /api/Settings/GetRoles"] = ["Administrator", "Engineer"]
+    farm.routes["GET /api/Settings/GetRoles"] = ["User"]
     with Session("fullsense", farm.address, "erik", "geheim") as f:
         try:
             f.setup("Agrigate", "eigen-wachtwoord")
         except SessionError as e:
-            assert e.result == 3 and "Administrator, Engineer" in str(e)
+            assert e.result == 3 and "(User)" in str(e)
         else:
             assert False
     assert not made
