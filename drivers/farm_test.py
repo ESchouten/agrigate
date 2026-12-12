@@ -22,10 +22,12 @@ class FakeFarm:
     as it is; a function gets the request's JSON and returns one of those. Every path but
     `login` wants the login the server last handed out (`token`), else 401. With `key` (a server
     that takes a licence key instead, as T4C does) every path wants the header "licensekey" with
-    that key, written exactly so: a real T4C fails on "Licensekey"."""
+    that key, written exactly so: a real T4C fails on "Licensekey". streams: {"GET /path": function},
+    for a WebSocket: it gets the request's handler and keeps the connection until it returns."""
 
     def __init__(self, login: str, routes: dict = None, key: str = None):
         self.login, self.routes, self.token, self.asked, self.key = login, routes or {}, "login-1", [], key
+        self.streams = {}
         farm = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -38,6 +40,9 @@ class FakeFarm:
                     answer = farm.route(key) if taken else (500, '{"Data":null,"ServerEror":{"Code":500,"Message":"Object reference not set to an instance of an object."}}')
                 elif key != farm.login and self.headers.get("Authorization") != "Bearer " + farm.token:
                     answer = (401, "")
+                elif key in farm.streams:
+                    self.close_connection = True
+                    return farm.streams[key](self)
                 else:
                     answer = farm.route(key)
                 if callable(answer):

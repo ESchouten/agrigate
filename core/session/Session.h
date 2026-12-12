@@ -3,7 +3,8 @@
 // (Milk.h, Cow.h, Identity.h) is brought up to date. Over "http" it asks with get() and post(): the
 // session sends one request at a time through the host and hands each answer to the request's
 // own function, which may ask for more. Over "udp" it sends datagrams with send() and is handed
-// what the source says (incoming). A manure robot (Clean.h) is a conversation with its own timing:
+// what the source says (incoming). A server asked over "http" may tell some of it by itself too
+// (stream): then both. A manure robot (Clean.h) is a conversation with its own timing:
 // its driver makes the session's robot, which also takes the link's bytes.
 #pragma once
 
@@ -60,6 +61,12 @@ struct Driver {
   void (*tick)(Session&) = nullptr;
   void (*incoming)(Session&, const std::string& datagram) = nullptr;
   void (*stop)(Session&) = nullptr;
+
+  /** http, for a server that also tells by itself: the path of its WebSocket. connected: queue what
+   *  opens the conversation on a new connection. tick and incoming are then for its messages, and
+   *  a contract's function asks only what the stream does not tell (Session::listening). */
+  const char* stream = nullptr;
+  void (*connected)(Session&) = nullptr;
 };
 
 /** Every driver in this build (Drivers.cpp). */
@@ -103,7 +110,16 @@ class Session {
   /** For the driver's own bookkeeping (when it last registered). */
   int64_t sentAt = 0;
 
+  // ---- a stream next to http
+  /** The stream tells: it said something on this connection, and not too long ago. */
+  bool listening() const { return live && now - heard_ < kStreamSilentMs; }
+  static constexpr int64_t kStreamSilentMs = 40000;
+  bool live = false;       // this connection said something (set by the driver)
+  bool caughtUp = false;   // and what was so before it opened has been asked
+
   // ---- the C API
+  std::string stream();
+  void linkDown() { live = false; out_.clear(); }
   /** [start]: a contract's read; runs again after a new login. [updated]: that contract's time,
    *  set when the answers are in. */
   int read(void (*start)(Session&), int64_t* updated);

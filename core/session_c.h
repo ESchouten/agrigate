@@ -23,6 +23,15 @@
  *             }
  *           The session logs in by itself, keeps its login for the next read and logs in again
  *           when the server no longer takes it.
+ *           A server may also tell by itself, over a WebSocket next to these requests (the link
+ *           has "stream": true). A host that wants that, all the time once a read has logged in:
+ *             session_stream_json(s, buf, size) > 0             {"url","headers"}: open that WebSocket
+ *             every ~100 ms:  session_tick(s, now_ms)
+ *                             while ((n = session_outgoing(s, buf, size)) > 0) send buf[0..n) as one text message
+ *             on a text message:  session_incoming(s, data, len, now_ms)
+ *             it did not open, dropped, or was silent for 40 s:  session_link_down(s), and later again
+ *           While it tells, a read of what it tells asks nothing; without it the read asks as ever.
+ *           So a host may leave it out.
  *   "udp"   the source tells by itself. One UDP socket per session, and all the time:
  *             every ~100 ms:  session_tick(s, now_ms)
  *                             while ((n = session_outgoing(s, buf, size)) > 0) send buf[0..n) to address:port
@@ -72,7 +81,7 @@ enum {
  *   {"id", "name" (what the source is), "contracts": ["milk", "cow", "identity", "clean"],
  *    "setup": whether its server wants a user of Agrigate's own, made with session_setup,
  *    "links": [...]}   how it is reached, the preferred first (the messages are the same over each):
- *      {"kind": "http", "scheme": "http", "port": 80} or {"kind": "udp", "port": 6000}:
+ *      {"kind": "http", "scheme": "http", "port": 80} (and "stream": true, above) or {"kind": "udp", "port": 6000}:
  *        scheme and port are the defaults for an address without them
  *      {"kind": "ble-serial", "service", "rx", "tx" (UUIDs), "addressPrefix"}: write to rx
  *        without response, notifications from tx; the robots' addresses start with
@@ -97,12 +106,18 @@ SESSION_API int32_t session_request_json(session* s, char* buf, int32_t size);
 /* The answer to that request. */
 SESSION_API void session_response(session* s, int32_t status, const char* body, int32_t len);
 
-/* "udp", serial: the next datagram (or bytes) to send to the source: its length, 0 when there is
- * none. It is taken off the queue once it fits in buf. */
+/* "http" with "stream": the WebSocket to open now, {"url","headers"}; 0 when there is none, or no
+ * login yet. What session_outgoing gives from here on is for that new connection. */
+SESSION_API int32_t session_stream_json(session* s, char* buf, int32_t size);
+
+/* "udp", serial, a stream: the next datagram (or bytes, or text message) to send to the source: its
+ * length, 0 when there is none. It is taken off the queue once it fits in buf. */
 SESSION_API int32_t session_outgoing(session* s, uint8_t* buf, int32_t size);
-/* A datagram that came from the source's address; bytes that came over a serial link. */
+/* A datagram that came from the source's address; bytes that came over a serial link; a stream's
+ * text message. */
 SESSION_API void session_incoming(session* s, const uint8_t* data, int32_t len, int64_t now_ms);
-/* Serial: the link dropped. What runs ends soon; open a new session on a new link. */
+/* Serial: the link dropped. What runs ends soon; open a new session on a new link. A stream: it is
+ * not there (any more); the session stays. */
 SESSION_API void session_link_down(session* s);
 /* Serial: returns when the session has something new for the host since the last wait (bytes
  * to write, a command done, a step, another status), or after ms. At once on other links. */

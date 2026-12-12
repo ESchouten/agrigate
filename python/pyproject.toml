@@ -7,7 +7,7 @@ name = "agrigate"
 version = "1.6"
 description = "Agrigate: manure robots over Bluetooth, milking robots and the herd from the farm's server"
 requires-python = ">=3.9"
-dependencies = ["bleak>=0.22"]
+dependencies = ["bleak>=0.22", "websockets>=13"]
 
 [tool.setuptools]
 packages = ["agrigate"]

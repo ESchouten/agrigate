@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install cryptography
+      - run: pip install cryptography websockets
       - name: Every robot driver's own tests (against its simulated robot) and the farm service's, side by side
         run: ls drivers/*/tests/test_*.py tests/test_farm_server.py | xargs -P 4 -n 1 python
 

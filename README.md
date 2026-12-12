@@ -22,8 +22,8 @@ Open software for the robots in the barn: one gate to all of them, whatever thei
 | Lely Astronaut A4 | Cow: which cow is in the box, as it happens (experimental) | The robot itself on the robot network | [`drivers/astronaut`](drivers/astronaut/API.md) |
 | Fullwood M²erlin | Milk and Cow: robots, which cow is in them, herd, read only | The farm's FULLSENSE server on the local network | [`drivers/fullsense`](drivers/fullsense/API.md) |
 
-The `discovery`, `t4c` and `astronaut` drivers were checked on real farms; the FULLSENSE driver has
-not met a real server yet (see each driver's page).
+The `discovery`, `t4c` and `astronaut` drivers were checked on real farms; the FULLSENSE driver on
+answers saved from a real server (see each driver's page).
 
 ## Install
 

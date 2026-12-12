@@ -50,7 +50,8 @@ FARM_SERVER_TOKEN=<token> FARM_SERVER_PASSWORD=<licence key> python farm_server.
   (`"password"`) or, better, in the environment as `FARM_SERVER_PASSWORD`. A user name and
   password of the server's web pages work too.
 - `refreshSeconds`: how often a source that has to be asked is asked again (30 at least); which
-  animal is where it is asked every 10 s. A source that tells by itself is always up to date.
+  animal is where it is asked every 10 s. A source that tells by itself is always up to date; a
+  FULLSENSE server tells which animal is where by itself, so it is only asked that when it does not.
 - The token is a word of your own choosing that every request has to carry, in the file
   (`"token"`) or in the environment as `FARM_SERVER_TOKEN`. Without a token the service answers
   only the computer it runs on.
@@ -128,10 +129,10 @@ Every place with the animal identified there last:
 ]}
 ```
 
-- `connected`: the source answers (a robot that tells by itself said something in the last 10
-  seconds); `updated`: when it last did.
-- `animal` stays until the next one is identified: a place does not always say when an animal
-  leaves (a cow a robot refuses walks on without a word). `since` tells how old it is.
+- `connected`: the source answers or tells (a robot that tells by itself said something in the last
+  10 seconds); `updated`: when it last did.
+- `animal` stays until the next one is identified: a place does not always say when an animal leaves
+  (a cow a robot refuses walks on without a word). `since` tells how old it is.
 - With a passage from one robot to the next, the first robot also identifies the cows that walk
   through, so such a cow appears at robot 1 and a minute later at robot 2. When robot 1 starts
   milking, its `animal` is the cow in its box again.
@@ -209,7 +210,7 @@ or a gate that identifies animals appears without a change for its clients.
 |---|---|---|---|
 | `astronaut` | number, name, responder; one place per robot | | |
 | `t4c` | number only; one place per robot, the last cow it dealt with, as often as it is asked (not checked: see the driver) | everything above; `workNumber` is empty (T4C has none: in the Netherlands it is usually the last four digits before the check digit of the life number) | everything above; `state` is `unknown` with the server's number in `raw` |
-| `fullsense` | number, name, responder; one place per robot, as often as it is asked (not checked on a real server) | no responder, group, sires or expected calving; day counts counted by the driver (not checked on a real server) | the figures of the last 24 hours (not checked on a real server) |
+| `fullsense` | number and name, no responder; one place per robot, as it happens. A cow let go without being milked is a `visitEnded` with no animal: the server does not say which | no group, sires or expected calving; day counts counted by the driver | the figures of the last 24 hours; the last alarm, which may be over |
 
 The makes behind the drivers are in the [README](README.md). A new make is a new driver
 ([DRIVERS.md](../DRIVERS.md)); this API stays the same.
