@@ -1,10 +1,11 @@
 """Offline tests: the FULLSENSE driver through the Python API, against a server that answers as a
 real one does (the form of its answers; the farm is made up). Run: python3 drivers/fullsense/tests/test_fullsense.py"""
-import math, os, sys, time
+import base64, ctypes, hashlib, json, math, os, queue, sys, time
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from farm_test import FakeFarm, Session, SessionError, drivers, run
+from agrigate import core
 
 LOGIN = "POST /api/Authentication/Authenticate"
 NONE = "00000000-0000-0000-0000-000000000000"
@@ -103,7 +104,7 @@ def read(farm, password="geheim"):
 
 def test_driver_is_listed():
     d = next(d for d in drivers() if d["id"] == "fullsense")
-    assert d["contracts"] == ["milk", "cow", "identity"] and d["setup"] and d["links"][0]["port"] == 12080
+    assert d["contracts"] == ["milk", "cow", "identity"] and d["setup"] and d["links"] == [{"kind": "http", "scheme": "http", "port": 12080, "stream": True}]
 
 
 def test_robots_states_and_alarm():
@@ -266,23 +267,162 @@ def test_which_cow_is_in_a_robot():
 
 def test_a_milking_done_between_two_reads():
     farm, now = server(), time.time()
+    farm.routes["GET /api/Location/GetLocations?locationType=1"][1]["currentMilkRecordingId"] = "m-3"
     farm.routes["GET /api/Milking/GetMilkRecording?id=m-3"] = recording(7, "ROOS", now - 600, finished=True)
     with Session("fullsense", farm.address, "erik", "geheim") as f:
-        f.identity()
-        farm.routes["GET /api/Location/GetLocations?locationType=1"][1]["currentMilkRecordingId"] = "m-3"
         f.identity()
         f.identity()
         assert [(e["kind"], e["place"][:8]) for e in f.events(0)["events"]] == [("identified", "00000002"), ("visitStarted", "00000002"), ("visitEnded", "00000002")]
 
 
-def test_a_milking_finished_before_the_first_read_is_only_noted():   # the server keeps it as the robot's current one
+class Hub:
+    """The server's live messages (/StatusHub) as a real one sends them: JSON in a text, with a capital to
+    each name, and every text ends in 0x1E. Keeps what was sent to it."""
+    END = "\x1e"
+
+    def __init__(self, farm, opens=True):
+        self.got, self.out, self.opened = [], queue.Queue(), 0
+        farm.streams["GET /StatusHub"] = self.serve if opens else (lambda handler: handler.send_error(404))
+
+    def serve(self, handler):
+        self.opened += 1
+        accept = base64.b64encode(hashlib.sha1((handler.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+        handler.connection.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + b"\r\n\r\n")
+        first, size = handler.rfile.read(2)
+        assert first == 0x81 and size & 0x80   # one whole text, masked as a client has to
+        mask, data = handler.rfile.read(4), handler.rfile.read(size & 0x7F)
+        self.got.append(bytes(b ^ mask[i % 4] for i, b in enumerate(data)).decode())
+        self.tell("{}")
+        while (text := self.out.get()) is not None:
+            data = text.encode()
+            size = bytes([len(data)]) if len(data) < 126 else b"\x7e" + len(data).to_bytes(2, "big")
+            handler.connection.sendall(b"\x81" + size + data)
+
+    def tell(self, *texts):
+        self.out.put("".join(t + self.END for t in texts))
+
+    def drop(self):
+        self.out.put(None)
+
+
+def told(name, n, **fields):
+    id = location(n)["id"]
+    return json.dumps({"type": 1, "target": f"{name}UpdateMessageEntity{id}", "arguments": [json.dumps({"LocationId": id, **fields})]})
+
+
+def told_status(n, code, display=3):
+    return told("Status", n, Start="2026-12-01T05:00:00.1234567Z", OperationStatus=1, Status=code, DisplayStatus=display)
+
+
+def told_milking(n, number, name, kg=None):
+    return told("Milking", n, ExpectedYield=9.5, CurrentYield=kg, Destination=-1, AnimalId="c",
+                Animal={"AnimalNumber": number, "Name": name, "Tags": [], "TagNumbers": "", "Id": "c"})
+
+
+def until(what, seconds=5):
+    end = time.time() + seconds
+    while not what():
+        assert time.time() < end, "waited too long"
+        time.sleep(0.02)
+
+
+ROBOTS = "GET /api/Location/GetLocations?locationType=1"
+
+
+def test_the_server_tells_which_cow_is_let_go():
+    farm, events = server(), []
+    hub = Hub(farm)
+    with Session("fullsense", farm.address, "erik", "geheim", on_event=lambda _, e: events.append((e["kind"], e["place"][:8], e["animal"]["number"]))) as f:
+        f.identity()
+        until(lambda: f.listening)
+        f.identity()   # once more on the new connection, for what came before it
+        asked = len(farm.asked)
+        hub.tell(told_status(1, 5), told_status(1, 6), told_status(1, 6))
+        hub.tell(told_status(1, 7), told_milking(1, 15, "DINA"))
+        until(lambda: f.latest("identity")[0]["places"][0]["visitSince"])
+        assert f.latest("identity")[0]["places"][0]["animal"]["number"] == "15" and f.identity()["places"][0]["name"] == robot(1)
+        hub.tell(told_milking(1, 15, "DINA", 4.2), '{"type":6}', told_status(1, 8, 5), told_status(1, 7), told_milking(1, 15, "DINA", 9.1))
+        hub.tell(told_status(1, 10, 10))
+        hub.tell(told_milking(1, 15, "DINA", 9.3), told_status(1, 0, 9), told_status(1, 4), told_milking(1, 15, "DINA", 9.3))   # still of the cow let go
+        hub.tell(told_status(1, 5), told_status(1, 6), told_status(1, 10, 10), told_status(1, 10, 10))   # a cow that was not milked
+        hub.tell(told_status(1, 5), told_status(1, 6), told_status(1, 7), told_milking(1, 15, "DINA"), told_status(1, 10, 10))   # and the first one again
+        until(lambda: sum(k == "visitEnded" for k, _, _ in events) == 3)
+        assert [(k, n) for k, _, n in events if k != "identified"] == [
+            ("visitStarted", "15"), ("visitEnded", "15"), ("visitEnded", ""), ("visitStarted", "15"), ("visitEnded", "15")]
+        assert {p for _, p, _ in events} == {"00000001"}
+        assert len(farm.asked) == asked   # all of it without a question
+    assert hub.got == ['{"protocol":"json","version":1}\x1e'] and hub.opened == 1
+
+
+def test_a_cow_in_the_robot_before_the_server_told():
     farm, now = server(), time.time()
-    farm.routes["GET /api/Location/GetLocations?locationType=1"][1]["currentMilkRecordingId"] = "m-3"
-    farm.routes["GET /api/Milking/GetMilkRecording?id=m-3"] = recording(7, "ROOS", now - 3 * 3600, finished=True)
-    with Session("fullsense", farm.address, "erik", "geheim") as f:
+    hub = Hub(farm)
+    farm.routes[ROBOTS][0]["currentMilkRecordingId"] = "m-1"
+    farm.routes["GET /api/Milking/GetMilkRecording?id=m-1"] = recording(15, "DINA", now - 60)
+    with Session("fullsense", farm.address, "erik", "geheim", on_event=lambda *_: None) as f:
         f.identity()
+        until(lambda: f.listening)
         f.identity()
-        assert f.events(0)["events"] == [] and f.identity()["places"][1]["animal"] is None
+        hub.tell(told_milking(1, 15, "DINA", 3.0), told_status(1, 10, 10))
+        until(lambda: not f.latest("identity")[0]["places"][0]["visitSince"])
+        assert [(e["kind"], e["animal"]["number"]) for e in f.events(0)["events"]] == [("identified", "15"), ("visitStarted", "15"), ("visitEnded", "15")]
+
+
+def test_asked_again_when_the_server_stops_telling():
+    farm = server()
+    hub = Hub(farm)
+    with Session("fullsense", farm.address, "erik", "geheim", on_event=lambda *_: None) as f:
+        f.identity()
+        until(lambda: f.listening)
+        hub.tell(told_status(1, 7), told_milking(1, 15, "DINA"))
+        until(lambda: f.latest("identity")[0]["places"][0]["visitSince"])
+        hub.drop()
+        until(lambda: not f.listening)
+        asked = farm.count(ROBOTS)
+        farm.routes[ROBOTS][0]["currentMilkRecordingId"] = "m-1"   # the same milking, by the server's clock
+        farm.routes["GET /api/Milking/GetMilkRecording?id=m-1"] = recording(15, "DINA", time.time() + 3)
+        f.identity()
+        assert farm.count(ROBOTS) == asked + 1 and len(f.events(0)["events"]) == 1   # its start is told after 10 s
+        farm.routes["GET /api/Milking/GetMilkRecording?id=m-1"] = recording(15, "DINA", time.time() + 3, finished=True)
+        f.identity()
+        assert [(e["kind"], e["animal"]["number"]) for e in f.events(0)["events"]] == [("identified", "15"), ("visitStarted", "15"), ("visitEnded", "15")]
+
+
+def test_a_server_that_does_not_tell_is_asked():
+    farm = server()
+    Hub(farm, opens=False)
+    with Session("fullsense", farm.address, "erik", "geheim", on_event=lambda *_: None) as f:
+        f.identity()
+        until(lambda: farm.count("GET /StatusHub"))
+        asked = farm.count(ROBOTS)
+        f.identity()
+        assert not f.listening and farm.count(ROBOTS) == asked + 1
+        time.sleep(1.5)
+        assert farm.count("GET /StatusHub") == 1   # not again and again
+
+
+def test_nothing_but_hello_and_still_here_is_sent():
+    L = core.lib()
+    s = L.session_open(b"fullsense", b"fullsense.test", b"", b"")
+    try:
+        assert core.text(L.session_stream_json, s) == ""   # no login yet
+        L.session_tick(s, 1000)
+        L.identity_read(s)
+        answer = b'{"token":"t-1"}'
+        L.session_response(s, 200, answer, len(answer))
+        assert json.loads(core.text(L.session_stream_json, s)) == {"url": "ws://fullsense.test:12080/StatusHub", "headers": {"Authorization": "Bearer t-1"}}
+        sent = []
+        for t in range(1000, 62000, 100):
+            L.session_tick(s, t)
+            buf = ctypes.create_string_buffer(2048)
+            while (n := L.session_outgoing(s, buf, len(buf))) > 0:
+                sent.append((t, buf.raw[:n]))
+            if t % 15000 == 1000:
+                L.session_incoming(s, b"{}\x1e" if t == 1000 else b'{"type":6}\x1e', 3 if t == 1000 else 11, t)
+        assert sent[0] == (1000, b'{"protocol":"json","version":1}\x1e')
+        assert sent[1:] == [(1000 + 15000 * i, b'{"type":6}\x1e') for i in range(1, 5)]   # the server hangs up after 30 s without
+    finally:
+        L.session_close(s)
 
 
 def setup_server(users=()):
