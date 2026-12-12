@@ -266,12 +266,23 @@ def test_which_cow_is_in_a_robot():
 
 def test_a_milking_done_between_two_reads():
     farm, now = server(), time.time()
-    farm.routes["GET /api/Location/GetLocations?locationType=1"][1]["currentMilkRecordingId"] = "m-3"
     farm.routes["GET /api/Milking/GetMilkRecording?id=m-3"] = recording(7, "ROOS", now - 600, finished=True)
     with Session("fullsense", farm.address, "erik", "geheim") as f:
         f.identity()
+        farm.routes["GET /api/Location/GetLocations?locationType=1"][1]["currentMilkRecordingId"] = "m-3"
+        f.identity()
         f.identity()
         assert [(e["kind"], e["place"][:8]) for e in f.events(0)["events"]] == [("identified", "00000002"), ("visitStarted", "00000002"), ("visitEnded", "00000002")]
+
+
+def test_a_milking_finished_before_the_first_read_is_only_noted():   # the server keeps it as the robot's current one
+    farm, now = server(), time.time()
+    farm.routes["GET /api/Location/GetLocations?locationType=1"][1]["currentMilkRecordingId"] = "m-3"
+    farm.routes["GET /api/Milking/GetMilkRecording?id=m-3"] = recording(7, "ROOS", now - 3 * 3600, finished=True)
+    with Session("fullsense", farm.address, "erik", "geheim") as f:
+        f.identity()
+        f.identity()
+        assert f.events(0)["events"] == [] and f.identity()["places"][1]["animal"] is None
 
 
 def setup_server(users=()):

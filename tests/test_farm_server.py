@@ -110,9 +110,7 @@ def test_animals_and_where_they_are():
 
 
 def test_a_responder_that_is_another_animals_number():   # FULLSENSE: collars with short numbers
-    herd = [dict(HERD[0], responder="41"), HERD[1]]
-    assert herd[0]["number"] == "15" and herd[1]["number"] == "41"
-    HERD[:], before = herd, HERD[:]
+    HERD[0]["responder"], before = "41", HERD[0]["responder"]   # DINA's responder is JANNA's number
     try:
         base, service, httpd = start()
         FakeSession.made[0].arrive("41", "JANNA 2", "")   # a source that knows no responder
@@ -120,7 +118,7 @@ def test_a_responder_that_is_another_animals_number():   # FULLSENSE: collars wi
         assert get(base, "/api/cow/animals/41")["name"] == "JANNA 2"
         httpd.shutdown()
     finally:
-        HERD[:] = before
+        HERD[0]["responder"] = before
 
 
 def test_milking_robots():

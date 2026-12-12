@@ -177,17 +177,22 @@ void readIdentity(Session& s) {
       identity::Place& p = s.identity.place(id, identity::kind::MilkingRobot);
       p.name = l["description"].str();
       if (!given(milking)) {
+        p.seen = "-";
         if (p.visitSince) s.identity.visitEnded(p, s.now);
         continue;
       }
-      s.get("/api/Milking/GetMilkRecording?id=" + milking, [&s, id](const Json& m) {
+      s.get("/api/Milking/GetMilkRecording?id=" + milking, [&s, id, milking](const Json& m) {
         identity::Place& p = s.identity.place(id, identity::kind::MilkingRobot);
+        const bool finished = m["isFinished"].str() == "true";
+        // The server keeps a robot's last milking as its current one until the next: one finished at
+        // the first read is only noted (its cow may have left hours ago), as with T4C.
+        if (p.seen.empty()) p.seen = finished ? milking : "-";
+        if (p.seen == milking) return;
         const Json& cow = m["animal"];
         const identity::Animal a{cow["animalNumber"].str(), cow["name"].str(), cow["tags"].at(0)["tagNumber"].str()};
         int64_t start = timeMs(m["milkingStartTime"].str());
         if (!start) start = s.now;
         const std::string decision = name(m["merlinDecision"], kDecision);
-        const bool finished = m["isFinished"].str() == "true";
         const bool fresh = !p.occupied || p.since != start || p.animal.number != a.number;   // not seen at the last read
         if (fresh) s.identity.identified(p, a, start);
         if (fresh && decision == "NotAllowed") s.identity.refused(p, a.responder, start);

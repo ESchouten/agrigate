@@ -77,9 +77,10 @@ The server has to be asked, so a read gives what happened since the last one: a 
 `identified` at its start; `merlinDecision` `Milking` starts the visit, `NotAllowed` is `refused`;
 `isFinished`, or a robot without a current milking, ends it. A milking that came and went between
 two reads still gives all three events. The server keeps a robot's last milking as its current one
-until the next, with `isFinished`: so the first read may tell of a cow that left a while ago. Read it
-every few seconds (`farm.py --follow` asks every 10 s). Feeding stations and separation gates are not places yet: the ICAR feed intakes name no
-station, and no farm with gates has been seen.
+until the next, with `isFinished`: one finished at the first read is only noted (its cow may have
+left hours ago). Read it every few seconds (`farm.py --follow` asks every 10 s). Feeding stations
+and separation gates are not places yet: the ICAR feed intakes name no station, and no farm with
+gates has been seen.
 
 ## Cow
 
