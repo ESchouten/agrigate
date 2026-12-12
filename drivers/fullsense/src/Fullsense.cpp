@@ -1,6 +1,7 @@
 // The FULLSENSE farm management server: its milking robots, which cow is in them, and its herd,
 // read only. The robots and the cows in them from the server's own API (/api), the herd and the
-// milkings from its ICAR lists (/ICAR, Icar.h). Its answers were checked against those of a real
+// milkings from its ICAR lists (/ICAR, Icar.h). Which cow is in a robot it tells by itself
+// (/StatusHub), so that is asked once and then listened to. Its answers were checked against those of a real
 // server (API 1.5, one M²erlin, November 2026); see ../API.md.
 #include <cctype>
 #include <random>
@@ -169,30 +170,119 @@ void readMilk(Session& s) {
   });
 }
 
-// ---- identity: the cow a robot has now, from its current milking (milk recording)
+// ---- identity, told: the server's live messages (SignalR, its JSON protocol: texts ending in 0x1E).
+// Only these two are ever sent: the start of the conversation and "still here". The hub's methods,
+// which may change something, are never called.
+constexpr char kEnd = '\x1e';
+const char* const kHello = "{\"protocol\":\"json\",\"version\":1}\x1e";
+const char* const kStillHere = "{\"type\":6}\x1e";
+constexpr int64_t kStillHereMs = 15000;   // the server hangs up 30 s after the last one
+
+// MerlinStatus, the ones that matter here; Place::seen keeps the last of them
+const char* const kWaitForCow = "5";
+const char* const kIdentify = "6";
+const char* const kMilking = "7";
+const char* const kReleasing = "10";
+
+void forget(Session& s) {   // what the stream told last: a new connection, or none
+  for (identity::Place& p : s.identity.places) p.seen.clear();
+}
+
+void connected(Session& s) {
+  s.caughtUp = false;
+  s.sentAt = s.now;
+  s.send(kHello);
+}
+
+void tick(Session& s) {
+  s.identity.settle(s.now);
+  if (!s.listening() || s.now - s.sentAt < kStillHereMs) return;
+  s.sentAt = s.now;
+  s.send(kStillHere);
+}
+
+void statusTold(Session& s, identity::Place& p, const std::string& status) {
+  if (status == p.seen) return;   // told twice
+  if (status == kReleasing) {
+    s.identity.visitEnded(p, s.now);   // without a visit: a cow that was not milked, the server does not say which
+  } else if (status == kWaitForCow || status == kIdentify) {
+    if (p.visitSince) s.identity.visitEnded(p, s.now);   // its release was missed
+  } else if (status != kMilking) {
+    return;   // an alarm or a pause during a milking, idle or catching after it: the cow stays who she was
+  }
+  p.seen = status;
+}
+
+void milkingTold(Session& s, identity::Place& p, const Json& cow) {
+  const identity::Animal a{cow["animalNumber"].str(), cow["name"].str(), cow["tags"].at(0)["tagNumber"].str()};
+  if (a.number.empty()) return;
+  // The milk of a cow let go is still told until the robot waits for the next one: that is no new milking.
+  if (!p.seen.empty() && p.seen != kMilking) return;
+  const bool same = p.occupied && p.animal.number == a.number;
+  if (same && (p.visitSince || p.seen.empty())) return;
+  s.identity.identified(p, a, s.now);
+  s.identity.visitStarted(p, s.now);
+}
+
+void incoming(Session& s, const std::string& text) {
+  s.heard();
+  if (!s.live) {
+    s.live = true;
+    forget(s);
+  }
+  for (size_t from = 0, to; from < text.size(); from = to + 1) {
+    to = text.find(kEnd, from);
+    if (to == std::string::npos) to = text.size();
+    const Json m = Json::parse(text.substr(from, to - from));
+    const std::string& target = m["target"].str();   // the message's name with the robot's id behind it
+    const bool status = target.compare(0, 12, "StatusUpdate") == 0;
+    if (!status && target.compare(0, 13, "MilkingUpdate") != 0) continue;
+    const Json told = Json::parse(m["arguments"].at(0).str());   // JSON in a text
+    if (!given(told["locationId"].str())) continue;
+    identity::Place& p = s.identity.place(told["locationId"].str(), identity::kind::MilkingRobot);
+    if (status) statusTold(s, p, told["status"].str());
+    else milkingTold(s, p, told["animal"]);
+  }
+  s.identity.updated = s.now;
+}
+
+// ---- identity, asked: the cow a robot has now, from its current milking (milk recording). Every
+// read when the server does not tell; once on a new connection, for what happened before it.
+constexpr int64_t kSameStartMs = 60000;   // a start as told (our clock) and as asked (the server's)
+
 void readIdentity(Session& s) {
-  s.get("/api/Location/GetLocations?locationType=1", [&s](const Json& locations) {
+  const bool listening = s.listening();
+  if (listening && s.caughtUp) {
+    s.identity.updated = s.now;
+    return;
+  }
+  if (!listening) forget(s);
+  s.get("/api/Location/GetLocations?locationType=1", [&s, listening](const Json& locations) {
+    if (listening) s.caughtUp = true;
     for (const Json& l : locations.items) {
       const std::string id = l["id"].str(), milking = l["currentMilkRecordingId"].str();
       identity::Place& p = s.identity.place(id, identity::kind::MilkingRobot);
       p.name = l["description"].str();
+      if (!p.seen.empty()) continue;   // the stream told something newer
       if (!given(milking)) {
         if (p.visitSince) s.identity.visitEnded(p, s.now);
         continue;
       }
       s.get("/api/Milking/GetMilkRecording?id=" + milking, [&s, id](const Json& m) {
         identity::Place& p = s.identity.place(id, identity::kind::MilkingRobot);
+        if (!p.seen.empty()) return;
         const Json& cow = m["animal"];
         const identity::Animal a{cow["animalNumber"].str(), cow["name"].str(), cow["tags"].at(0)["tagNumber"].str()};
         int64_t start = timeMs(m["milkingStartTime"].str());
         if (!start) start = s.now;
         const std::string decision = name(m["merlinDecision"], kDecision);
         const bool finished = m["isFinished"].str() == "true";
-        const bool fresh = !p.occupied || p.since != start || p.animal.number != a.number;   // not seen at the last read
+        auto same = [start](int64_t t) { return t && (t > start ? t - start : start - t) < kSameStartMs; };
+        const bool fresh = !p.occupied || !same(p.since) || p.animal.number != a.number;   // not known yet
         if (fresh) s.identity.identified(p, a, start);
         if (fresh && decision == "NotAllowed") s.identity.refused(p, a.responder, start);
-        if (decision == "Milking" && (fresh || (!finished && p.visitSince != start))) s.identity.visitStarted(p, start);
-        if (finished && p.visitSince == start) s.identity.visitEnded(p, s.now);
+        if (decision == "Milking" && (fresh || (!finished && !same(p.visitSince) && p.lastEnd < p.since))) s.identity.visitStarted(p, start);
+        if (finished && same(p.visitSince)) s.identity.visitEnded(p, s.now);
         s.identity.settle(s.now);
       }, true);
     }
@@ -333,6 +423,10 @@ extern const Driver fullsense = [] {
   d.cow = readCow;
   d.identity = readIdentity;
   d.setup = setup;
+  d.stream = "/StatusHub";
+  d.connected = connected;
+  d.tick = tick;
+  d.incoming = incoming;
   return d;
 }();
 

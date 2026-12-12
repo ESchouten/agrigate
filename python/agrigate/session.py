@@ -15,7 +15,8 @@ A T4C server also takes the farm's licence key instead of a login: Session("t4c"
 
 What to say and what the answers mean is in the drivers (drivers/, C++), the same code as in
 the apps; this module only moves their bytes: HTTP requests, or UDP datagrams on a thread of its
-own for a source that tells by itself. It reads only.
+own for a source that tells by itself. A server that also tells which animal is where by itself
+(fullsense) is listened to over a WebSocket on such a thread. It reads only.
 """
 from __future__ import annotations
 
@@ -28,9 +29,12 @@ import time
 import urllib.parse
 
 from .core import LOGIN_REJECTED, OK, UNEXPECTED, UNREACHABLE, UNSUPPORTED, drivers, lib as _lib, text  # noqa: F401
+from .websocket import WebSocket
 
 SECRET = ("token", "password", "license")   # answer fields left out of a recording
 IDENTITY_SECONDS = 10   # a server that has to be asked: how often for which animal is where
+STREAM_AGAIN = 10, 300  # a stream that is not there: tried again after so many seconds, twice as long each time, at most
+STREAM_SILENT = 40      # a stream that said nothing for so long is gone (core/session_c.h)
 
 
 class SessionError(Exception):
@@ -53,7 +57,9 @@ def _hide(value):
 class Session:
     """One source. `contracts`: what is read from it ("milk", "cow", "identity"): what its driver
     serves, or only those of them given, so that what another source already tells is not read twice.
-    on_event: called with each new identity event, on the thread that found it.
+    on_event: called with each new identity event, on the thread that found it. With on_event or
+    refresh, a server that tells by itself which animal is where (a link with "stream") is listened to
+    once a read has logged in; identity() then asks it nothing, only when the stream is not there.
     refresh: read every contract again every so many seconds, on a thread of its own, for latest();
     identity every IDENTITY_SECONDS.
     recording: a list that gets every request and its answer, logins and passwords left out (to
@@ -73,11 +79,13 @@ class Session:
         self.timeout, self.recording, self.on_event = timeout, recording, on_event
         self.notes = ""   # what the last read had to leave out
         self._s = _lib().session_open(driver.encode(), address.encode(), user.encode(), password.encode())
-        self._lock = threading.RLock()
+        self._lock = threading.RLock()      # one call at a time in the driver
+        self._reading = threading.RLock()   # one read at a time: what is told meanwhile comes in between its requests
         self._seen = 0
         self._latest = {c: (self._known(c), "not read yet") for c in self.contracts}
         self._stop = threading.Event()
-        self._sock = self._thread = None
+        self._sock = self._thread = self._stream = None
+        self.listening = False   # a stream tells now
         if self.link["kind"] == "udp":
             host, _, port = address.partition(":")
             self._to = (host, int(port or self.link["port"]))
@@ -87,6 +95,9 @@ class Session:
             self._thread = threading.Thread(target=self._listen, name=f"{driver} {address}", daemon=True)
         elif refresh:
             self._thread = threading.Thread(target=self._refresh, args=(refresh,), name=f"{driver} {address}", daemon=True)
+        if self.link.get("stream") and "identity" in self.contracts and (refresh or on_event):
+            self._stream = threading.Thread(target=self._follow, name=f"{driver} {address} stream", daemon=True)
+            self._stream.start()
         if self._thread:
             self._thread.start()
 
@@ -109,7 +120,7 @@ class Session:
             return json.loads(text(_lib().identity_events_json, self._s, int(after)))
 
     def read(self, contract: str) -> dict:
-        with self._lock:
+        with self._reading:
             self._run(getattr(_lib(), contract + "_read"))
             known = self._known(contract)
         if contract == "identity":
@@ -119,25 +130,32 @@ class Session:
     def setup(self, user: str, password: str) -> None:
         """Make the server's own user for Agrigate (drivers() says which have "setup"), logged in
         as a user who may make users. The one call that writes to a source (core/session_c.h)."""
-        with self._lock:
+        with self._reading:
             self._run(lambda s: _lib().session_setup(s, user.encode(), password.encode()))
 
     def _run(self, start) -> None:
         L = _lib()
-        L.session_tick(self._s, now_ms())
-        started = start(self._s)
+        with self._lock:
+            L.session_tick(self._s, now_ms())
+            started = start(self._s)
+            request = text(L.session_request_json, self._s)
         if started != OK:
             raise SessionError(started, "")
-        while request := text(L.session_request_json, self._s):
+        while request:
             status, body = self._send(json.loads(request))
-            L.session_response(self._s, status, body, len(body))
-        self.notes = text(L.session_last_error, self._s)
-        if L.session_result(self._s) != OK:
-            raise SessionError(L.session_result(self._s), self.notes)
+            with self._lock:
+                L.session_response(self._s, status, body, len(body))
+                request = text(L.session_request_json, self._s)
+        with self._lock:
+            self.notes, result = text(L.session_last_error, self._s), L.session_result(self._s)
+        if result != OK:
+            raise SessionError(result, self.notes)
 
     def latest(self, contract: str) -> tuple[dict, str]:
         """What is known now, without waiting for the source: (data, what is wrong or ""). For a
         source that has to be asked that is what the last read (every `refresh` seconds) gave."""
+        if self.listening and contract == "identity":
+            return self._known(contract), ""
         if self._sock is None:
             return self._latest[contract]
         try:
@@ -208,6 +226,61 @@ class Session:
             self.recording.append({"request": r["method"] + " " + r["url"], "status": status, "answer": said})
         return status, body
 
+    # ---- a stream next to http
+    def _follow(self):
+        L, wait = _lib(), STREAM_AGAIN[0]
+        while not self._stop.wait(1):   # until a read has logged in
+            with self._lock:
+                ask = text(L.session_stream_json, self._s) if self._s else ""
+            if not ask:
+                continue
+            ask = json.loads(ask)
+            try:
+                stream = WebSocket(ask["url"], ask["headers"], self.timeout)
+                try:
+                    if self._carry(stream, ask["url"]):
+                        wait = STREAM_AGAIN[0]
+                finally:
+                    stream.close()
+            except (OSError, ValueError):   # not there, or a server without it: it is asked as ever
+                pass
+            with self._lock:
+                if not self._s:
+                    return
+                if self.listening:
+                    self._latest["identity"] = self._known("identity"), ""
+                self.listening = False
+                L.session_link_down(self._s)
+            self._stop.wait(wait)
+            wait = min(2 * wait, STREAM_AGAIN[1])
+
+    def _carry(self, stream: WebSocket, url: str) -> bool:
+        """Moves the stream's messages until it is gone. True when it did tell."""
+        L, heard, buf = _lib(), time.monotonic(), ctypes.create_string_buffer(2048)
+        try:
+            while not self._stop.is_set() and time.monotonic() - heard < STREAM_SILENT:
+                out = []
+                with self._lock:
+                    if not self._s:
+                        break
+                    L.session_tick(self._s, now_ms())
+                    while (n := L.session_outgoing(self._s, buf, len(buf))) > 0:
+                        out.append(buf.raw[:n])
+                for message in out:
+                    stream.send(message)
+                messages = stream.receive(0.1)
+                for data in messages:
+                    with self._lock:
+                        L.session_incoming(self._s, data, len(data), now_ms())
+                    if self.recording is not None:
+                        self.recording.append({"stream": url, "answer": data.decode(errors="replace")})
+                if messages:
+                    heard, self.listening = time.monotonic(), True
+                self._tell()
+        except OSError:
+            pass
+        return self.listening
+
     # ---- udp
     def _flush(self):
         L, buf = _lib(), ctypes.create_string_buffer(2048)
@@ -244,13 +317,14 @@ class Session:
         if not self._s:
             return
         self._stop.set()
-        if self._thread:
-            self._thread.join(2)
+        for thread in (self._thread, self._stream):
+            if thread:
+                thread.join(2)
         if self._sock:
             _lib().session_stop(self._s)
             self._flush()
             self._sock.close()
-        with self._lock:
+        with self._reading, self._lock:
             _lib().session_close(self._s)
             self._s = None
 

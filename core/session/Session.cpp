@@ -39,7 +39,7 @@ int Session::read(void (*start)(Session&), int64_t* updated) {
   retried_ = false;
   result_ = SESSION_OK;
   error_.clear();
-  if (driver.incoming) {   // the source tells by itself: nothing to ask, only whether it is still there
+  if (driver.incoming && !driver.stream) {   // the source tells by itself: nothing to ask, only whether it is still there
     if (!heard_ || now - heard_ >= kSilentMs) fail(SESSION_UNREACHABLE, "no message from " + address);
   } else {
     next();
@@ -98,6 +98,19 @@ void Session::response(int status, const std::string& body) {
   if (queue_.empty() && result_ == SESSION_OK) *updated_ = now;
 }
 
+std::string Session::stream() {
+  if (!driver.stream || headers.empty()) return "";
+  linkDown();   // a new connection: nothing said on it yet
+  driver.connected(*this);
+  std::string o = "{\"url\":" + quote("ws" + base_.substr(4) + driver.stream) + ",\"headers\":{";   // http -> ws, https -> wss
+  bool first = true;
+  for (const auto& h : headers) {
+    o += (first ? "" : ",") + quote(h.first) + ":" + quote(h.second);
+    first = false;
+  }
+  return o + "}}";
+}
+
 bool Session::outgoing(std::string& datagram) {
   for (std::string bytes; robot && robot->outgoing(bytes);) out_.push_back(std::move(bytes));
   if (out_.empty()) return false;
@@ -110,13 +123,14 @@ bool Session::outgoing(std::string& datagram) {
 const struct { const char* name; void (*Driver::*read)(Session&); } kContracts[] = {
     {"milk", &Driver::milk}, {"cow", &Driver::cow}, {"identity", &Driver::identity}};
 
-std::string linkJson(const Link& l) {
+std::string linkJson(const Link& l, bool stream) {
   std::string o = "{\"kind\":" + quote(l.kind);
   if (l.scheme) o += ",\"scheme\":" + quote(l.scheme);
   if (l.port) o += ",\"port\":" + std::to_string(l.port);
   const std::pair<const char*, const char*> texts[] = {{"service", l.service}, {"rx", l.rx}, {"tx", l.tx}, {"addressPrefix", l.addressPrefix}};
   for (const auto& t : texts)
     if (t.second) o += ",\"" + std::string(t.first) + "\":" + quote(t.second);
+  if (stream) o += ",\"stream\":true";
   return o + "}";
 }
 
@@ -188,7 +202,7 @@ int32_t session_drivers_json(char* buf, int32_t size) {
       if (d.*c.read) { o += std::string(first ? "" : ",") + quote(c.name); first = false; }
     if (d.clean) o += std::string(first ? "" : ",") + "\"clean\"";
     o += std::string("],\"setup\":") + (d.setup ? "true" : "false") + ",\"links\":[";
-    for (size_t l = 0; l < d.links.size(); l++) o += (l ? "," : "") + linkJson(d.links[l]);
+    for (size_t l = 0; l < d.links.size(); l++) o += (l ? "," : "") + linkJson(d.links[l], d.stream);
     o += "]}";
   }
   return copyOut(o + "]", buf, size);
@@ -221,6 +235,8 @@ void session_response(session* s, int32_t status, const char* body, int32_t len)
   s->response(status, body && len > 0 ? std::string(body, (size_t)len) : std::string());
 }
 
+int32_t session_stream_json(session* s, char* buf, int32_t size) { return agrigate::copyOut(s->stream(), buf, size); }
+
 int32_t session_outgoing(session* s, uint8_t* buf, int32_t size) {
   std::string d;
   if (!s->outgoing(d)) return 0;
@@ -240,6 +256,7 @@ void session_incoming(session* s, const uint8_t* data, int32_t len, int64_t now_
 
 void session_link_down(session* s) {
   if (s->robot) s->robot->linkDown();
+  else s->linkDown();
 }
 
 void session_wait(session* s, int32_t ms) {

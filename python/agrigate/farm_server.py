@@ -17,7 +17,8 @@ computer itself is answered. A source is anything a driver reaches (python farm.
 farm's licence key with an empty user where the server takes one; "contracts": only these of
 what the source serves are read (default: all), so that one source tells which animal is where,
 not two at once (above: the robots tell it themselves, so the server is not asked). A source that
-has to be asked is asked again every "refreshSeconds" (which animal is where: every 10 s). Token
+has to be asked is asked again every "refreshSeconds" (which animal is where: every 10 s, unless the
+server tells that by itself, as FULLSENSE does). Token
 and password can also come from the environment (FARM_SERVER_TOKEN, FARM_SERVER_PASSWORD), so
 that they do not have to be in the file. It only reads: nothing here changes anything on the farm.
 """

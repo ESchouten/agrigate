@@ -12,7 +12,7 @@ reads only.
                                                      # administrator (asks both passwords); then use that one
     python farm.py astronaut 10.4.1.101 --follow     # which cow is at the robot, as it happens
     python farm.py fullsense 192.168.1.20 --user agrigate --follow --record answers.json
-                                                     # a server that has to be asked: every 10 s
+                                                     # a server that tells by itself too, else asked every 10 s
 """
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def show_identity(data: dict) -> None:
 
 
 def identified(_session, e: dict) -> None:
-    print(f"{time.strftime('%H:%M:%S', time.localtime(e['time'] / 1000))}  {e['place']:16} {e['animal']['number']:>6} {e['animal']['name']}", flush=True)
+    print(f"{time.strftime('%H:%M:%S', time.localtime(e['time'] / 1000))}  {e['kind']:12} {e['place']:16} {e['animal']['number'] or '-':>6} {e['animal']['name']}", flush=True)
 
 
 def main() -> int:

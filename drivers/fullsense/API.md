@@ -2,10 +2,10 @@
 
 Reads what a FULLSENSE farm management server knows: its milking robots and their figures, which
 cow is in which robot, and the herd. Link: `http`, port 12080. The driver is `src/Fullsense.cpp`;
-it only asks, with `GET`, after one login (and once writes, to make its own user). It never uses the server's `/device/` calls (how the
+it only asks, with `GET`, after one login, and listens (and once writes, to make its own user). It never uses the server's `/device/` calls (how the
 robots themselves report to the server) and never writes to the ICAR lists.
 
-The server has two APIs, both behind the same login: its own (`/api`, the robots as they are now)
+The server has two APIs and live messages (see Identity), all behind the same login. The APIs: its own (`/api`, the robots as they are now)
 and the ICAR Animal Data Exchange lists (`/ICAR`, the herd and the milkings, with filters). The
 ICAR lists are read with the same code as T4C's (`core/session/Icar.h`). The times of `/api` are UTC
 without saying so ("2026-11-22T14:30:00.067605"); the driver adds the "Z". ICAR's have it.
@@ -68,17 +68,48 @@ when the user may not read ICAR (HTTP 403 for a user of the type "Gebruiker"), t
 
 ## Identity
 
+The server tells by itself which cow is in a robot and when she is let go, so the driver listens:
+no questions every few seconds, and a program that follows (a camera) knows at the moment itself.
+
+### Told: `/StatusHub`
+
+A SignalR hub on the same port, not in the server's Swagger: `ws://<server>:12080/StatusHub`, with the login's
+`Authorization: Bearer`, straight as a WebSocket (no `negotiate`), SignalR's JSON protocol (texts
+that end in `0x1E`). The driver sends two things and nothing else: `{"protocol":"json","version":1}`
+once, and `{"type":6}` ("still here") every 15 s. The server hangs up 30 s after the last of those.
+It never calls one of the hub's methods; the messages come without asking for them.
+
+A message's `target` is its name with the robot's `locationId` behind it, its one argument a text
+with JSON in it, names with a capital:
+
+| Message | Says | The driver |
+|---|---|---|
+| `StatusUpdateMessageEntity<id>` | `Status`, `DisplayStatus`, `Start`; not which cow | 10 (Releasing) ends the visit; 5 (WaitForCow) and 6 (Identify) end one whose release was missed |
+| `MilkingUpdateMessageEntity<id>` | the cow (`Animal.AnimalNumber`, `Name`) and the milk so far, from 0.4 s after status 7 (Milking), each time the milk changes | the first one of a milking: `identified` and `visitStarted` |
+| `KpiEntity...`, `DataDecisionMessageEntity` | figures and messages of the program | not used |
+
+- The milk of a cow that was let go is still told, up to half a minute after it, until the robot waits for the next
+  one (status 5): that is no new milking.
+- **A cow that is let go without being milked** (6, then 10) has no number in any message: she gives a
+  `visitEnded` without an animal. `places` keeps the last cow that was identified, as always: follow
+  the events. Such visits are common.
+- Times are the clock of the computer that listens (the server's was 2.6 s ahead).
+
+### Asked
+
 | Call | For |
 |---|---|
 | `GET /api/Location/GetLocations?locationType=1` | The robots (one place each) and their current milking (`currentMilkRecordingId`) |
 | `GET /api/Milking/GetMilkRecording?id=` | That milking: the cow (`animal.animalNumber`, `name`), `milkingStartTime`, `merlinDecision`, `isFinished`. Its `tags` are empty on a real server, so there is no responder here: the farm service finds the cow by her number |
 
-The server has to be asked, so a read gives what happened since the last one: a new milking is
-`identified` at its start; `merlinDecision` `Milking` starts the visit, `NotAllowed` is `refused`;
-`isFinished`, or a robot without a current milking, ends it. A milking that came and went between
-two reads still gives all three events. The server keeps a robot's last milking as its current one
-until the next, with `isFinished`: so the first read may tell of a cow that left a while ago. Read it
-every few seconds (`farm.py --follow` asks every 10 s). Feeding stations and separation gates are not places yet: the ICAR feed intakes name no
+Once at the start and once on a new connection, for what was so before it. And every read when the
+server does not tell (no connection, a host that does not listen): then a read gives what happened
+since the last one: a new milking is `identified` at its start; `merlinDecision` `Milking` starts the visit,
+`NotAllowed` is `refused`; `isFinished`, or a robot without a current milking, ends it. The current
+milking is there from the moment the milking starts until the robot waits for the next cow
+(`null` then), so read it every few seconds; one that came and went between two reads is missed.
+
+Feeding stations and separation gates are not places yet: the ICAR feed intakes name no
 station, and no farm with gates has been seen.
 
 ## Cow
@@ -112,13 +143,19 @@ for `/api` and `/ICAR` alike; one farm in ICAR (`fw.farmIdentifier`, an id of on
 whole in one answer when no page is asked; `milking-visits` page by page, the newest first, with
 `meta-modified-from` (123 milkings in a day).
 
+The live messages were listened to on that same server (December 2026), for 15 minutes with two milkings and two
+cows let go without one; played back, the driver gives those two milkings with their cows and two `visitEnded`
+without an animal. How long the server waits for "still here" was measured there too.
+
 A real server still has to show:
 
-- the driver itself at work: it has not asked a server itself yet;
+- the driver itself at work: it has not asked or listened to a server itself yet;
+- the live messages for a user of the type "Programma" (they were heard by one of the type "Gebruiker"), and
+  a connection of more than 15 minutes or one whose login runs out (a lost one is opened again, and meanwhile the
+  server is asked);
 - the setup: whether `SaveUser` takes `oneTimePassword` so, and which passwords the server accepts;
 - `animals`, `lactations` and `heats` without a date in the request (seen with one only);
-- a milking while it goes on, and a cow sent away: only finished milkings with `merlinDecision` 0
-  (`Milking`) were seen, so whether a refused cow becomes the robot's current milking is not known;
+- a cow sent away as a recording (`merlinDecision` `NotAllowed`): only 0 (`Milking`) was seen;
 - more than one robot on a server.
 
 To record what a server says, best while a robot milks (logins and passwords are left out of the
@@ -126,5 +163,5 @@ file; it holds the farm's own animals, so share it only with whom the farmer agr
 
 ```bash
 cd python && python farm.py fullsense <address> --user Agrigate --record answers.json
-cd python && python farm.py fullsense <address> --user Agrigate --follow --record answers.json   # and keep following the robots (Ctrl+C stops)
+cd python && python farm.py fullsense <address> --user Agrigate --follow --record answers.json   # and keep listening to the robots (Ctrl+C stops)
 ```

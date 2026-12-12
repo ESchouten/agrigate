@@ -27,7 +27,8 @@ the same C++ runs on a phone, a computer and a microcontroller.
 
 Every contract works on a **session** (`session_c.h`): one source, one driver, one link.
 `session_c.h` is the host's side (how to keep the session going, per link); the contracts on top
-never mention it. The links: `http` (a request and its answer), `udp` (datagrams, for a source
+never mention it. The links: `http` (a request and its answer; a server may also tell by itself, over a
+WebSocket next to it: `stream`), `udp` (datagrams, for a source
 that tells by itself) and `ble-serial` / `bt-serial` (bytes both ways over Bluetooth, for a
 robot that is spoken with key by key). Every driver is in every build
 (`core/session/Drivers.cpp`): the apps (`native/shared/.../core`), Python (`agrigate`,
@@ -53,6 +54,10 @@ One file, `drivers/<name>/src/<Name>.cpp`, with an `agrigate::Driver` (`core/ses
      answers. A server that wants a user of Agrigate's own gets `setup`: it makes that user
      (`Session::setupUser`, `setupPassword`), logged in as one who may (`session_setup`). It is
      the one thing a driver may write, once.
+   - Over `http`, from a server that also tells by itself (`fullsense`): `stream` is the path of its
+     WebSocket, `connected` queues what opens the conversation, and `tick` and `incoming` are as over
+     `udp`. A contract's function asks nothing while the stream tells (`Session::listening`), and
+     all of it when it does not: a host may leave the stream out (so far only Python has it).
    - Over `udp`: `tick` queues what has to go to the source now (`Session::send`), for example a
      registration it has to renew; `incoming` is handed each datagram and fills the data
      (`Session::heard` when it is one of the source's own); `stop` queues the goodbye. The
@@ -64,7 +69,7 @@ A device that identifies animals (a robot, a feeding station, a gate) reports ea
 `identity.identified(place, animal, now)`; that is all it takes to appear in every program that
 follows identity.
 
-These drivers only read. What a `udp` driver sends is no more than the source needs to keep
+These drivers only read. What a driver sends over `udp` or a stream is no more than the source needs to keep
 telling, never a command.
 
 A manure robot's driver serves `clean`: it makes the session's robot (`core/session/Clean.h`),

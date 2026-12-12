@@ -65,7 +65,7 @@ def lib():
                      "identity_read", "clean_connect", "clean_stop_route", "clean_read_routes", "clean_finish",
                      "clean_cancel", "clean_release"):
             getattr(L, name).argtypes = [S]
-        for name in ("session_request_json", "session_last_error", "session_outgoing", "milk_json", "cow_json",
+        for name in ("session_request_json", "session_stream_json", "session_last_error", "session_outgoing", "milk_json", "cow_json",
                      "identity_json", "clean_status_json", "clean_routes_json", "clean_next_step", "clean_memory"):
             getattr(L, name).argtypes = [S] + out
         _lib = L
