@@ -129,10 +129,10 @@ Every place with the animal identified there last:
 ]}
 ```
 
-- `connected`: the source answers or tells (a robot that tells by itself said something in the last 10
-  seconds); `updated`: when it last did.
-- `animal` stays until the next one is identified: a place does not always say when an animal
-  leaves (a cow a robot refuses walks on without a word). `since` tells how old it is.
+- `connected`: the source answers or tells (a robot that tells by itself said something in the last
+  10 seconds); `updated`: when it last did.
+- `animal` stays until the next one is identified: a place does not always say when an animal leaves
+  (a cow a robot refuses walks on without a word). `since` tells how old it is.
 - With a passage from one robot to the next, the first robot also identifies the cows that walk
   through, so such a cow appears at robot 1 and a minute later at robot 2. When robot 1 starts
   milking, its `animal` is the cow in its box again.

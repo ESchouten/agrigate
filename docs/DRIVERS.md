@@ -27,13 +27,12 @@ the same C++ runs on a phone, a computer and a microcontroller.
 
 Every contract works on a **session** (`session_c.h`): one source, one driver, one link.
 `session_c.h` is the host's side (how to keep the session going, per link); the contracts on top
-never mention it. The links: `http` (a request and its answer; a server may also tell by itself, over a
-WebSocket next to it: `stream`), `udp` (datagrams, for a source
-that tells by itself) and `ble-serial` / `bt-serial` (bytes both ways over Bluetooth, for a
-robot that is spoken with key by key). Every driver is in every build
-(`core/session/Drivers.cpp`): the apps (`native/shared/.../core`), Python (`agrigate`,
-`agrigate.session`, `farm.py`, `farm_server.py`). The buttons use the Clean driver's C++
-directly, on a microcontroller's one thread.
+never mention it. The links: `http` (a request and its answer; a server may also tell by itself,
+over a WebSocket next to it: `stream`), `udp` (datagrams, for a source that tells by itself) and
+`ble-serial` / `bt-serial` (bytes both ways over Bluetooth, for a robot that is spoken with key by
+key). Every driver is in every build (`core/session/Drivers.cpp`): the apps
+(`native/shared/.../core`), Python (`agrigate`, `agrigate.session`, `farm.py`, `farm_server.py`).
+The buttons use the Clean driver's C++ directly, on a microcontroller's one thread.
 
 Milk, Cow and identity are read. Clean is commands: a call starts one and the session carries
 it out. What every manure robot has is in the contract (routes, the schedule, the safety stop
@@ -69,8 +68,8 @@ A device that identifies animals (a robot, a feeding station, a gate) reports ea
 `identity.identified(place, animal, now)`; that is all it takes to appear in every program that
 follows identity.
 
-These drivers only read. What a driver sends over `udp` or a stream is no more than the source needs to keep
-telling, never a command.
+These drivers only read. What a driver sends over `udp` or a stream is no more than the source needs
+to keep telling, never a command.
 
 A manure robot's driver serves `clean`: it makes the session's robot (`core/session/Clean.h`),
 which takes the commands and the link's bytes. `drivers/discovery/src/Discovery.cpp` is the

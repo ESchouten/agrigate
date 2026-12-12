@@ -28,8 +28,10 @@ import threading
 import time
 import urllib.parse
 
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect
+
 from .core import LOGIN_REJECTED, OK, UNEXPECTED, UNREACHABLE, UNSUPPORTED, drivers, lib as _lib, text  # noqa: F401
-from .websocket import WebSocket
 
 SECRET = ("token", "password", "license")   # answer fields left out of a recording
 IDENTITY_SECONDS = 10   # a server that has to be asked: how often for which animal is where
@@ -81,6 +83,7 @@ class Session:
         self._s = _lib().session_open(driver.encode(), address.encode(), user.encode(), password.encode())
         self._lock = threading.RLock()      # one call at a time in the driver
         self._reading = threading.RLock()   # one read at a time: what is told meanwhile comes in between its requests
+        self._telling = threading.RLock()   # the events in their order, whichever thread found them
         self._seen = 0
         self._latest = {c: (self._known(c), "not read yet") for c in self.contracts}
         self._stop = threading.Event()
@@ -170,14 +173,14 @@ class Session:
     def _tell(self):
         if not self.on_event:
             return
-        with self._lock:
+        with self._telling:
             new = self.events(self._seen)
             self._seen = new["last"]
-        for e in new["events"]:
-            try:
-                self.on_event(self, e)
-            except Exception:
-                pass
+            for e in new["events"]:
+                try:
+                    self.on_event(self, e)
+                except Exception:
+                    pass
 
     # ---- http
     def _refresh(self, every: float):
@@ -235,51 +238,47 @@ class Session:
             if not ask:
                 continue
             ask = json.loads(ask)
-            try:
-                stream = WebSocket(ask["url"], ask["headers"], self.timeout)
-                try:
-                    if self._carry(stream, ask["url"]):
-                        wait = STREAM_AGAIN[0]
-                finally:
-                    stream.close()
-            except (OSError, ValueError):   # not there, or a server without it: it is asked as ever
+            try:   # no pings: the driver says "still here" itself, and silence ends the stream
+                with connect(ask["url"], additional_headers=ask["headers"], open_timeout=self.timeout, ping_interval=None, close_timeout=1) as stream:
+                    self._carry(stream, ask["url"])
+            except (OSError, WebSocketException):   # not there (any more), or a server without it: it is asked as ever
                 pass
             with self._lock:
                 if not self._s:
                     return
                 if self.listening:
+                    wait = STREAM_AGAIN[0]
                     self._latest["identity"] = self._known("identity"), ""
                 self.listening = False
                 L.session_link_down(self._s)
             self._stop.wait(wait)
             wait = min(2 * wait, STREAM_AGAIN[1])
 
-    def _carry(self, stream: WebSocket, url: str) -> bool:
-        """Moves the stream's messages until it is gone. True when it did tell."""
+    def _carry(self, stream, url: str) -> None:
+        """Moves the stream's messages until it is gone or silent."""
         L, heard, buf = _lib(), time.monotonic(), ctypes.create_string_buffer(2048)
-        try:
-            while not self._stop.is_set() and time.monotonic() - heard < STREAM_SILENT:
-                out = []
+        while not self._stop.is_set() and time.monotonic() - heard < STREAM_SILENT:
+            out = []
+            with self._lock:
+                if not self._s:
+                    return
+                L.session_tick(self._s, now_ms())
+                while (n := L.session_outgoing(self._s, buf, len(buf))) > 0:
+                    out.append(buf.raw[:n].decode())
+            for message in out:
+                stream.send(message)
+            try:
+                said = stream.recv(0.1)
+            except TimeoutError:
+                said = None
+            if said is not None:
+                data = said.encode() if isinstance(said, str) else said
                 with self._lock:
-                    if not self._s:
-                        break
-                    L.session_tick(self._s, now_ms())
-                    while (n := L.session_outgoing(self._s, buf, len(buf))) > 0:
-                        out.append(buf.raw[:n])
-                for message in out:
-                    stream.send(message)
-                messages = stream.receive(0.1)
-                for data in messages:
-                    with self._lock:
-                        L.session_incoming(self._s, data, len(data), now_ms())
-                    if self.recording is not None:
-                        self.recording.append({"stream": url, "answer": data.decode(errors="replace")})
-                if messages:
-                    heard, self.listening = time.monotonic(), True
-                self._tell()
-        except OSError:
-            pass
-        return self.listening
+                    L.session_incoming(self._s, data, len(data), now_ms())
+                if self.recording is not None:
+                    self.recording.append({"stream": url, "answer": data.decode(errors="replace")})
+                heard, self.listening = time.monotonic(), True
+            self._tell()   # also what a tick found
 
     # ---- udp
     def _flush(self):

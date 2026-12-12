@@ -1,8 +1,8 @@
 // The FULLSENSE farm management server: its milking robots, which cow is in them, and its herd,
 // read only. The robots and the cows in them from the server's own API (/api), the herd and the
 // milkings from its ICAR lists (/ICAR, Icar.h). Which cow is in a robot it tells by itself
-// (/StatusHub), so that is asked once and then listened to. Its answers were checked against those of a real
-// server (API 1.5, one M²erlin, November 2026); see ../API.md.
+// (/StatusHub), so that is asked once and then listened to. Its answers were checked against those
+// of a real server (API 1.5, one M²erlin, November 2026); see ../API.md.
 #include <cctype>
 #include <random>
 
