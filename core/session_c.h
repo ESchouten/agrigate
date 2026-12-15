@@ -39,6 +39,11 @@
  *           A read then asks nothing: it is done at once. Before closing: session_stop(s) and
  *           send what session_outgoing gives. What a driver sends is no more than the source
  *           needs to keep telling (a registration), never a command.
+ *   "usbpcap"   the source is read along on the computer it runs on: the address is a USB root hub
+ *           (on Windows "\\.\USBPcap1"), and the host captures its devices with USBPcap
+ *           (USBPcapCMD -d <address> -A -o -) and hands in that pcap stream as it comes:
+ *             session_tick(s, now_ms); session_incoming(s, data, len, now_ms)
+ *           Nothing goes the other way. A read then asks nothing: it is done at once.
  *   "ble-serial", "bt-serial"   a stream of bytes both ways over Bluetooth, to a robot that is
  *           spoken with key by key. The host opens the link (the link's details, below) and then
  *           writes what session_outgoing gives, each as one write, and hands in what arrives:

@@ -18,6 +18,7 @@ reached: a robot that tells by itself and a server that has to be asked give the
 | Lely T4C server | [`t4c`](../../drivers/t4c/API.md) | yes | yes | the last cow per robot, asked |
 | Lely Astronaut A4 (the robot itself, experimental) | [`astronaut`](../../drivers/astronaut/API.md) | | | yes: the robot's box |
 | Fullwood FULLSENSE server | [`fullsense`](../../drivers/fullsense/API.md) | yes | yes | yes: the robots, as it happens |
+| GEA DairyPlan C21 (on its own computer, experimental) | [`dairyplan`](../../drivers/dairyplan/API.md) | | | yes: the selection gate, as it happens |
 
 Not yet in the apps or on the buttons.
 
@@ -29,6 +30,7 @@ python farm.py                                   # the drivers in this build
 python farm.py t4c 10.4.1.1:6969                 # robots and herd (asks the farm's licence key)
 python farm.py t4c 192.168.1.10 --user erik      # or with a user of the server (asks the password)
 python farm.py astronaut 10.4.1.101 --follow     # which cow is at the robot, as it happens
+python farm.py dairyplan \\.\USBPcap1 --follow     # which cow passes the gate, on DairyPlan's computer
 python farm.py fullsense 192.168.1.20 --user Agrigate --follow         # the same, from a FULLSENSE server
 python farm.py fullsense 192.168.1.20 --user beheer --setup Agrigate   # make the server's user for Agrigate (once)
 python farm.py t4c 10.4.1.1:6969 --record answers.json   # also save what the server said (logins left out)

@@ -23,7 +23,10 @@ from __future__ import annotations
 import ctypes
 import http.client
 import json
+import os
+import shutil
 import socket
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -44,6 +47,16 @@ class SessionError(Exception):
         super().__init__(message or ["", "no answer from the source", "user name or password rejected",
                                      "unexpected answer", "the driver does not serve this"][result])
         self.result = result
+
+
+def _capture(address: str):
+    """(process, stream): a capture of the USB devices on root hub `address` (\\\\.\\USBPcap1; on
+    Windows, as an administrator, with USBPcap installed), or (None, file) for a capture file to play back."""
+    if os.path.isfile(address):
+        return None, open(address, "rb")
+    cmd = shutil.which("USBPcapCMD") or os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "USBPcap", "USBPcapCMD.exe")
+    p = subprocess.Popen([cmd, "-d", address, "-A", "-o", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return p, p.stdout
 
 
 def now_ms() -> int:
@@ -76,7 +89,7 @@ class Session:
             raise ValueError(f"'{driver}' does not serve " + ", ".join(sorted(unknown)) + ": only " + ", ".join(info["contracts"]))
         self.driver, self.address, self.link = driver, address, info["links"][0]
         self.contracts = [c for c in info["contracts"] if contracts is None or c in contracts]
-        if self.link["kind"] not in ("http", "udp"):
+        if self.link["kind"] not in ("http", "udp", "usbpcap"):
             raise ValueError(f"'{driver}' is reached over {self.link['kind']}: see agrigate.Robot")
         self.timeout, self.recording, self.on_event = timeout, recording, on_event
         self.notes = ""   # what the last read had to leave out
@@ -96,6 +109,9 @@ class Session:
             self._sock.bind(("0.0.0.0", 0))
             self._sock.settimeout(0.1)
             self._thread = threading.Thread(target=self._listen, name=f"{driver} {address}", daemon=True)
+        elif self.link["kind"] == "usbpcap":
+            self._capturing, self._capture = _capture(address)
+            self._thread = threading.Thread(target=self._read_capture, name=f"{driver} {address}", daemon=True)
         elif refresh:
             self._thread = threading.Thread(target=self._refresh, args=(refresh,), name=f"{driver} {address}", daemon=True)
         if self.link.get("stream") and "identity" in self.contracts and (refresh or on_event):
@@ -312,13 +328,26 @@ class Session:
                 L.session_incoming(self._s, data, len(data), now_ms())
             self._tell()
 
+    # ---- usbpcap
+    def _read_capture(self):
+        L = _lib()
+        while not self._stop.is_set() and (data := self._capture.read1(65536)):
+            with self._lock:
+                L.session_tick(self._s, now_ms())
+                L.session_incoming(self._s, data, len(data), now_ms())
+            self._tell()
+
     def close(self) -> None:
         if not self._s:
             return
         self._stop.set()
+        if self.link["kind"] == "usbpcap" and self._capturing:
+            self._capturing.terminate()
         for thread in (self._thread, self._stream):
             if thread:
                 thread.join(2)
+        if self.link["kind"] == "usbpcap":
+            self._capture.close()
         if self._sock:
             _lib().session_stop(self._s)
             self._flush()

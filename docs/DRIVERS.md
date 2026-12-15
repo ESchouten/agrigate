@@ -23,14 +23,15 @@ the same C++ runs on a phone, a computer and a microcontroller.
 | Clean | Manure robots: routes, schedule, status, and each make's own panel | `clean_c.h` | `discovery` |
 | Milk | Milking robots: state, alarms, figures | `milk_c.h` | `t4c`, `fullsense` |
 | Cow | The herd | `cow_c.h` | `t4c`, `fullsense` |
-| Cow | Identity: which animal is where | `identity_c.h` | `astronaut`, `fullsense`, `t4c` |
+| Cow | Identity: which animal is where | `identity_c.h` | `astronaut`, `dairyplan`, `fullsense`, `t4c` |
 
 Every contract works on a **session** (`session_c.h`): one source, one driver, one link.
 `session_c.h` is the host's side (how to keep the session going, per link); the contracts on top
 never mention it. The links: `http` (a request and its answer; a server may also tell by itself,
-over a WebSocket next to it: `stream`), `udp` (datagrams, for a source that tells by itself) and
-`ble-serial` / `bt-serial` (bytes both ways over Bluetooth, for a robot that is spoken with key by
-key). Every driver is in every build (`core/session/Drivers.cpp`): the apps
+over a WebSocket next to it: `stream`), `udp` (datagrams, for a source that tells by itself),
+`usbpcap` (a capture of USB traffic on the computer a source runs on, for one that keeps its ports
+to itself) and `ble-serial` / `bt-serial` (bytes both ways over Bluetooth, for a robot that is
+spoken with key by key). Every driver is in every build (`core/session/Drivers.cpp`): the apps
 (`native/shared/.../core`), Python (`agrigate`, `agrigate.session`, `farm.py`, `farm_server.py`).
 The buttons use the Clean driver's C++ directly, on a microcontroller's one thread.
 

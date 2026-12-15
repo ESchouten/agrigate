@@ -28,7 +28,7 @@ class Session;
 
 /** How a source is reached (session_c.h): what the host needs to know to open it. */
 struct Link {
-  const char* kind;               // "http", "udp", "ble-serial" or "bt-serial"
+  const char* kind;               // "http", "udp", "usbpcap", "ble-serial" or "bt-serial"
   const char* scheme = nullptr;   // http: for an address without one
   int port = 0;                   // http, udp: for an address without one
   const char* service = nullptr;  // ble-serial, bt-serial: the service's UUID
@@ -109,6 +109,8 @@ class Session {
   int64_t lastHeard() const { return heard_; }
   /** For the driver's own bookkeeping (when it last registered). */
   int64_t sentAt = 0;
+  /** For the driver: what came in of a message that is not whole yet, by a key of its own. */
+  std::map<std::string, std::string> partial;
 
   // ---- a stream next to http
   /** The stream tells: it said something on this connection, and not too long ago. */
