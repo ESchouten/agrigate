@@ -24,6 +24,7 @@ import ctypes
 import http.client
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -50,13 +51,18 @@ class SessionError(Exception):
 
 
 def _capture(address: str):
-    """(process, stream): a capture of the USB devices on root hub `address` (\\\\.\\USBPcap1; on
-    Windows, as an administrator, with USBPcap installed), or (None, file) for a capture file to play back."""
-    if os.path.isfile(address):
-        return None, open(address, "rb")
+    """(process, stream) of a "usbpcap" link: USBPcap's capture of the USB root hub in `address`
+    (\\\\.\\USBPcap1; what follows a last ':' is the driver's), or (None, file) for a capture file
+    to play back. On Windows, as an administrator, with USBPcap installed."""
+    hub = re.sub(r":\d+$", "", address)
+    if os.path.isfile(hub):
+        return None, open(hub, "rb")
     cmd = shutil.which("USBPcapCMD") or os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "USBPcap", "USBPcapCMD.exe")
-    p = subprocess.Popen([cmd, "-d", address, "-A", "-o", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    return p, p.stdout
+    try:
+        process = subprocess.Popen([cmd, "-d", hub, "-A", "-o", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        raise SessionError(UNREACHABLE, f"USBPcap is not installed ({cmd}): {e}") from None
+    return process, process.stdout
 
 
 def now_ms() -> int:
@@ -93,6 +99,7 @@ class Session:
             raise ValueError(f"'{driver}' is reached over {self.link['kind']}: see agrigate.Robot")
         self.timeout, self.recording, self.on_event = timeout, recording, on_event
         self.notes = ""   # what the last read had to leave out
+        self._capturing, self._capture = _capture(address) if self.link["kind"] == "usbpcap" else (None, None)
         self._s = _lib().session_open(driver.encode(), address.encode(), user.encode(), password.encode())
         self._lock = threading.RLock()      # one call at a time in the driver
         self._reading = threading.RLock()   # one read at a time: what is told meanwhile comes in between its requests
@@ -109,8 +116,7 @@ class Session:
             self._sock.bind(("0.0.0.0", 0))
             self._sock.settimeout(0.1)
             self._thread = threading.Thread(target=self._listen, name=f"{driver} {address}", daemon=True)
-        elif self.link["kind"] == "usbpcap":
-            self._capturing, self._capture = _capture(address)
+        elif self._capture:
             self._thread = threading.Thread(target=self._read_capture, name=f"{driver} {address}", daemon=True)
         elif refresh:
             self._thread = threading.Thread(target=self._refresh, args=(refresh,), name=f"{driver} {address}", daemon=True)
@@ -341,12 +347,12 @@ class Session:
         if not self._s:
             return
         self._stop.set()
-        if self.link["kind"] == "usbpcap" and self._capturing:
+        if self._capturing:
             self._capturing.terminate()
         for thread in (self._thread, self._stream):
             if thread:
                 thread.join(2)
-        if self.link["kind"] == "usbpcap":
+        if self._capture:
             self._capture.close()
         if self._sock:
             _lib().session_stop(self._s)

@@ -49,6 +49,8 @@ FARM_SERVER_TOKEN=<token> FARM_SERVER_PASSWORD=<licence key> python farm_server.
   server's. For `t4c` leave `user` empty and give the farm's licence key as password, in the file
   (`"password"`) or, better, in the environment as `FARM_SERVER_PASSWORD`. A user name and
   password of the server's web pages work too.
+- `address` for `vc3`: the USB root hub and the gate's channel on DairyPlan's computer, where the
+  service then runs (`"\\\\.\\USBPcap1:4"`: see [the driver](../../drivers/vc3/API.md)).
 - `refreshSeconds`: how often a source that has to be asked is asked again (30 at least); which
   animal is where it is asked every 10 s. A source that tells by itself is always up to date; a
   FULLSENSE server tells which animal is where by itself, so it is only asked that when it does not.
@@ -211,6 +213,7 @@ or a gate that identifies animals appears without a change for its clients.
 | `astronaut` | number, name, responder; one place per robot | | |
 | `t4c` | number only; one place per robot, the last cow it dealt with, as often as it is asked (not checked: see the driver) | everything above; `workNumber` is empty (T4C has none: in the Netherlands it is usually the last four digits before the check digit of the life number) | everything above; `state` is `unknown` with the server's number in `raw` |
 | `fullsense` | number and name, no responder; one place per robot, as it happens. A cow let go without being milked is a `visitEnded` with no animal: the server does not say which | no group, sires or expected calving; day counts counted by the driver | the figures of the last 24 hours; the last alarm, which may be over |
+| `vc3` | responder only (no number or name); one place per gate, as it happens | | |
 
 The makes behind the drivers are in the [README](README.md). A new make is a new driver
 ([DRIVERS.md](../DRIVERS.md)); this API stays the same.

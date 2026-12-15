@@ -11,7 +11,7 @@ reads only.
                                                      # make the server's user for Agrigate, as the farm's
                                                      # administrator (asks both passwords); then use that one
     python farm.py astronaut 10.4.1.101 --follow     # which cow is at the robot, as it happens
-    python farm.py dairyplan \\.\USBPcap1 --follow   # which cow passes the gate, on DairyPlan's computer
+    python farm.py vc3 \\.\USBPcap1:4 --follow       # which cow passes the gate, on DairyPlan's computer
     python farm.py fullsense 192.168.1.20 --user agrigate --follow --record answers.json
                                                      # a server that tells by itself too, else asked every 10 s
 """
@@ -41,14 +41,20 @@ def show_cow(data: dict) -> None:
               f"lact {c['lactation'] if c['lactation'] is not None else '-'}  dim {c['daysInMilk'] if c['daysInMilk'] is not None else '-'}  last ins. {last}")
 
 
+def who(animal: dict | None) -> str:
+    """An animal by its number; a source that only reads responders gives that."""
+    if not animal or not (animal["number"] or animal["responder"]):
+        return "-"
+    return f"{animal['number'] or 'responder ' + animal['responder']:>6} {animal['name']}"
+
+
 def show_identity(data: dict) -> None:
     for p in data["places"]:
-        a = p["animal"]
-        print(f"{p['name'] or p['id']:16} {p['kind']:14} " + (f"{a['number'] or a['responder']:>6} {a['name']}" if a else "-"))
+        print(f"{p['name'] or p['id']:16} {p['kind']:14} {who(p['animal'])}")
 
 
 def identified(_session, e: dict) -> None:
-    print(f"{time.strftime('%H:%M:%S', time.localtime(e['time'] / 1000))}  {e['kind']:12} {e['place']:16} {e['animal']['number'] or e['animal']['responder'] or '-':>6} {e['animal']['name']}", flush=True)
+    print(f"{time.strftime('%H:%M:%S', time.localtime(e['time'] / 1000))}  {e['kind']:12} {e['place']:16} {who(e['animal'])}", flush=True)
 
 
 def main() -> int:

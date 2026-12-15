@@ -23,7 +23,7 @@ the same C++ runs on a phone, a computer and a microcontroller.
 | Clean | Manure robots: routes, schedule, status, and each make's own panel | `clean_c.h` | `discovery` |
 | Milk | Milking robots: state, alarms, figures | `milk_c.h` | `t4c`, `fullsense` |
 | Cow | The herd | `cow_c.h` | `t4c`, `fullsense` |
-| Cow | Identity: which animal is where | `identity_c.h` | `astronaut`, `dairyplan`, `fullsense`, `t4c` |
+| Cow | Identity: which animal is where | `identity_c.h` | `astronaut`, `fullsense`, `t4c`, `vc3` |
 
 Every contract works on a **session** (`session_c.h`): one source, one driver, one link.
 `session_c.h` is the host's side (how to keep the session going, per link); the contracts on top
@@ -46,7 +46,8 @@ robot between sessions; a host stores it without reading it.
 
 One file, `drivers/<name>/src/<Name>.cpp`, with an `agrigate::Driver` (`core/session/Session.h`):
 
-1. Its links, the preferred first: `{{"http", "http", <port>}}` or `{{"udp", nullptr, <port>}}`.
+1. Its links, the preferred first: `{{"http", "http", <port>}}`, `{{"udp", nullptr, <port>}}` or
+   `{{"usbpcap"}}`.
 2. Per contract the source serves, one function that brings that contract's data in the session
    up to date (`Milk.h`, `Cow.h`, `Identity.h`). Leave a contract the source does not know empty.
    - Over `http`: `login` asks for a login and puts what the server wants to see again in the
@@ -62,6 +63,8 @@ One file, `drivers/<name>/src/<Name>.cpp`, with an `agrigate::Driver` (`core/ses
      registration it has to renew; `incoming` is handed each datagram and fills the data
      (`Session::heard` when it is one of the source's own); `stop` queues the goodbye. The
      contract's function is empty: there is nothing to ask.
+   - Over `usbpcap` (`vc3`): `incoming` is handed a capture of USB traffic in pieces as they come,
+     keeps what is not whole yet (`Session::partial`) and fills the data. Nothing is sent.
 3. Add the driver to `core/session/Drivers.cpp`, and its make to the tables in the README and
    [farm/README.md](farm/README.md).
 
