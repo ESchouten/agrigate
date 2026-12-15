@@ -13,16 +13,18 @@ On DairyPlan's computer (Windows), once: install USBPcap (restart after) and Pyt
 `pip install -e python`. As an administrator:
 
 ```bash
-python farm.py vc3 \\.\USBPcap1 --follow      # which channel reads a cow? (walk one through the gate)
-python farm.py vc3 \\.\USBPcap1:4 --follow    # the gate is on channel 4
+python farm.py vc3 --follow
 ```
 
-The address is the USB root hub the adapter is on (`\\.\USBPcap1`; `USBPcap2`, `USBPcap3` when
-nothing shows) and, after a `:`, the adapter's channel with the gate: channel 1 is its first
-port. Which COM port that is differs per farm and does not matter here. The bus does not say what
-a controller is (the parlour's recognition is on the same adapter), so without a channel every
-channel that reads a cow shows as a place of an unknown kind, named `<hub>:<channel>`: that name is
-the address to use from then on.
+Nothing has to be set. Every USB root hub is read, and every channel of the adapter that reads a
+cow shows up as a place, `<root hub>:<channel>` (`1:4`: hub 1, the adapter's fourth port). Which COM
+port that is differs per farm and does not matter here.
+
+The bus does not say what a controller is; the parlour's recognition is on the same adapter. A
+channel is taken for a gate once DairyPlan answers a cow there with a command, which it did after
+every cow at the gate; until then (its first cow) its kind is `unknown`. To say it instead, give
+the channel in the address: `python farm.py vc3 :4` reads only channel 4, as a gate from the
+start, and `\\.\USBPcap1:4` only that root hub as well.
 
 The bus gives the cow's responder number, not her number in the herd: `number` stays empty until
 something that knows DairyPlan's herd is read as well (there is no driver for that yet).
@@ -38,7 +40,7 @@ other's bytes, so what the controller sends (the adapter's bulk IN) carries all 
 | `Q` | nothing to tell, to each poll |
 | `S` (twice) | it wants to send |
 | `0x07`, digits, `0x0D` | a telegram: digits 1-4 are the responder (`0000`: none) |
-| `0x06` and 6 digits | its echo of DairyPlan's answer (`000000` for a cow that is not selected) |
+| `0x06` and 6 digits | its echo of DairyPlan's command for that cow (`000000` when she is not selected) |
 
 An FTDI adapter has one IN endpoint per channel (`0x81`, `0x83`, ...) and puts 2 status bytes
 before what it read in every USB packet.
@@ -46,15 +48,17 @@ before what it read in every USB packet.
 ## Checked on a real farm
 
 15 December 2026, a rotary parlour with an Autoselect 5000, DairyPlan C21 on a 4-channel FTDI
-adapter (`tests/autoselect.pcap` is two minutes of it): three cows through the gate on channel 4,
-responders 245, 43 and 55, which DairyPlan showed as cows 3017, 2119 and 2732; each answered with
-`000000`. Channel 3 (the parlour's recognition) only said `Q`, channels 1 and 2 (the milking
-places) nothing: nobody was milking.
+adapter (`tests/autoselect.pcap` is the parts of it around the cows): three cows through the gate
+on channel 4, responders 245, 43 and 55, which DairyPlan showed as cows 3017, 2119 and 2732; each
+answered with the command `000000`. Channel 3 (the parlour's recognition) only said `Q`, channels
+1 and 2 (the milking places) nothing: nobody was milking.
 
 ## Not checked
 
-- Live on a farm's computer: the capture was played back from a file.
+- Live on a farm's computer: the capture was played back from a file, and USBPcapCMD was made up
+  for the tests from its source.
+- That only a gate gets a command for its cow: nobody was milking, so what DairyPlan sends the
+  parlour's recognition after a cow is not known, nor what its telegrams look like.
 - Digits 5-18 of the longer telegrams (`00000000000027`, `00000000000185`): perhaps activity.
-- A selected cow (an answer other than `000000`), the scale, and which way the gate sent her.
-- The parlour's channels while milking: what their telegrams look like is not known.
-- Adapters other than FTDI, and two adapters on one root hub (their channels would be mixed up).
+- A selected cow (a command other than `000000`), the scale, and which way the gate sent her.
+- Adapters other than FTDI.

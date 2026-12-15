@@ -57,7 +57,7 @@ class FarmService:
         for c in config.get("sources", []):
             password = c.get("password") or os.environ.get("FARM_SERVER_PASSWORD", "")
             name = c.get("name", "")
-            self.sources.append((name, session(c["driver"], c["address"], c.get("user", ""), password, refresh=every, on_event=self._on_event(name),
+            self.sources.append((name, session(c["driver"], c.get("address", ""), c.get("user", ""), password, refresh=every, on_event=self._on_event(name),
                                                        contracts=c.get("contracts"))))
 
     def _latest(self, contract: str):

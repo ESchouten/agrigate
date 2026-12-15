@@ -57,7 +57,8 @@ struct Driver {
   clean::Robot* (*clean)(Session&) = nullptr;
 
   /** udp. tick: every ~100 ms, queue what has to be sent now. incoming: a datagram from the
-   *  source. stop: queue the goodbye, if there is one. */
+   *  source. stop: queue the goodbye, if there is one.
+   *  usbpcap. incoming: a captured USB packet. Nothing is sent. */
   void (*tick)(Session&) = nullptr;
   void (*incoming)(Session&, const std::string& datagram) = nullptr;
   void (*stop)(Session&) = nullptr;

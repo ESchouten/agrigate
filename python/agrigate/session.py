@@ -50,19 +50,29 @@ class SessionError(Exception):
         self.result = result
 
 
-def _capture(address: str):
-    """(process, stream) of a "usbpcap" link: USBPcap's capture of the USB root hub in `address`
-    (\\\\.\\USBPcap1; what follows a last ':' is the driver's), or (None, file) for a capture file
-    to play back. On Windows, as an administrator, with USBPcap installed."""
+def _captures(address: str) -> list:
+    """What a "usbpcap" link reads (core/session_c.h): per USB root hub (process, its stream), or
+    [(None, file)] for a capture file to play back."""
     hub = re.sub(r":\d+$", "", address)
     if os.path.isfile(hub):
-        return None, open(hub, "rb")
+        return [(None, open(hub, "rb"))]
     cmd = shutil.which("USBPcapCMD") or os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "USBPcap", "USBPcapCMD.exe")
     try:
-        process = subprocess.Popen([cmd, "-d", hub, "-A", "-o", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        hubs = [hub] if hub else re.findall(r"interface \{value=([^}]+)\}", subprocess.run([cmd, "--extcap-interfaces"], capture_output=True, text=True).stdout)
+        # at most 256 bytes of a packet: a serial adapter's are small, a disk's are not
+        running = [subprocess.Popen([cmd, "-d", h, "-A", "-s", "256", "-o", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) for h in hubs]
     except OSError as e:
         raise SessionError(UNREACHABLE, f"USBPcap is not installed ({cmd}): {e}") from None
-    return process, process.stdout
+    if not running:
+        raise SessionError(UNREACHABLE, "USBPcap finds no USB root hub")
+    return [(p, p.stdout) for p in running]
+
+
+def _packets(stream):
+    """The packets of a pcap stream: after its 24-byte header, each with 16 bytes before it that end in its length."""
+    stream.read(24)
+    while len(head := stream.read(16)) == 16:
+        yield stream.read(int.from_bytes(head[8:12], "little"))
 
 
 def now_ms() -> int:
@@ -99,7 +109,7 @@ class Session:
             raise ValueError(f"'{driver}' is reached over {self.link['kind']}: see agrigate.Robot")
         self.timeout, self.recording, self.on_event = timeout, recording, on_event
         self.notes = ""   # what the last read had to leave out
-        self._capturing, self._capture = _capture(address) if self.link["kind"] == "usbpcap" else (None, None)
+        self._captures = _captures(address) if self.link["kind"] == "usbpcap" else []
         self._s = _lib().session_open(driver.encode(), address.encode(), user.encode(), password.encode())
         self._lock = threading.RLock()      # one call at a time in the driver
         self._reading = threading.RLock()   # one read at a time: what is told meanwhile comes in between its requests
@@ -107,7 +117,8 @@ class Session:
         self._seen = 0
         self._latest = {c: (self._known(c), "not read yet") for c in self.contracts}
         self._stop = threading.Event()
-        self._sock = self._thread = self._stream = None
+        self._sock = self._stream = None
+        self._threads = []   # the link's own
         self.listening = False   # a stream tells now
         if self.link["kind"] == "udp":
             host, _, port = address.partition(":")
@@ -115,16 +126,16 @@ class Session:
             self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self._sock.bind(("0.0.0.0", 0))
             self._sock.settimeout(0.1)
-            self._thread = threading.Thread(target=self._listen, name=f"{driver} {address}", daemon=True)
-        elif self._capture:
-            self._thread = threading.Thread(target=self._read_capture, name=f"{driver} {address}", daemon=True)
+            self._threads = [threading.Thread(target=self._listen, name=f"{driver} {address}", daemon=True)]
+        elif self._captures:
+            self._threads = [threading.Thread(target=self._read_capture, args=(stream,), name=f"{driver} {address}", daemon=True) for _, stream in self._captures]
         elif refresh:
-            self._thread = threading.Thread(target=self._refresh, args=(refresh,), name=f"{driver} {address}", daemon=True)
+            self._threads = [threading.Thread(target=self._refresh, args=(refresh,), name=f"{driver} {address}", daemon=True)]
         if self.link.get("stream") and "identity" in self.contracts and (refresh or on_event):
             self._stream = threading.Thread(target=self._follow, name=f"{driver} {address} stream", daemon=True)
             self._stream.start()
-        if self._thread:
-            self._thread.start()
+        for thread in self._threads:
+            thread.start()
 
     # ---- the contracts
     def milk(self) -> dict:
@@ -181,7 +192,7 @@ class Session:
         source that has to be asked that is what the last read (every `refresh` seconds) gave."""
         if self.listening and contract == "identity":
             return self._known(contract), ""
-        if self._sock is None:
+        if self.link["kind"] == "http":
             return self._latest[contract]
         try:
             return self.read(contract), ""
@@ -335,25 +346,29 @@ class Session:
             self._tell()
 
     # ---- usbpcap
-    def _read_capture(self):
+    def _read_capture(self, stream):
         L = _lib()
-        while not self._stop.is_set() and (data := self._capture.read1(65536)):
+        for packet in _packets(stream):
+            if self._stop.is_set():
+                return
             with self._lock:
-                L.session_tick(self._s, now_ms())
-                L.session_incoming(self._s, data, len(data), now_ms())
+                if not self._s:
+                    return
+                L.session_incoming(self._s, packet, len(packet), now_ms())
             self._tell()
 
     def close(self) -> None:
         if not self._s:
             return
         self._stop.set()
-        if self._capturing:
-            self._capturing.terminate()
-        for thread in (self._thread, self._stream):
+        for capturing, _ in self._captures:
+            if capturing:
+                capturing.terminate()
+        for thread in (*self._threads, self._stream):
             if thread:
                 thread.join(2)
-        if self._capture:
-            self._capture.close()
+        for _, capture in self._captures:
+            capture.close()
         if self._sock:
             _lib().session_stop(self._s)
             self._flush()

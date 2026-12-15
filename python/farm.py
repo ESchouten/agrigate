@@ -11,7 +11,7 @@ reads only.
                                                      # make the server's user for Agrigate, as the farm's
                                                      # administrator (asks both passwords); then use that one
     python farm.py astronaut 10.4.1.101 --follow     # which cow is at the robot, as it happens
-    python farm.py vc3 \\.\USBPcap1:4 --follow       # which cow passes the gate, on DairyPlan's computer
+    python farm.py vc3 --follow                      # which cow passes the gate, on DairyPlan's computer
     python farm.py fullsense 192.168.1.20 --user agrigate --follow --record answers.json
                                                      # a server that tells by itself too, else asked every 10 s
 """
@@ -60,18 +60,19 @@ def identified(_session, e: dict) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("driver", nargs="?")
-    ap.add_argument("address", nargs="?", help="the source on the farm network: host, host:port or http://host:port")
+    ap.add_argument("address", nargs="?", help="the source on the farm network: host, host:port or http://host:port (vc3: none, it is this computer)")
     ap.add_argument("--user", default="")
     ap.add_argument("--record", metavar="FILE", help="save every request and answer")
     ap.add_argument("--setup", metavar="USER", help="make this user for Agrigate on the server (--user: one who may make users)")
     ap.add_argument("--follow", action="store_true", help="keep showing which animal is identified where (Ctrl+C stops)")
     a = ap.parse_args()
-    if not a.address:
+    kind = next((d["links"][0]["kind"] for d in drivers() if d["id"] == a.driver), "")
+    if not a.address and kind != "usbpcap":   # only a source on this computer needs no address
         for d in drivers():
             link = d["links"][0]
             print(f"{d['id']:12} {d['name']:12} {', '.join(d['contracts']):12} ({link['kind']}" + (f", port {link['port']})" if "port" in link else ")"))
         return 0
-    asks = next((d["links"][0]["kind"] == "http" for d in drivers() if d["id"] == a.driver), False)
+    asks = kind == "http"
     password = (os.environ.get("FARM_PASSWORD") or getpass.getpass("Password: " if a.user else "Licence key: ")) if asks else ""
     recording = [] if a.record else None
     if a.setup:
@@ -88,7 +89,7 @@ def main() -> int:
         print(f"made: read with --user {a.setup}")
         return 0
     try:
-        with Session(a.driver, a.address, a.user, password, recording=recording, on_event=identified if a.follow else None) as source:
+        with Session(a.driver, a.address or "", a.user, password, recording=recording, on_event=identified if a.follow else None) as source:
             for contract in source.contracts:
                 wait = time.time() + 5   # a source that tells by itself needs a moment to be heard
                 while True:

@@ -63,8 +63,9 @@ One file, `drivers/<name>/src/<Name>.cpp`, with an `agrigate::Driver` (`core/ses
      registration it has to renew; `incoming` is handed each datagram and fills the data
      (`Session::heard` when it is one of the source's own); `stop` queues the goodbye. The
      contract's function is empty: there is nothing to ask.
-   - Over `usbpcap` (`vc3`): `incoming` is handed a capture of USB traffic in pieces as they come,
-     keeps what is not whole yet (`Session::partial`) and fills the data. Nothing is sent.
+   - Over `usbpcap` (`vc3`): `incoming` is handed each USB packet captured on the computer the
+     source runs on, keeps what is not whole yet (`Session::partial`) and fills the data. Nothing
+     is sent.
 3. Add the driver to `core/session/Drivers.cpp`, and its make to the tables in the README and
    [farm/README.md](farm/README.md).
 
