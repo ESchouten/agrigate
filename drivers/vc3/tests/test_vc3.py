@@ -101,7 +101,7 @@ if "--extcap-interfaces" in sys.argv:
     for n in (1, 2):
         print("interface {{value=\\\\\\\\.\\\\USBPcap%d}}{{display=USBPcap%d}}" % (n, n))
 else:
-    assert sys.argv[1:] == ["-d", sys.argv[2], "-A", "-s", "256", "-o", "-"], sys.argv
+    assert sys.argv[1:] == ["-d", sys.argv[2], "-A", "-s", "256", "-b", "4096", "-o", "-"], sys.argv
     if sys.argv[2].endswith("2") and not os.path.exists({folder!r} + "/ran"):   # the first time: no administrator
         open({folder!r} + "/ran", "w").close()
         sys.exit("Access is denied.")

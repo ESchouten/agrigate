@@ -41,7 +41,8 @@
  *           needs to keep telling (a registration), never a command.
  *   "usbpcap"   the source is read along on the computer it runs on (Windows), from that
  *           computer's USB traffic as USBPcap captures it. Per USB root hub
- *           "USBPcapCMD -d <hub> -A -o -" writes a pcap stream: of the hub the address starts with
+ *           "USBPcapCMD -d <hub> -A -b 4096 -o -" writes a pcap stream (its smallest buffer, or a
+ *           cow waits in it until it is full): of the hub the address starts with
  *           ("\\.\USBPcap1"; a ':' and a number after it are the driver's), or of every hub
  *           ("USBPcapCMD --extcap-interfaces" lists them) when it names none. The host hands in
  *           each packet as USBPcap made it, without pcap's 16 bytes before it:
