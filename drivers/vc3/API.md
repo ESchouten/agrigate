@@ -54,10 +54,12 @@ on channel 4, responders 245, 43 and 55, which DairyPlan showed as cows 3017, 21
 answered with the command `000000`. Channel 3 (the parlour's recognition) only said `Q`, channels
 1 and 2 (the milking places) nothing: nobody was milking.
 
+19 December 2026, the same farm: read live from USBPcapCMD on DairyPlan's computer. USBPcapCMD
+hands on what it captured only when its buffer is full, so it is run with its smallest (`-b 4096`):
+with the default a cow showed up long after she passed.
+
 ## Not checked
 
-- Live on a farm's computer: the capture was played back from a file, and USBPcapCMD was made up
-  for the tests from its source.
 - That only a gate gets a command for its cow: nobody was milking, so what DairyPlan sends the
   parlour's recognition after a cow is not known, nor what its telegrams look like.
 - Digits 5-18 of the longer telegrams (`00000000000027`, `00000000000185`): perhaps activity.

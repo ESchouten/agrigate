@@ -59,15 +59,16 @@ def _captures(address: str) -> list:
     hub = re.sub(r":\d+$", "", address)
     if os.path.isfile(hub):
         return [hub]
-    cmd = shutil.which("USBPcapCMD") or os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "USBPcap", "USBPcapCMD.exe")
+    cmd = shutil.which("USBPcapCMD") or os.path.join(os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles", r"C:\Program Files"), "USBPcap", "USBPcapCMD.exe")
     try:
         hubs = re.findall(r"interface \{value=([^}]+)\}", subprocess.run([cmd, "--extcap-interfaces"], capture_output=True, text=True).stdout)
     except OSError as e:
         raise SessionError(UNREACHABLE, f"USBPcap is not installed ({cmd}): {e}") from None
     if not hubs:
         raise SessionError(UNREACHABLE, "USBPcap finds no USB root hub")
-    # at most 256 bytes of a packet: a serial adapter's are small, a disk's are not
-    return [[cmd, "-d", h, "-A", "-s", "256", "-o", "-"] for h in ([hub] if hub else hubs)]
+    # at most 256 bytes of a packet: a serial adapter's are small, a disk's are not. Its smallest
+    # buffer: it hands on what it captured when the buffer is full, and a cow is only a few bytes
+    return [[cmd, "-d", h, "-A", "-s", "256", "-b", "4096", "-o", "-"] for h in ([hub] if hub else hubs)]
 
 
 def _file(link: dict, address: str) -> bytes:
