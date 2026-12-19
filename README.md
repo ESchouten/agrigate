@@ -21,9 +21,11 @@ Open software for the robots in the barn: one gate to all of them, whatever thei
 | Lely Astronaut | Milk and Cow: robots, the last cow at each, herd, read only | The farm's T4C server on the local network | [`drivers/t4c`](drivers/t4c/API.md) |
 | Lely Astronaut A4 | Cow: which cow is in the box, as it happens (experimental) | The robot itself on the robot network | [`drivers/astronaut`](drivers/astronaut/API.md) |
 | Fullwood M²erlin | Milk and Cow: robots, which cow is in them, herd, read only | The farm's FULLSENSE server on the local network | [`drivers/fullsense`](drivers/fullsense/API.md) |
+| GEA selection gate (Autoselect) | Cow: which cow passes the gate, as it happens, and the herd's numbers, names and responders (experimental) | Read along on the computer that runs DairyPlan C21 | [`drivers/vc3`](drivers/vc3/API.md), [`drivers/dairyplan`](drivers/dairyplan/API.md) |
 
 The `discovery`, `t4c` and `astronaut` drivers were checked on real farms; the FULLSENSE driver on
-answers saved from a real server (see each driver's page).
+answers saved from a real server, the VC3 driver on a capture from a real farm, the DairyPlan driver only on a file made up from its layout (see each
+driver's page).
 
 ## Install
 

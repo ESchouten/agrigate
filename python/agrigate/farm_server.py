@@ -57,7 +57,7 @@ class FarmService:
         for c in config.get("sources", []):
             password = c.get("password") or os.environ.get("FARM_SERVER_PASSWORD", "")
             name = c.get("name", "")
-            self.sources.append((name, session(c["driver"], c["address"], c.get("user", ""), password, refresh=every, on_event=self._on_event(name),
+            self.sources.append((name, session(c["driver"], c.get("address", ""), c.get("user", ""), password, refresh=every, on_event=self._on_event(name),
                                                        contracts=c.get("contracts"))))
 
     def _latest(self, contract: str):
@@ -75,7 +75,8 @@ class FarmService:
             if animal is None:
                 return None
             known = by_responder.get(animal["responder"]) or by_number.get(animal["number"])
-            return dict(animal, **{f: (known.get(f) if known else None) for f in HERD_FIELDS})
+            named = {f: animal[f] or known[f] for f in ("number", "name")} if known else {}   # a source that only reads responders
+            return dict(animal, **named, **{f: (known.get(f) if known else None) for f in HERD_FIELDS})
         return enrich
 
     def places_json(self) -> dict:

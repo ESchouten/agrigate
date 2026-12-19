@@ -3,7 +3,8 @@
 // (Milk.h, Cow.h, Identity.h) is brought up to date. Over "http" it asks with get() and post(): the
 // session sends one request at a time through the host and hands each answer to the request's
 // own function, which may ask for more. Over "udp" it sends datagrams with send() and is handed
-// what the source says (incoming). A server asked over "http" may tell some of it by itself too
+// what the source says (incoming). Over "file" it is handed the file's content (incoming) at every
+// read. A server asked over "http" may tell some of it by itself too
 // (stream): then both. A manure robot (Clean.h) is a conversation with its own timing:
 // its driver makes the session's robot, which also takes the link's bytes.
 #pragma once
@@ -28,12 +29,13 @@ class Session;
 
 /** How a source is reached (session_c.h): what the host needs to know to open it. */
 struct Link {
-  const char* kind;               // "http", "udp", "ble-serial" or "bt-serial"
+  const char* kind;               // "http", "udp", "usbpcap", "file", "ble-serial" or "bt-serial"
   const char* scheme = nullptr;   // http: for an address without one
   int port = 0;                   // http, udp: for an address without one
   const char* service = nullptr;  // ble-serial, bt-serial: the service's UUID
   const char* rx = nullptr;       // ble-serial: the characteristic written to (without response)
   const char* tx = nullptr;       // ble-serial: the one that notifies
+  const char* file = nullptr;     // file: where its program keeps it on a drive
   const char* addressPrefix = nullptr;   // serial: of the devices' addresses, lower case ("" = any)
 };
 
@@ -57,7 +59,9 @@ struct Driver {
   clean::Robot* (*clean)(Session&) = nullptr;
 
   /** udp. tick: every ~100 ms, queue what has to be sent now. incoming: a datagram from the
-   *  source. stop: queue the goodbye, if there is one. */
+   *  source. stop: queue the goodbye, if there is one.
+   *  usbpcap. incoming: a captured USB packet. Nothing is sent.
+   *  file. incoming: the file's content, for the read that runs: fill the contract's data in, or fail(). */
   void (*tick)(Session&) = nullptr;
   void (*incoming)(Session&, const std::string& datagram) = nullptr;
   void (*stop)(Session&) = nullptr;
@@ -109,6 +113,8 @@ class Session {
   int64_t lastHeard() const { return heard_; }
   /** For the driver's own bookkeeping (when it last registered). */
   int64_t sentAt = 0;
+  /** For the driver: what came in of a message that is not whole yet, by a key of its own. */
+  std::map<std::string, std::string> partial;
 
   // ---- a stream next to http
   /** The stream tells: it said something on this connection, and not too long ago. */
@@ -128,6 +134,8 @@ class Session {
   /** The next datagram (or a robot's next bytes) to send, left on the queue; false when there is none. */
   bool outgoing(std::string& datagram);
   void sent() { out_.pop_front(); }
+  /** file: the content was handed in and the driver has read it. */
+  void fileRead();
   int result() { return robot ? robot->result() : !queue_.empty() ? SESSION_IN_PROGRESS : result_; }
   std::string error() { return robot ? robot->error() : error_; }
 

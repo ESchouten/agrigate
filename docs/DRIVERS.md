@@ -22,15 +22,16 @@ the same C++ runs on a phone, a computer and a microcontroller.
 |---|---|---|---|
 | Clean | Manure robots: routes, schedule, status, and each make's own panel | `clean_c.h` | `discovery` |
 | Milk | Milking robots: state, alarms, figures | `milk_c.h` | `t4c`, `fullsense` |
-| Cow | The herd | `cow_c.h` | `t4c`, `fullsense` |
-| Cow | Identity: which animal is where | `identity_c.h` | `astronaut`, `fullsense`, `t4c` |
+| Cow | The herd | `cow_c.h` | `t4c`, `fullsense`, `dairyplan` |
+| Cow | Identity: which animal is where | `identity_c.h` | `astronaut`, `fullsense`, `t4c`, `vc3` |
 
 Every contract works on a **session** (`session_c.h`): one source, one driver, one link.
 `session_c.h` is the host's side (how to keep the session going, per link); the contracts on top
 never mention it. The links: `http` (a request and its answer; a server may also tell by itself,
-over a WebSocket next to it: `stream`), `udp` (datagrams, for a source that tells by itself) and
-`ble-serial` / `bt-serial` (bytes both ways over Bluetooth, for a robot that is spoken with key by
-key). Every driver is in every build (`core/session/Drivers.cpp`): the apps
+over a WebSocket next to it: `stream`), `udp` (datagrams, for a source that tells by itself),
+`usbpcap` (a capture of USB traffic on the computer a source runs on, for one that keeps its ports
+to itself), `file` (a snapshot copy of a file a program on that computer keeps) and `ble-serial` / `bt-serial` (bytes both ways over Bluetooth, for a robot that is
+spoken with key by key). Every driver is in every build (`core/session/Drivers.cpp`): the apps
 (`native/shared/.../core`), Python (`agrigate`, `agrigate.session`, `farm.py`, `farm_server.py`).
 The buttons use the Clean driver's C++ directly, on a microcontroller's one thread.
 
@@ -45,7 +46,8 @@ robot between sessions; a host stores it without reading it.
 
 One file, `drivers/<name>/src/<Name>.cpp`, with an `agrigate::Driver` (`core/session/Session.h`):
 
-1. Its links, the preferred first: `{{"http", "http", <port>}}` or `{{"udp", nullptr, <port>}}`.
+1. Its links, the preferred first: `{{"http", "http", <port>}}`, `{{"udp", nullptr, <port>}}` or
+   `{{"usbpcap"}}`.
 2. Per contract the source serves, one function that brings that contract's data in the session
    up to date (`Milk.h`, `Cow.h`, `Identity.h`). Leave a contract the source does not know empty.
    - Over `http`: `login` asks for a login and puts what the server wants to see again in the
@@ -61,6 +63,12 @@ One file, `drivers/<name>/src/<Name>.cpp`, with an `agrigate::Driver` (`core/ses
      registration it has to renew; `incoming` is handed each datagram and fills the data
      (`Session::heard` when it is one of the source's own); `stop` queues the goodbye. The
      contract's function is empty: there is nothing to ask.
+   - Over `usbpcap` (`vc3`): `incoming` is handed each USB packet captured on the computer the
+     source runs on, keeps what is not whole yet (`Session::partial`) and fills the data. Nothing
+     is sent.
+   - Over `file` (`dairyplan`): the link names the file a program on the computer keeps
+     (`Link::file`); `incoming` is handed all of it at every read and fills the data, or fails
+     the read (`Session::fail`). The contract's function is empty. Nothing is written.
 3. Add the driver to `core/session/Drivers.cpp`, and its make to the tables in the README and
    [farm/README.md](farm/README.md).
 
