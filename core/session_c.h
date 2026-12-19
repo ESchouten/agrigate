@@ -46,7 +46,8 @@
  *           ("USBPcapCMD --extcap-interfaces" lists them) when it names none. The host hands in
  *           each packet as USBPcap made it, without pcap's 16 bytes before it:
  *             session_incoming(s, packet, len, now_ms)
- *           Nothing goes the other way. A read then asks nothing: it is done at once.
+ *           Nothing goes the other way. A read then asks nothing: it is done at once. A capture
+ *           that stops (no administrator, the hub gone) is started again by the host.
  *   "file"  the source is a file that a program on this computer keeps (the link's "file" says
  *           where on a drive): the address, a folder that holds it, or without an address the
  *           drive it is found on. After a read the host hands in all of it:

@@ -8,6 +8,7 @@ import json, os, stat, struct, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from farm_test import Session, SessionError, run  # noqa: builds the library and points the Python API at it
 from agrigate.core import text
+from agrigate import session as host
 from agrigate.session import OK, UNREACHABLE, _lib
 
 CAPTURE = os.path.join(os.path.dirname(__file__), "autoselect.pcap")
@@ -93,7 +94,7 @@ def test_python_reads_every_root_hub():
     folder = tempfile.mkdtemp()
     with open(os.path.join(folder, "USBPcapCMD"), "w") as f:
         f.write(f"""#!{sys.executable}
-import sys, time
+import os, sys, time
 out = sys.stdout.buffer
 if "--extcap-interfaces" in sys.argv:
     print("extcap {{version=1.5.4.0}}")
@@ -101,6 +102,9 @@ if "--extcap-interfaces" in sys.argv:
         print("interface {{value=\\\\\\\\.\\\\USBPcap%d}}{{display=USBPcap%d}}" % (n, n))
 else:
     assert sys.argv[1:] == ["-d", sys.argv[2], "-A", "-s", "256", "-o", "-"], sys.argv
+    if sys.argv[2].endswith("2") and not os.path.exists({folder!r} + "/ran"):   # the first time: no administrator
+        open({folder!r} + "/ran", "w").close()
+        sys.exit("Access is denied.")
     data = bytearray(open({CAPTURE!r}, "rb").read())
     at = 24
     while at < len(data):
@@ -112,10 +116,14 @@ else:
 """)
     os.chmod(f.name, os.stat(f.name).st_mode | stat.S_IEXEC)
     path, os.environ["PATH"] = os.environ["PATH"], folder + os.pathsep + os.environ["PATH"]
+    again, host.STREAM_AGAIN = host.STREAM_AGAIN, (0.3, 1)
     try:
         seen, started = [], time.time()
         with Session("vc3", "", on_event=lambda _s, e: seen.append((e["place"], e["animal"]["responder"]))) as bus:
+            wait(lambda: "stopped" in bus.latest("identity")[1])   # the capture that stopped says why, and is started again
+            assert "USBPcapCMD stopped (\\\\.\\USBPcap2): Access is denied." in bus.latest("identity")[1], bus.latest("identity")
             wait(lambda: len(seen) == 3)
+            assert bus.latest("identity")[1] == ""
             assert seen == [("2:4", r) for r in COWS], seen
             assert bus.identity()["places"][0]["kind"] == "gate"
         assert time.time() - started < 10   # closing stopped both captures
@@ -127,7 +135,7 @@ else:
         else:
             raise AssertionError("no error")
     finally:
-        os.environ["PATH"] = path
+        os.environ["PATH"], host.STREAM_AGAIN = path, again
 
 
 def wait(done):
