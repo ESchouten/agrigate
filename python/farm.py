@@ -12,6 +12,8 @@ reads only.
                                                      # administrator (asks both passwords); then use that one
     python farm.py astronaut 10.4.1.101 --follow     # which cow is at the robot, as it happens
     python farm.py vc3 --follow                      # which cow passes the gate, on DairyPlan's computer
+    python farm.py dairyplan                         # DairyPlan's herd, on that computer (D:\Stal: its folder, if not found)
+    python farm.py vc3 --follow --herd dairyplan     # the gate's cows by their number and name from that herd
     python farm.py fullsense 192.168.1.20 --user agrigate --follow --record answers.json
                                                      # a server that tells by itself too, else asked every 10 s
 """
@@ -41,10 +43,14 @@ def show_cow(data: dict) -> None:
               f"lact {c['lactation'] if c['lactation'] is not None else '-'}  dim {c['daysInMilk'] if c['daysInMilk'] is not None else '-'}  last ins. {last}")
 
 
+HERD = {}   # --herd: by responder
+
+
 def who(animal: dict | None) -> str:
     """An animal by its number; a source that only reads responders gives that."""
     if not animal or not (animal["number"] or animal["responder"]):
         return "-"
+    animal = animal if animal["number"] else HERD.get(animal["responder"], animal)
     return f"{animal['number'] or 'responder ' + animal['responder']:>6} {animal['name']}"
 
 
@@ -60,14 +66,15 @@ def identified(_session, e: dict) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("driver", nargs="?")
-    ap.add_argument("address", nargs="?", help="the source on the farm network: host, host:port or http://host:port (vc3: none, it is this computer)")
+    ap.add_argument("address", nargs="?", help="the source on the farm network: host, host:port or http://host:port (vc3, dairyplan: none, it is this computer)")
     ap.add_argument("--user", default="")
     ap.add_argument("--record", metavar="FILE", help="save every request and answer")
     ap.add_argument("--setup", metavar="USER", help="make this user for Agrigate on the server (--user: one who may make users)")
+    ap.add_argument("--herd", nargs="+", metavar=("DRIVER", "ADDRESS"), help="name the animals of a source that only reads responders from this herd (a driver that needs no login)")
     ap.add_argument("--follow", action="store_true", help="keep showing which animal is identified where (Ctrl+C stops)")
     a = ap.parse_args()
     kind = next((d["links"][0]["kind"] for d in drivers() if d["id"] == a.driver), "")
-    if not a.address and kind != "usbpcap":   # only a source on this computer needs no address
+    if not a.address and kind not in ("usbpcap", "file"):   # only a source on this computer needs no address
         for d in drivers():
             link = d["links"][0]
             print(f"{d['id']:12} {d['name']:12} {', '.join(d['contracts']):12} ({link['kind']}" + (f", port {link['port']})" if "port" in link else ")"))
@@ -89,6 +96,9 @@ def main() -> int:
         print(f"made: read with --user {a.setup}")
         return 0
     try:
+        if a.herd:
+            with Session(a.herd[0], " ".join(a.herd[1:])) as herd:
+                HERD.update((c["responder"], c) for c in herd.cow()["animals"] if c["responder"])
         with Session(a.driver, a.address or "", a.user, password, recording=recording, on_event=identified if a.follow else None) as source:
             for contract in source.contracts:
                 wait = time.time() + 5   # a source that tells by itself needs a moment to be heard

@@ -22,7 +22,7 @@ the same C++ runs on a phone, a computer and a microcontroller.
 |---|---|---|---|
 | Clean | Manure robots: routes, schedule, status, and each make's own panel | `clean_c.h` | `discovery` |
 | Milk | Milking robots: state, alarms, figures | `milk_c.h` | `t4c`, `fullsense` |
-| Cow | The herd | `cow_c.h` | `t4c`, `fullsense` |
+| Cow | The herd | `cow_c.h` | `t4c`, `fullsense`, `dairyplan` |
 | Cow | Identity: which animal is where | `identity_c.h` | `astronaut`, `fullsense`, `t4c`, `vc3` |
 
 Every contract works on a **session** (`session_c.h`): one source, one driver, one link.
@@ -30,7 +30,7 @@ Every contract works on a **session** (`session_c.h`): one source, one driver, o
 never mention it. The links: `http` (a request and its answer; a server may also tell by itself,
 over a WebSocket next to it: `stream`), `udp` (datagrams, for a source that tells by itself),
 `usbpcap` (a capture of USB traffic on the computer a source runs on, for one that keeps its ports
-to itself) and `ble-serial` / `bt-serial` (bytes both ways over Bluetooth, for a robot that is
+to itself), `file` (a snapshot copy of a file a program on that computer keeps) and `ble-serial` / `bt-serial` (bytes both ways over Bluetooth, for a robot that is
 spoken with key by key). Every driver is in every build (`core/session/Drivers.cpp`): the apps
 (`native/shared/.../core`), Python (`agrigate`, `agrigate.session`, `farm.py`, `farm_server.py`).
 The buttons use the Clean driver's C++ directly, on a microcontroller's one thread.
@@ -66,6 +66,9 @@ One file, `drivers/<name>/src/<Name>.cpp`, with an `agrigate::Driver` (`core/ses
    - Over `usbpcap` (`vc3`): `incoming` is handed each USB packet captured on the computer the
      source runs on, keeps what is not whole yet (`Session::partial`) and fills the data. Nothing
      is sent.
+   - Over `file` (`dairyplan`): the link names the file a program on the computer keeps
+     (`Link::file`); `incoming` is handed all of it at every read and fills the data, or fails
+     the read (`Session::fail`). The contract's function is empty. Nothing is written.
 3. Add the driver to `core/session/Drivers.cpp`, and its make to the tables in the README and
    [farm/README.md](farm/README.md).
 

@@ -15,7 +15,7 @@ A T4C server also takes the farm's licence key instead of a login: Session("t4c"
 
 What to say and what the answers mean is in the drivers (drivers/, C++), the same code as in
 the apps; this module only moves their bytes: HTTP requests, or UDP datagrams on a thread of its
-own for a source that tells by itself. A server that also tells which animal is where by itself
+own for a source that tells by itself, or a snapshot copy of a file on this computer. A server that also tells which animal is where by itself
 (fullsense) is listened to over a WebSocket on such a thread. It reads only.
 """
 from __future__ import annotations
@@ -27,7 +27,9 @@ import os
 import re
 import shutil
 import socket
+import string
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -41,6 +43,7 @@ SECRET = ("token", "password", "license")   # answer fields left out of a record
 IDENTITY_SECONDS = 10   # a server that has to be asked: how often for which animal is where
 STREAM_AGAIN = 10, 300  # a stream that is not there: tried again after so many seconds, twice as long each time, at most
 STREAM_SILENT = 40      # a stream that said nothing for so long is gone (core/session_c.h)
+FILE_SECONDS = 3600     # a file is not read again sooner: each read is a snapshot of its drive
 
 
 class SessionError(Exception):
@@ -66,6 +69,30 @@ def _captures(address: str) -> list:
     if not running:
         raise SessionError(UNREACHABLE, "USBPcap finds no USB root hub")
     return [(p, p.stdout) for p in running]
+
+
+def _file(link: dict, address: str) -> bytes:
+    """What a "file" link reads (core/session_c.h): the file at the address, in that folder, or
+    where the link says it is on one of this computer's drives. On Windows a snapshot copy of it:
+    the program that keeps it has it open."""
+    name = link["file"].rsplit("\\", 1)[-1]
+    places = [address, os.path.join(address, name)] if address else [f"{drive}:\\{link['file']}" for drive in string.ascii_uppercase]
+    path = next((p for p in places if os.path.isfile(p)), None)
+    if not path:
+        raise SessionError(UNREACHABLE, f"no {name} " + (f"at {address}" if address else f"on this computer ({link['file']}): give its folder as the address"))
+    if os.name != "nt":
+        with open(path, "rb") as f:
+            return f.read()
+    with tempfile.TemporaryDirectory() as folder:
+        copy = os.path.join(folder, name)
+        try:
+            made = subprocess.run(["esentutl", "/y", "/vss", path, "/d", copy], capture_output=True, text=True, errors="replace")
+        except OSError as e:
+            raise SessionError(UNREACHABLE, f"no snapshot of {path}: {e}") from None
+        if made.returncode or not os.path.isfile(copy):
+            raise SessionError(UNREACHABLE, f"no snapshot of {path} (it takes an administrator, and a drive of this computer): " + " ".join(made.stdout.split())[-300:])
+        with open(copy, "rb") as f:
+            return f.read()
 
 
 def _packets(stream):
@@ -105,7 +132,7 @@ class Session:
             raise ValueError(f"'{driver}' does not serve " + ", ".join(sorted(unknown)) + ": only " + ", ".join(info["contracts"]))
         self.driver, self.address, self.link = driver, address, info["links"][0]
         self.contracts = [c for c in info["contracts"] if contracts is None or c in contracts]
-        if self.link["kind"] not in ("http", "udp", "usbpcap"):
+        if self.link["kind"] not in ("http", "udp", "usbpcap", "file"):
             raise ValueError(f"'{driver}' is reached over {self.link['kind']}: see agrigate.Robot")
         self.timeout, self.recording, self.on_event = timeout, recording, on_event
         self.notes = ""   # what the last read had to leave out
@@ -130,7 +157,7 @@ class Session:
         elif self._captures:
             self._threads = [threading.Thread(target=self._read_capture, args=(stream,), name=f"{driver} {address}", daemon=True) for _, stream in self._captures]
         elif refresh:
-            self._threads = [threading.Thread(target=self._refresh, args=(refresh,), name=f"{driver} {address}", daemon=True)]
+            self._threads = [threading.Thread(target=self._refresh, args=(max(refresh, FILE_SECONDS) if self.link["kind"] == "file" else refresh,), name=f"{driver} {address}", daemon=True)]
         if self.link.get("stream") and "identity" in self.contracts and (refresh or on_event):
             self._stream = threading.Thread(target=self._follow, name=f"{driver} {address} stream", daemon=True)
             self._stream.start()
@@ -177,6 +204,10 @@ class Session:
             request = text(L.session_request_json, self._s)
         if started != OK:
             raise SessionError(started, "")
+        if self.link["kind"] == "file":
+            content = _file(self.link, self.address)
+            with self._lock:
+                L.session_incoming(self._s, content, len(content), now_ms())
         while request:
             status, body = self._send(json.loads(request))
             with self._lock:
@@ -189,10 +220,11 @@ class Session:
 
     def latest(self, contract: str) -> tuple[dict, str]:
         """What is known now, without waiting for the source: (data, what is wrong or ""). For a
-        source that has to be asked that is what the last read (every `refresh` seconds) gave."""
+        source that has to be asked that is what the last read (every `refresh` seconds; a file every
+        FILE_SECONDS) gave."""
         if self.listening and contract == "identity":
             return self._known(contract), ""
-        if self.link["kind"] == "http":
+        if self.link["kind"] in ("http", "file"):
             return self._latest[contract]
         try:
             return self.read(contract), ""

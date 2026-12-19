@@ -50,7 +50,9 @@ FARM_SERVER_TOKEN=<token> FARM_SERVER_PASSWORD=<licence key> python farm_server.
   (`"password"`) or, better, in the environment as `FARM_SERVER_PASSWORD`. A user name and
   password of the server's web pages work too.
 - `vc3` needs no `address`: it reads along on the computer the service runs on, DairyPlan's
-  own ([the driver](../../drivers/vc3/API.md)).
+  own ([the driver](../../drivers/vc3/API.md)). Add `{"driver": "dairyplan"}` (no `address` either, or
+  the folder of DairyPlan's data) and the gate's cows get their number and name from DairyPlan's
+  herd; that file is read once an hour, whatever `refreshSeconds` says.
 - `refreshSeconds`: how often a source that has to be asked is asked again (30 at least); which
   animal is where it is asked every 10 s. A source that tells by itself is always up to date; a
   FULLSENSE server tells which animal is where by itself, so it is only asked that when it does not.
@@ -111,7 +113,8 @@ loop:  GET /api/identity/events?after=<after>&wait=30   ->  handle "events", aft
 - `place.kind`: `milkingRobot`, `feedingStation`, `gate` or `unknown`. A client that wants only
   one kind filters on it; one that does not care never has to look.
 - `animal.number`, `name` and `responder` come from the place; the rest from the herd (`null`
-  when the herd does not know the animal or no source serves the herd).
+  when the herd does not know the animal or no source serves the herd). A place that only reads
+  responders (`vc3`) gets `number` and `name` from the herd too.
 - The service keeps the last 1000 events; `seq` starts again at 1 when the service restarts (a
   client that sees `last` < its `after` starts again from 0).
 
@@ -213,7 +216,8 @@ or a gate that identifies animals appears without a change for its clients.
 | `astronaut` | number, name, responder; one place per robot | | |
 | `t4c` | number only; one place per robot, the last cow it dealt with, as often as it is asked (not checked: see the driver) | everything above; `workNumber` is empty (T4C has none: in the Netherlands it is usually the last four digits before the check digit of the life number) | everything above; `state` is `unknown` with the server's number in `raw` |
 | `fullsense` | number and name, no responder; one place per robot, as it happens. A cow let go without being milked is a `visitEnded` with no animal: the server does not say which | no group, sires or expected calving; day counts counted by the driver | the figures of the last 24 hours; the last alarm, which may be over |
-| `vc3` | responder only (no number or name); a place per channel that reads a cow, the gate found as cows pass | | |
+| `vc3` | responder only (number and name from the herd, when a source has it); a place per channel that reads a cow, the gate found as cows pass | | |
+| `dairyplan` | | number, name, group, responder, reproduction, number of inseminations; the rest not known | |
 
 The makes behind the drivers are in the [README](README.md). A new make is a new driver
 ([DRIVERS.md](../DRIVERS.md)); this API stays the same.

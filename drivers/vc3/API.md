@@ -26,8 +26,9 @@ every cow at the gate; until then (its first cow) its kind is `unknown`. To say 
 the channel in the address: `python farm.py vc3 :4` reads only channel 4, as a gate from the
 start, and `\\.\USBPcap1:4` only that root hub as well.
 
-The bus gives the cow's responder number, not her number in the herd: `number` stays empty until
-something that knows DairyPlan's herd is read as well (there is no driver for that yet).
+The bus gives the cow's responder number, not her number in the herd. DairyPlan's own herd has
+it: [`dairyplan`](../dairyplan/API.md). `python farm.py vc3 --follow --herd dairyplan` shows the
+cows by number and name, and the farm service fills them in when both are among its sources.
 
 ## The bus
 
@@ -38,9 +39,9 @@ other's bytes, so what the controller sends (the adapter's bulk IN) carries all 
 | From the controller | Meaning |
 |---|---|
 | `Q` | nothing to tell, to each poll |
-| `S` (twice) | it wants to send |
+| `S` (twice) | it wants to send; DairyPlan then sends `0x07` and `0x0D` to let it |
 | `0x07`, digits, `0x0D` | a telegram: digits 1-4 are the responder (`0000`: none) |
-| `0x06` and 6 digits | its echo of DairyPlan's command for that cow (`000000` when she is not selected) |
+| `0x06` and 6 digits | its echo of DairyPlan's command for that cow (`000000` when she is not selected), which DairyPlan announces with `C` |
 
 An FTDI adapter has one IN endpoint per channel (`0x81`, `0x83`, ...) and puts 2 status bytes
 before what it read in every USB packet.

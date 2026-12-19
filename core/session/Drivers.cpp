@@ -3,9 +3,9 @@
 
 namespace agrigate {
 
-extern const Driver t4c, fullsense, astronaut, discovery, vc3;
+extern const Driver t4c, fullsense, astronaut, discovery, vc3, dairyplan;
 
-const Driver* const kDrivers[] = {&t4c, &fullsense, &astronaut, &discovery, &vc3};
+const Driver* const kDrivers[] = {&t4c, &fullsense, &astronaut, &discovery, &vc3, &dairyplan};
 const int kDriverCount = sizeof kDrivers / sizeof *kDrivers;
 
 }  // namespace agrigate
