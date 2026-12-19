@@ -39,7 +39,9 @@ int Session::read(void (*start)(Session&), int64_t* updated) {
   retried_ = false;
   result_ = SESSION_OK;
   error_.clear();
-  if (driver.incoming && !driver.stream) {   // the source tells by itself: nothing to ask, only whether it is still there
+  if (driver.links.front().file) {   // the host hands the file in now
+    result_ = SESSION_IN_PROGRESS;
+  } else if (driver.incoming && !driver.stream) {   // the source tells by itself: nothing to ask, only whether it is still there
     if (!heard_ || now - heard_ >= kSilentMs) fail(SESSION_UNREACHABLE, "no message from " + address);
   } else {
     next();
@@ -98,6 +100,12 @@ void Session::response(int status, const std::string& body) {
   if (queue_.empty() && result_ == SESSION_OK) *updated_ = now;
 }
 
+void Session::fileRead() {
+  if (result_ != SESSION_IN_PROGRESS) return;   // no read runs, or the driver refused the file
+  result_ = SESSION_OK;
+  *updated_ = now;
+}
+
 std::string Session::stream() {
   if (!driver.stream || headers.empty()) return "";
   linkDown();   // a new connection: nothing said on it yet
@@ -127,7 +135,7 @@ std::string linkJson(const Link& l, bool stream) {
   std::string o = "{\"kind\":" + quote(l.kind);
   if (l.scheme) o += ",\"scheme\":" + quote(l.scheme);
   if (l.port) o += ",\"port\":" + std::to_string(l.port);
-  const std::pair<const char*, const char*> texts[] = {{"service", l.service}, {"rx", l.rx}, {"tx", l.tx}, {"addressPrefix", l.addressPrefix}};
+  const std::pair<const char*, const char*> texts[] = {{"service", l.service}, {"rx", l.rx}, {"tx", l.tx}, {"file", l.file}, {"addressPrefix", l.addressPrefix}};
   for (const auto& t : texts)
     if (t.second) o += ",\"" + std::string(t.first) + "\":" + quote(t.second);
   if (stream) o += ",\"stream\":true";
@@ -252,6 +260,7 @@ void session_incoming(session* s, const uint8_t* data, int32_t len, int64_t now_
   if (!data || len <= 0) return;
   if (s->robot) s->robot->incoming(data, (size_t)len);
   else if (s->driver.incoming) s->driver.incoming(*s, std::string((const char*)data, (size_t)len));
+  if (s->driver.links.front().file) s->fileRead();
 }
 
 void session_link_down(session* s) {

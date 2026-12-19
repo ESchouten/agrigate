@@ -39,6 +39,22 @@
  *           A read then asks nothing: it is done at once. Before closing: session_stop(s) and
  *           send what session_outgoing gives. What a driver sends is no more than the source
  *           needs to keep telling (a registration), never a command.
+ *   "usbpcap"   the source is read along on the computer it runs on (Windows), from that
+ *           computer's USB traffic as USBPcap captures it. Per USB root hub
+ *           "USBPcapCMD -d <hub> -A -o -" writes a pcap stream: of the hub the address starts with
+ *           ("\\.\USBPcap1"; a ':' and a number after it are the driver's), or of every hub
+ *           ("USBPcapCMD --extcap-interfaces" lists them) when it names none. The host hands in
+ *           each packet as USBPcap made it, without pcap's 16 bytes before it:
+ *             session_incoming(s, packet, len, now_ms)
+ *           Nothing goes the other way. A read then asks nothing: it is done at once. A capture
+ *           that stops (no administrator, the hub gone) is started again by the host.
+ *   "file"  the source is a file that a program on this computer keeps (the link's "file" says
+ *           where on a drive): the address, a folder that holds it, or without an address the
+ *           drive it is found on. After a read the host hands in all of it:
+ *             session_incoming(s, content, len, now_ms)
+ *           The program may have it open, so a host does not open the file itself but a snapshot
+ *           copy of it (Windows: "esentutl /y /vss <file> /d <copy>", as an administrator).
+ *           Nothing is ever written.
  *   "ble-serial", "bt-serial"   a stream of bytes both ways over Bluetooth, to a robot that is
  *           spoken with key by key. The host opens the link (the link's details, below) and then
  *           writes what session_outgoing gives, each as one write, and hands in what arrives:
@@ -83,6 +99,7 @@ enum {
  *    "links": [...]}   how it is reached, the preferred first (the messages are the same over each):
  *      {"kind": "http", "scheme": "http", "port": 80} (and "stream": true, above) or {"kind": "udp", "port": 6000}:
  *        scheme and port are the defaults for an address without them
+ *      {"kind": "usbpcap"}, {"kind": "file", "file": "Folder\\Name.dat"}: on the computer the source runs on
  *      {"kind": "ble-serial", "service", "rx", "tx" (UUIDs), "addressPrefix"}: write to rx
  *        without response, notifications from tx; the robots' addresses start with
  *        addressPrefix (lower case, "" = any)
@@ -114,7 +131,7 @@ SESSION_API int32_t session_stream_json(session* s, char* buf, int32_t size);
  * length, 0 when there is none. It is taken off the queue once it fits in buf. */
 SESSION_API int32_t session_outgoing(session* s, uint8_t* buf, int32_t size);
 /* A datagram that came from the source's address; bytes that came over a serial link; a stream's
- * text message. */
+ * text message; a captured USB packet; a file's content. */
 SESSION_API void session_incoming(session* s, const uint8_t* data, int32_t len, int64_t now_ms);
 /* Serial: the link dropped. What runs ends soon; open a new session on a new link. A stream: it is
  * not there (any more); the session stays. */

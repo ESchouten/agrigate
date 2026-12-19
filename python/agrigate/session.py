@@ -15,7 +15,7 @@ A T4C server also takes the farm's licence key instead of a login: Session("t4c"
 
 What to say and what the answers mean is in the drivers (drivers/, C++), the same code as in
 the apps; this module only moves their bytes: HTTP requests, or UDP datagrams on a thread of its
-own for a source that tells by itself. A server that also tells which animal is where by itself
+own for a source that tells by itself, or a snapshot copy of a file on this computer. A server that also tells which animal is where by itself
 (fullsense) is listened to over a WebSocket on such a thread. It reads only.
 """
 from __future__ import annotations
@@ -23,7 +23,13 @@ from __future__ import annotations
 import ctypes
 import http.client
 import json
+import os
+import re
+import shutil
 import socket
+import string
+import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -35,8 +41,9 @@ from .core import LOGIN_REJECTED, OK, UNEXPECTED, UNREACHABLE, UNSUPPORTED, driv
 
 SECRET = ("token", "password", "license")   # answer fields left out of a recording
 IDENTITY_SECONDS = 10   # a server that has to be asked: how often for which animal is where
-STREAM_AGAIN = 10, 300  # a stream that is not there: tried again after so many seconds, twice as long each time, at most
+STREAM_AGAIN = 10, 300  # a stream or a capture that is not there: tried again after so many seconds, twice as long each time, at most
 STREAM_SILENT = 40      # a stream that said nothing for so long is gone (core/session_c.h)
+FILE_SECONDS = 3600     # a file is not read again sooner: each read is a snapshot of its drive
 
 
 class SessionError(Exception):
@@ -44,6 +51,54 @@ class SessionError(Exception):
         super().__init__(message or ["", "no answer from the source", "user name or password rejected",
                                      "unexpected answer", "the driver does not serve this"][result])
         self.result = result
+
+
+def _captures(address: str) -> list:
+    """What a "usbpcap" link reads (core/session_c.h): a capture file to play back, or per USB
+    root hub the command that captures it."""
+    hub = re.sub(r":\d+$", "", address)
+    if os.path.isfile(hub):
+        return [hub]
+    cmd = shutil.which("USBPcapCMD") or os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "USBPcap", "USBPcapCMD.exe")
+    try:
+        hubs = re.findall(r"interface \{value=([^}]+)\}", subprocess.run([cmd, "--extcap-interfaces"], capture_output=True, text=True).stdout)
+    except OSError as e:
+        raise SessionError(UNREACHABLE, f"USBPcap is not installed ({cmd}): {e}") from None
+    if not hubs:
+        raise SessionError(UNREACHABLE, "USBPcap finds no USB root hub")
+    # at most 256 bytes of a packet: a serial adapter's are small, a disk's are not
+    return [[cmd, "-d", h, "-A", "-s", "256", "-o", "-"] for h in ([hub] if hub else hubs)]
+
+
+def _file(link: dict, address: str) -> bytes:
+    """What a "file" link reads (core/session_c.h): the file at the address, in that folder, or
+    where the link says it is on one of this computer's drives. On Windows a snapshot copy of it:
+    the program that keeps it has it open."""
+    name = link["file"].rsplit("\\", 1)[-1]
+    places = [address, os.path.join(address, name)] if address else [f"{drive}:\\{link['file']}" for drive in string.ascii_uppercase]
+    path = next((p for p in places if os.path.isfile(p)), None)
+    if not path:
+        raise SessionError(UNREACHABLE, f"no {name} " + (f"at {address}" if address else f"on this computer ({link['file']}): give its folder as the address"))
+    if os.name != "nt":
+        with open(path, "rb") as f:
+            return f.read()
+    with tempfile.TemporaryDirectory() as folder:
+        copy = os.path.join(folder, name)
+        try:
+            made = subprocess.run(["esentutl", "/y", "/vss", path, "/d", copy], capture_output=True, text=True, errors="replace")
+        except OSError as e:
+            raise SessionError(UNREACHABLE, f"no snapshot of {path}: {e}") from None
+        if made.returncode or not os.path.isfile(copy):
+            raise SessionError(UNREACHABLE, f"no snapshot of {path} (it takes an administrator, and a drive of this computer): " + " ".join(made.stdout.split())[-300:])
+        with open(copy, "rb") as f:
+            return f.read()
+
+
+def _packets(stream):
+    """The packets of a pcap stream: after its 24-byte header, each with 16 bytes before it that end in its length."""
+    stream.read(24)
+    while len(head := stream.read(16)) == 16:
+        yield stream.read(int.from_bytes(head[8:12], "little"))
 
 
 def now_ms() -> int:
@@ -76,10 +131,13 @@ class Session:
             raise ValueError(f"'{driver}' does not serve " + ", ".join(sorted(unknown)) + ": only " + ", ".join(info["contracts"]))
         self.driver, self.address, self.link = driver, address, info["links"][0]
         self.contracts = [c for c in info["contracts"] if contracts is None or c in contracts]
-        if self.link["kind"] not in ("http", "udp"):
+        if self.link["kind"] not in ("http", "udp", "usbpcap", "file"):
             raise ValueError(f"'{driver}' is reached over {self.link['kind']}: see agrigate.Robot")
         self.timeout, self.recording, self.on_event = timeout, recording, on_event
         self.notes = ""   # what the last read had to leave out
+        self._captures = _captures(address) if self.link["kind"] == "usbpcap" else []
+        self._capturing = []       # the capture programs that run
+        self._capture_error = ""   # what the one that stopped last said
         self._s = _lib().session_open(driver.encode(), address.encode(), user.encode(), password.encode())
         self._lock = threading.RLock()      # one call at a time in the driver
         self._reading = threading.RLock()   # one read at a time: what is told meanwhile comes in between its requests
@@ -87,7 +145,8 @@ class Session:
         self._seen = 0
         self._latest = {c: (self._known(c), "not read yet") for c in self.contracts}
         self._stop = threading.Event()
-        self._sock = self._thread = self._stream = None
+        self._sock = self._stream = None
+        self._threads = []   # the link's own
         self.listening = False   # a stream tells now
         if self.link["kind"] == "udp":
             host, _, port = address.partition(":")
@@ -95,14 +154,16 @@ class Session:
             self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self._sock.bind(("0.0.0.0", 0))
             self._sock.settimeout(0.1)
-            self._thread = threading.Thread(target=self._listen, name=f"{driver} {address}", daemon=True)
+            self._threads = [threading.Thread(target=self._listen, name=f"{driver} {address}", daemon=True)]
+        elif self._captures:
+            self._threads = [threading.Thread(target=self._read_capture, args=(capture,), name=f"{driver} {address}", daemon=True) for capture in self._captures]
         elif refresh:
-            self._thread = threading.Thread(target=self._refresh, args=(refresh,), name=f"{driver} {address}", daemon=True)
+            self._threads = [threading.Thread(target=self._refresh, args=(max(refresh, FILE_SECONDS) if self.link["kind"] == "file" else refresh,), name=f"{driver} {address}", daemon=True)]
         if self.link.get("stream") and "identity" in self.contracts and (refresh or on_event):
             self._stream = threading.Thread(target=self._follow, name=f"{driver} {address} stream", daemon=True)
             self._stream.start()
-        if self._thread:
-            self._thread.start()
+        for thread in self._threads:
+            thread.start()
 
     # ---- the contracts
     def milk(self) -> dict:
@@ -144,6 +205,10 @@ class Session:
             request = text(L.session_request_json, self._s)
         if started != OK:
             raise SessionError(started, "")
+        if self.link["kind"] == "file":
+            content = _file(self.link, self.address)
+            with self._lock:
+                L.session_incoming(self._s, content, len(content), now_ms())
         while request:
             status, body = self._send(json.loads(request))
             with self._lock:
@@ -152,14 +217,15 @@ class Session:
         with self._lock:
             self.notes, result = text(L.session_last_error, self._s), L.session_result(self._s)
         if result != OK:
-            raise SessionError(result, self.notes)
+            raise SessionError(result, "; ".join(filter(None, (self.notes, self._capture_error))))
 
     def latest(self, contract: str) -> tuple[dict, str]:
         """What is known now, without waiting for the source: (data, what is wrong or ""). For a
-        source that has to be asked that is what the last read (every `refresh` seconds) gave."""
+        source that has to be asked that is what the last read (every `refresh` seconds; a file every
+        FILE_SECONDS) gave."""
         if self.listening and contract == "identity":
             return self._known(contract), ""
-        if self._sock is None:
+        if self.link["kind"] in ("http", "file"):
             return self._latest[contract]
         try:
             return self.read(contract), ""
@@ -312,11 +378,49 @@ class Session:
                 L.session_incoming(self._s, data, len(data), now_ms())
             self._tell()
 
+    # ---- usbpcap
+    def _read_capture(self, capture):
+        """Plays a capture file back, or keeps a root hub's capture program running: one that stops
+        (no administrator, the hub gone) is started again, a little later each time."""
+        if isinstance(capture, str):
+            with open(capture, "rb") as stream:
+                return self._hand_in(stream)
+        wait = STREAM_AGAIN[0]
+        while not self._stop.is_set():
+            try:
+                with subprocess.Popen(capture, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as running:
+                    self._capturing.append(running)
+                    if self._stop.is_set():   # closed meanwhile
+                        running.terminate()
+                    if self._hand_in(running.stdout):
+                        wait = STREAM_AGAIN[0]
+                    said = " ".join(running.stderr.read().decode(errors="replace").split())[-300:]
+                self._capturing.remove(running)
+            except OSError as e:
+                said = str(e)
+            self._capture_error = f"USBPcapCMD stopped ({capture[2]}): {said or 'it did not say why'}"
+            self._stop.wait(wait)
+            wait = min(2 * wait, STREAM_AGAIN[1])
+
+    def _hand_in(self, stream) -> bool:
+        """Hands in the packets of a pcap stream until it ends; whether there were any."""
+        L, any_ = _lib(), False
+        for packet in _packets(stream):
+            with self._lock:
+                if not self._s or self._stop.is_set():
+                    break
+                L.session_incoming(self._s, packet, len(packet), now_ms())
+            any_, self._capture_error = True, ""
+            self._tell()
+        return any_
+
     def close(self) -> None:
         if not self._s:
             return
         self._stop.set()
-        for thread in (self._thread, self._stream):
+        for running in list(self._capturing):
+            running.terminate()
+        for thread in (*self._threads, self._stream):
             if thread:
                 thread.join(2)
         if self._sock:
