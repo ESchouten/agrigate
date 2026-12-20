@@ -1,0 +1,18 @@
+name: shot
+# TEMPORARY: pictures of the settings window from a Windows runner, into the log.
+on:
+  push:
+    branches: [claude/project-thread-unf453]
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -e "./python[windows]"
+      - run: python tests/shot.py
