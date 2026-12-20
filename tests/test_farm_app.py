@@ -116,7 +116,7 @@ def installed(dist: Path) -> None:
     vpk = shutil.which("vpk") or str(Path.home() / ".dotnet" / "tools" / "vpk.exe")
     for version in ("1.0.1", "1.0.2"):
         subprocess.check_call([vpk, "pack", "--packId", "AgrigateFarm", "--packTitle", farm_app.NAME, "--packVersion", version, "--packDir", str(app),
-                               "--mainExe", "agrigate-farm.exe", "--delta", "None", "--outputDir", str(TMP / version), "--yes"])
+                               "--mainExe", "agrigate-farm.exe", "--runtime", "win-x64", "--delta", "None", "--outputDir", str(TMP / version), "--yes"])
     site = TMP / "site" / "download"
     (site / "farm").mkdir(parents=True)
     (site / "farm" / "releases.win.signed.json").write_bytes(signed((TMP / "1.0.2" / "releases.win.json").read_bytes(), key))
@@ -138,7 +138,7 @@ def installed(dist: Path) -> None:
         # it finds 1.0.2, installs it and comes back
         wait(lambda: "1.0.2" in (home / "current" / "sq.version").read_text(), 180, "not updated to 1.0.2")
         wait(lambda: "started: version 1.0.2" in log.read_text(encoding="utf-8"), 60, "1.0.2 did not start")
-        assert get("http://127.0.0.1:8097/api/status")["service"] == "agrigate farm"
+        assert wait(lambda: get("http://127.0.0.1:8097/api/status"), why="1.0.2 does not answer")["service"] == "agrigate farm"
         told = log.read_text(encoding="utf-8")
         assert "started: version 1.0.1" in told and "update: " in told, told
         # the settings file is followed

@@ -41,7 +41,8 @@ jobs:
       - uses: actions/setup-dotnet@v6 # Velopack's vpk runs on .NET
         with:
           dotnet-version: "10.0.x"
-      - id: v # as workflow release: agrigate.version + the build number
+      - name: Version (as workflow release, agrigate.version + the build number)
+        id: v
         run: echo "version=$(sed -n 's/^agrigate.version=//p' native/gradle.properties).$(( $(git rev-list --count HEAD) + $(sed -n 's/^agrigate.buildBase=//p' native/gradle.properties) ))" >> "$GITHUB_OUTPUT"
       - name: The program's libraries, PyInstaller, and vpk of the velopack library's version
         run: |
@@ -61,7 +62,7 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
           ~/.dotnet/tools/vpk pack --packId AgrigateFarm --packTitle "Agrigate Farm" --packVersion "$VERSION" --packDir dist/agrigate-farm \
-            --mainExe agrigate-farm.exe --icon python/farm_app.ico --delta None --outputDir build/velopack --yes
+            --mainExe agrigate-farm.exe --runtime win-x64 --icon python/farm_app.ico --delta None --outputDir build/velopack --yes
           mkdir out
           cp build/velopack/*-full.nupkg build/velopack/releases.win.json out/
           cp build/velopack/*-Setup.exe "out/agrigate-farm-$VERSION-windows.exe"
