@@ -29,8 +29,8 @@ def library_path() -> Path:
     if env and Path(env).exists():
         return Path(env)
     p = HERE / LIBNAME
-    # rebuild when the driver or the build secrets changed
-    if p.exists() and p.stat().st_mtime >= max(f.stat().st_mtime for f in sources()):
+    # rebuild when the driver or the build secrets changed (an installed program has only the library)
+    if p.exists() and p.stat().st_mtime >= max((f.stat().st_mtime for f in sources()), default=0):
         return p
     try:   # first use: build it next to this package (needs g++ or clang++)
         return build()

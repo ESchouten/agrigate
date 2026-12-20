@@ -44,6 +44,8 @@ IDENTITY_SECONDS = 10   # a server that has to be asked: how often for which ani
 STREAM_AGAIN = 10, 300  # a stream or a capture that is not there: tried again after so many seconds, twice as long each time, at most
 STREAM_SILENT = 40      # a stream that said nothing for so long is gone (core/session_c.h)
 FILE_SECONDS = 3600     # a file is not read again sooner: each read is a snapshot of its drive
+ADMIN_LINKS = ("usbpcap", "file")   # on Windows only an administrator reads these
+QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # Windows: no console window for a command a program without one runs
 
 
 class SessionError(Exception):
@@ -61,7 +63,7 @@ def _captures(address: str) -> list:
         return [hub]
     cmd = shutil.which("USBPcapCMD") or os.path.join(os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles", r"C:\Program Files"), "USBPcap", "USBPcapCMD.exe")
     try:
-        hubs = re.findall(r"interface \{value=([^}]+)\}", subprocess.run([cmd, "--extcap-interfaces"], capture_output=True, text=True).stdout)
+        hubs = re.findall(r"interface \{value=([^}]+)\}", subprocess.run([cmd, "--extcap-interfaces"], capture_output=True, text=True, creationflags=QUIET).stdout)
     except OSError as e:
         raise SessionError(UNREACHABLE, f"USBPcap is not installed ({cmd}): {e}") from None
     if not hubs:
@@ -86,7 +88,7 @@ def _file(link: dict, address: str) -> bytes:
     with tempfile.TemporaryDirectory() as folder:
         copy = os.path.join(folder, name)
         try:
-            made = subprocess.run(["esentutl", "/y", "/vss", path, "/d", copy], capture_output=True, text=True, errors="replace")
+            made = subprocess.run(["esentutl", "/y", "/vss", path, "/d", copy], capture_output=True, text=True, errors="replace", creationflags=QUIET)
         except OSError as e:
             raise SessionError(UNREACHABLE, f"no snapshot of {path}: {e}") from None
         if made.returncode or not os.path.isfile(copy):
@@ -389,7 +391,7 @@ class Session:
         wait = STREAM_AGAIN[0]
         while not self._stop.is_set():
             try:
-                with subprocess.Popen(capture, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as running:
+                with subprocess.Popen(capture, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=QUIET) as running:
                     self._capturing.append(running)
                     if self._stop.is_set():   # closed meanwhile
                         running.terminate()
