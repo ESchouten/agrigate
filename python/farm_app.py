@@ -257,20 +257,19 @@ def start_as_administrator() -> bool:
 
 def starts_at_login() -> bool:
     import winreg
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN) as key:
-        try:
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN) as key:
             winreg.QueryValueEx(key, NAME)
-            return True
-        except FileNotFoundError:
-            pass
-    return subprocess.run(["schtasks", "/query", "/tn", NAME], capture_output=True, creationflags=QUIET).returncode == 0
+        return True
+    except FileNotFoundError:   # not in that list, or a user who has no such list yet
+        return subprocess.run(["schtasks", "/query", "/tn", NAME], capture_output=True, creationflags=QUIET).returncode == 0
 
 
 def start_at_login(on: bool) -> None:
     """Among the user's own programs to start; as an administrator a task of Windows' scheduler
     instead, as Windows starts no program with those rights from that list (and asks nothing then)."""
     import winreg
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN, access=winreg.KEY_SET_VALUE) as key:
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN) as key:   # made when this user has none yet
         try:
             winreg.DeleteValue(key, NAME)
         except FileNotFoundError:

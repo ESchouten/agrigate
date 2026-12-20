@@ -50,9 +50,6 @@ jobs:
           dotnet tool install -g vpk --version "$(python -c 'from importlib.metadata import version; print(version("velopack"))')"
       - name: The farm service's tests on Windows (the drivers built by its compiler)
         run: python tests/test_farm_server.py && python tests/test_farm_app.py
-      - name: Pictures (temporary)
-        continue-on-error: true
-        run: python tests/shot.py
       - name: The program's folder
         run: |
           pyinstaller --noconfirm --windowed --name agrigate-farm --icon python/farm_app.ico \
