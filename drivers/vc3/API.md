@@ -16,15 +16,14 @@ On DairyPlan's computer (Windows), once: install USBPcap (restart after) and Pyt
 python farm.py vc3 --follow
 ```
 
-Nothing has to be set. Every USB root hub is read, and every channel of the adapter that reads a
-cow shows up as a place, `<root hub>:<channel>` (`1:4`: hub 1, the adapter's fourth port). Which COM
-port that is differs per farm and does not matter here.
+Nothing has to be set. Every USB root hub is read, and every channel of the adapter that a gate
+is on shows up as a place, `<root hub>:<channel>` (`1:4`: hub 1, the adapter's fourth port), from
+its first cow on. Which COM port that is differs per farm and does not matter here.
 
-The bus does not say what a controller is; the parlour's recognition is on the same adapter. A
-channel is taken for a gate once DairyPlan answers a cow there with a command, which it did after
-every cow at the gate; until then (its first cow) its kind is `unknown`. To say it instead, give
-the channel in the address: `python farm.py vc3 :4` reads only channel 4, as a gate from the
-start, and `\\.\USBPcap1:4` only that root hub as well.
+The bus does not say what a controller is, and the parlour's recognition and the milking places
+are on the same adapter. A gate is known by its telegrams: they start with the cow's responder
+and are 4 or 18 digits long. The other controllers' telegrams have another form and are passed
+over, so only cows at a gate are told.
 
 The bus gives the cow's responder number, not her number in the herd. DairyPlan's own herd has
 it: [`dairyplan`](../dairyplan/API.md). `python farm.py vc3 --follow --herd dairyplan` shows the
@@ -40,11 +39,22 @@ other's bytes, so what the controller sends (the adapter's bulk IN) carries all 
 |---|---|
 | `Q` | nothing to tell, to each poll |
 | `S` (twice) | it wants to send; DairyPlan then sends `0x07` and `0x0D` to let it |
-| `0x07`, digits, `0x0D` | a telegram: digits 1-4 are the responder (`0000`: none) |
-| `0x06` and 6 digits | its echo of DairyPlan's command for that cow (`000000` when she is not selected), which DairyPlan announces with `C` |
+| `0x07`, digits, `0x0D` | a telegram, see below |
+| `0x06` and 6 digits | its echo of a command from DairyPlan, which DairyPlan announces with `C` |
+
+| Telegram of | Digits | |
+|---|---|---|
+| a gate | 4 or 18 | responder (4, `0000`: none); in the long one 14 more, the last three a number of the cow's own |
+| the parlour's recognition | 8 or 20 | milking place (2), responder (4), 2 digits that repeat the start of DairyPlan's last command; in the long one 12 more, ending in that same number of the cow's |
+| a milking place | 40 characters, digits and letters | not read |
+
+The short telegrams are of cows whose responder has no such number (perhaps: no activity meter).
+The number was the same or a few higher when a cow passed the gate a quarter of an hour after
+she was read in the parlour.
 
 An FTDI adapter has one IN endpoint per channel (`0x81`, `0x83`, ...) and puts 2 status bytes
-before what it read in every USB packet.
+before what it read in every USB packet. Other devices on the hub (a USB disk) answer on even
+endpoints and are passed over.
 
 ## Checked on a real farm
 
@@ -58,10 +68,20 @@ answered with the command `000000`. Channel 3 (the parlour's recognition) only s
 hands on what it captured only when its buffer is full, so it is run with its smallest (`-b 4096`):
 with the default a cow showed up long after she passed.
 
+20 December 2026, the same farm, half an hour while milking (`tests/milking.pcap` is a minute of
+it, around three cows at the gate and three in the parlour): 47 cows through the gate, 46 into the
+parlour. DairyPlan answered every telegram of the parlour's recognition with a command (`590000`,
+`470000`, ...) but only 9 of the gate's 47 (`000000`), so a command does not tell a gate from
+another controller; the telegram's form does. Cows read in the parlour came through the gate with
+the same responder some 17 minutes later.
+
 ## Not checked
 
-- That only a gate gets a command for its cow: nobody was milking, so what DairyPlan sends the
-  parlour's recognition after a cow is not known, nor what its telegrams look like.
-- Digits 5-18 of the longer telegrams (`00000000000027`, `00000000000185`): perhaps activity.
-- A selected cow (a command other than `000000`), the scale, and which way the gate sent her.
+- Another farm: that a gate's telegrams are 4 or 18 digits and no other controller's are rests
+  on this one farm's adapter.
+- What the cow's own number at the end of the long telegrams is (perhaps activity), and what
+  DairyPlan's commands mean.
+- A selected cow (a gate command other than `000000`), the scale, and which way the gate sent her.
 - Adapters other than FTDI.
+- The parlour's recognition is understood but not told: which cow is at which milking place would
+  be a place per milking place.

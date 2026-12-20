@@ -1,42 +1,55 @@
-"""Offline tests: the VC3 driver through the C API (core/session_c.h, identity_c.h), fed with a
-capture from a real farm (autoselect.pcap: the 4-channel FTDI adapter of a DairyPlan computer on
-root hub 1, an Autoselect 5000 on channel 4, three cows through the gate), and through the Python
-API, which plays the file back or starts USBPcapCMD (here one made up for the test).
+"""Offline tests: the VC3 driver through the C API (core/session_c.h, identity_c.h), fed with
+captures from a real farm: the 4-channel FTDI adapter of a DairyPlan computer on root hub 1, with
+an Autoselect 5000 on channel 4. autoselect.pcap: three cows through the gate, nobody milking.
+milking.pcap: while milking, the parlour's recognition (channel 3) and the milking places (1 and 2)
+talking too, and a USB disk on the same hub. And through the Python API, which plays a file back
+or starts USBPcapCMD (here one made up for the test).
 Run: python3 drivers/vc3/tests/test_vc3.py"""
 import json, os, stat, struct, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from farm_test import Session, SessionError, run  # noqa: builds the library and points the Python API at it
-from agrigate.core import text
 from agrigate import session as host
+from agrigate.core import text
 from agrigate.session import OK, UNREACHABLE, _lib
 
 CAPTURE = os.path.join(os.path.dirname(__file__), "autoselect.pcap")
+MILKING = os.path.join(os.path.dirname(__file__), "milking.pcap")
 T0 = 1_797_336_000_000   # ms
 GATE = "1:4"   # root hub 1, channel 4
 COWS = ["245", "43", "55"]   # the responders DairyPlan showed for the three cows
 
 
-def packets():
+def packets(capture):
     """(ms into the capture, the USB packet) for each packet of the capture."""
-    data, at = open(CAPTURE, "rb").read(), 24
+    data, at = open(capture, "rb").read(), 24
     while at < len(data):
         sec, usec, length, _ = struct.unpack_from("<IIII", data, at)
         yield sec * 1000 + usec // 1000, data[at + 16:at + 16 + length]
         at += 16 + length
 
 
+def usb(endpoint, said, transfer=3):
+    """A USB packet as USBPcap makes it: from device 5 on root hub 1, an FTDI's 2 status bytes before what it read."""
+    return struct.pack("<HQIHBHHBBI", 27, 0, 0, 9, 1, 1, 5, endpoint, transfer, 2 + len(said)) + b"\x02\x60" + said
+
+
 class Bus:
-    def __init__(self, address=""):
+    def __init__(self, capture=CAPTURE):
         self.L, self.at = _lib(), 0
-        self.s = self.L.session_open(b"vc3", address.encode(), b"", b"")
-        self.left = list(packets())
+        self.s = self.L.session_open(b"vc3", b"", b"", b"")
+        self.left = list(packets(capture))
 
     def hear(self, until=lambda: False):
         """Hands in the capture's packets, up to the end or until `until()`."""
         while self.left and not until():
             self.at, packet = self.left.pop(0)
             self.L.session_incoming(self.s, packet, len(packet), T0 + self.at)
+        return self
+
+    def say(self, endpoint, said, transfer=3):
+        packet = usb(endpoint, said, transfer)
+        self.L.session_incoming(self.s, packet, len(packet), T0 + self.at)
         return self
 
     def read(self, later=0):
@@ -50,33 +63,41 @@ class Bus:
                 for e in json.loads(text(self.L.identity_events_json, self.s, 0))["events"]]
 
 
-def test_the_gate_is_found_as_cows_pass():
+def test_a_gate_is_known_by_its_first_cow():
     bus = Bus()
     assert bus.read()[0] == UNREACHABLE   # nothing captured yet
-    result, places = bus.hear(until=bus.events).read()   # the first cow, before DairyPlan's answer to it
-    assert result == OK and [(p["id"], p["kind"], p["animal"]["responder"]) for p in places] == [(GATE, "unknown", "245")], places
+    result, places = bus.hear(until=lambda: bus.at > 100).read()
+    assert result == OK and places == [], places   # the adapter is heard, no cow yet
+    result, places = bus.hear(until=bus.events).read()
+    assert result == OK and [(p["id"], p["kind"], p["animal"]["responder"]) for p in places] == [(GATE, "gate", "245")], places
     result, places = bus.hear().read()
     assert result == OK and [(p["id"], p["kind"], p["animal"]["responder"], p["animal"]["number"]) for p in places] == [(GATE, "gate", "55", "")], places
     assert bus.events() == [("identified", GATE, r, t) for r, t in zip(COWS, (79, 99, 119))], bus.events()
     assert bus.read(later=11_000)[0] == UNREACHABLE   # the capture stopped
 
 
-def test_the_gates_channel_given():
-    bus = Bus("\\\\.\\USBPcap1:4")
-    result, places = bus.hear(until=lambda: bus.at > 100).read()   # a gate from the start, before its first cow
-    assert result == OK and [(p["id"], p["kind"], p["animal"]) for p in places] == [(GATE, "gate", None)], places
-    assert [e[2] for e in bus.hear().events()] == COWS
-    idle = Bus(":3").hear()   # the parlour's recognition: it answers, but nobody is milking
-    assert idle.read()[0] == OK and idle.events() == []
-    assert Bus(":1").hear().read()[0] == UNREACHABLE   # the milking places: silent
+def test_while_milking_only_the_gate_tells_cows():
+    """The parlour's recognition sends its own telegrams (the place, then the responder: 14801059,
+    15011459000000000725) and DairyPlan answers each one; the gate's cows are 247 (twice, answered)
+    and 9816 (18 digits, not answered)."""
+    bus = Bus(MILKING).hear()
+    result, places = bus.read()
+    assert result == OK and [(p["id"], p["kind"], p["animal"]["responder"]) for p in places] == [(GATE, "gate", "247")], places
+    assert bus.events() == [("identified", GATE, r, t) for r, t in (("247", 7), ("9816", 23), ("247", 54))], bus.events()
 
 
-def test_other_usb_traffic():
+def test_other_usb_traffic_and_other_telegrams():
     bus = Bus()
-    for packet in (b"", b"Q" * 26, bytes(27) + b"\x07" + b"0245\r",                      # too short; not from a device
-                   struct.pack("<HQIHBHHBBI", 27, 0, 0, 9, 1, 1, 5, 0x81, 1, 8) + b"\x02\x60\x070245\r"):   # an interrupt transfer
+    for packet in (b"", b"Q" * 26, bytes(27) + b"\x07" + b"0245\r"):   # too short; not from a device
         bus.L.session_incoming(bus.s, packet, len(packet), T0)
+    bus.say(0x81, b"\x070245\r", transfer=1)   # an interrupt transfer
+    bus.say(0x82, b"\x070245\r")               # an even endpoint: not the adapter's
     assert bus.read()[0] == UNREACHABLE and bus.events() == []
+    for said in (b"\x070000\r", b"\x0702451\r", b"\x0715024753\r", b"\x070245Q", b"\x07" + b"0245" * 20 + b"\r", b"\x06000000Q", b"0245\r"):
+        bus.say(0x83, said)   # no cow; not a gate's length; the parlour's; cut off; too long; DairyPlan's command; no start
+    assert bus.read() == (OK, []) and bus.events() == []
+    bus.say(0x83, b"QS").say(0x83, b"S\x0702").say(0x83, b"45").say(0x83, b"\rQ")   # a telegram over several packets
+    assert bus.events() == [("identified", "1:2", "245", 0)], bus.events()
 
 
 def test_python_plays_a_file_back():

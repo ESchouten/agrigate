@@ -59,9 +59,8 @@ class SessionError(Exception):
 def _captures(address: str) -> list:
     """What a "usbpcap" link reads (core/session_c.h): a capture file to play back, or per USB
     root hub the command that captures it."""
-    hub = re.sub(r":\d+$", "", address)
-    if os.path.isfile(hub):
-        return [hub]
+    if os.path.isfile(address):
+        return [address]
     cmd = shutil.which("USBPcapCMD") or os.path.join(os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles", r"C:\Program Files"), "USBPcap", "USBPcapCMD.exe")
     try:
         hubs = re.findall(r"interface \{value=([^}]+)\}", subprocess.run([cmd, "--extcap-interfaces"], capture_output=True, text=True, creationflags=QUIET).stdout)
@@ -71,7 +70,7 @@ def _captures(address: str) -> list:
         raise SessionError(UNREACHABLE, "USBPcap finds no USB root hub")
     # at most 256 bytes of a packet: a serial adapter's are small, a disk's are not. Its smallest
     # buffer: it hands on what it captured when the buffer is full, and a cow is only a few bytes
-    return [[cmd, "-d", h, "-A", "-s", "256", "-b", "4096", "-o", "-"] for h in ([hub] if hub else hubs)]
+    return [[cmd, "-d", h, "-A", "-s", "256", "-b", "4096", "-o", "-"] for h in ([address] if address else hubs)]
 
 
 def _file(link: dict, address: str) -> bytes:

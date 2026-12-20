@@ -43,7 +43,7 @@
  *           computer's USB traffic as USBPcap captures it. Per USB root hub
  *           "USBPcapCMD -d <hub> -A -b 4096 -o -" writes a pcap stream (its smallest buffer, or a
  *           cow waits in it until it is full): of the hub the address starts with
- *           ("\\.\USBPcap1"; a ':' and a number after it are the driver's), or of every hub
+ *           ("\\.\USBPcap1"), or of every hub
  *           ("USBPcapCMD --extcap-interfaces" lists them) when it names none. The host hands in
  *           each packet as USBPcap made it, without pcap's 16 bytes before it:
  *             session_incoming(s, packet, len, now_ms)
