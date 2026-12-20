@@ -19,6 +19,11 @@ farm_app.CONFIG.write_text(json.dumps({"token": "", "sources": [
     {"name": "Selectiepoort", "driver": "vc3"},
     {"driver": "dairyplan"}]}))
 w = farm_app.Settings()
+import tkinter
+back = tkinter.Toplevel(w.root, bg="white")   # a clean sheet behind the windows
+back.overrideredirect(True)
+back.geometry(f"{w.root.winfo_screenwidth()}x{w.root.winfo_screenheight()}+0+0")
+back.lower(w.root)
 
 
 def grab(window, name):
@@ -43,8 +48,7 @@ def grab(window, name):
 def source():
     if not w.dialog or not w.dialog.top.winfo_viewable():
         return w.root.after(50, source)
-    grab(w.dialog.top, "bron.png")
-    w.dialog.top.destroy()
+    w.root.after(1200, lambda: (grab(w.dialog.top, "bron.png"), w.dialog.top.destroy()))
 
 
 w.root.update()
@@ -52,5 +56,5 @@ w.list.selection_set(2)
 w.root.after(1500, lambda: grab(w.root, "instellingen.png"))
 w.root.after(2500, source)
 w.root.after(2600, lambda: w.edit(2))
-w.root.after(6000, w.root.destroy)
+w.root.after(8000, w.root.destroy)
 w.root.mainloop()

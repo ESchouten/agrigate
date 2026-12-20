@@ -374,7 +374,7 @@ class Settings:
         self.root.title(t("window"))
         self.root.resizable(False, False)
         if sys.platform == "win32":
-            self.root.iconbitmap(HERE / "farm_app.ico")
+            self.root.iconbitmap(default=HERE / "farm_app.ico")   # of a source's window too
         self.root.report_callback_exception = lambda kind, error, trace: messagebox.showerror(NAME, str(error) or kind.__name__)
         try:
             self.config = read()
@@ -385,6 +385,7 @@ class Settings:
         self.token = tk.StringVar(value=self.config.get("token", ""))
         frame = ttk.Frame(self.root, padding=12)
         frame.grid()
+        frame.columnconfigure(0, weight=1)
         ttk.Label(frame, text=t("sources")).grid(sticky="w")
         self.list = ttk.Treeview(frame, columns=("name", "kind", "address"), show="headings", height=6, selectmode="browse")
         for column, width in (("name", 150), ("kind", 170), ("address", 200)):
@@ -400,7 +401,7 @@ class Settings:
         for button in self.on_one:
             button.pack(side="left", padx=(6, 0))
         ttk.Label(frame, text=t("token")).grid(sticky="w", pady=(18, 3))
-        ttk.Entry(frame, textvariable=self.token, width=58).grid(row=4, column=0, sticky="ew")
+        ttk.Entry(frame, textvariable=self.token).grid(row=4, column=0, sticky="ew")
         ttk.Button(frame, text=t("new"), command=lambda: self.token.set(secrets.token_urlsafe(24))).grid(row=4, column=1, sticky="e", padx=(6, 0))
         ttk.Label(frame, text=t("local"), foreground="grey").grid(columnspan=2, sticky="w", pady=3)
         buttons = ttk.Frame(frame)
