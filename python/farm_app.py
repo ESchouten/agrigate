@@ -32,7 +32,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from agrigate.farm_server import serve
-from agrigate.session import ADMIN_LINKS, drivers
+from agrigate.session import ADMIN_LINKS, QUIET, drivers
 
 NAME = "Agrigate Farm"
 HERE = Path(__file__).resolve().parent
@@ -45,7 +45,6 @@ FEED_PREFIX = b"agrigate farm desktop feed v1 win\n"   # what a release signs be
 # the release key: the buttons' own file, next to the program once it is installed
 KEY = next(p for p in (HERE / "ReleaseKey.h", HERE.parent / "firmware" / "src" / "ReleaseKey.h") if p.exists())
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
-QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # no console window for a command this program runs
 
 TEXTS = {   # English, Dutch
     "running": ("Agrigate Farm is running: its icon is next to the clock. Right-click it for the settings.",

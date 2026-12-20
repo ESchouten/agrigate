@@ -45,7 +45,8 @@ STREAM_AGAIN = 10, 300  # a stream or a capture that is not there: tried again a
 STREAM_SILENT = 40      # a stream that said nothing for so long is gone (core/session_c.h)
 FILE_SECONDS = 3600     # a file is not read again sooner: each read is a snapshot of its drive
 ADMIN_LINKS = ("usbpcap", "file")   # on Windows only an administrator reads these
-QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # Windows: no console window for a command a program without one runs
+# Windows: a program without a console window gets none for the commands it runs either
+QUIET = subprocess.CREATE_NO_WINDOW if os.name == "nt" and not ctypes.windll.kernel32.GetConsoleWindow() else 0
 
 
 class SessionError(Exception):
