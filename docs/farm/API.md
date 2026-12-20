@@ -236,7 +236,7 @@ or a gate that identifies animals appears without a change for its clients.
 | `astronaut` | number, name, responder; one place per robot | | |
 | `t4c` | number only; one place per robot, the last cow it dealt with, as often as it is asked (not checked: see the driver) | everything above; `workNumber` is empty (T4C has none: in the Netherlands it is usually the last four digits before the check digit of the life number) | everything above; `state` is `unknown` with the server's number in `raw` |
 | `fullsense` | number and name, no responder; one place per robot, as it happens. A cow let go without being milked is a `visitEnded` with no animal: the server does not say which | no group, sires or expected calving; day counts counted by the driver | the figures of the last 24 hours; the last alarm, which may be over |
-| `vc3` | responder only (number and name from the herd, when a source has it); a place per channel that reads a cow, the gate found as cows pass | | |
+| `vc3` | responder only (number and name from the herd, when a source has it); a place per gate, known by its first cow | | |
 | `dairyplan` | | number, name, group, responder, reproduction, number of inseminations; the rest not known | |
 
 The makes behind the drivers are in the [README](README.md). A new make is a new driver
