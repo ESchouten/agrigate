@@ -47,17 +47,18 @@ def grab(window, name):
 
 
 def source(name):
-    if not w.dialog or not w.dialog.top.winfo_viewable():
+    if not w.dialog or not w.dialog.top.winfo_exists() or not w.dialog.top.winfo_viewable():
         return w.root.after(50, lambda: source(name))
+    back.lift(w.root)   # the sheet between the settings window and this one
     grab(w.dialog.top, name)
     w.dialog.top.destroy()
 
 
 w.root.update()
 w.root.after(1500, lambda: grab(w.root, "instellingen.png"))
-w.root.after(2500, lambda: source("poort.png"))
-w.root.after(2600, lambda: w.edit(0))
-w.root.after(5500, lambda: source("veestapel.png"))
-w.root.after(5600, lambda: w.edit(1))
+w.root.after(2500, lambda: w.edit(0))
+w.root.after(2600, lambda: source("poort.png"))
+w.root.after(5500, lambda: w.edit(1))
+w.root.after(5600, lambda: source("veestapel.png"))
 w.root.after(9000, w.root.destroy)
 w.root.mainloop()
