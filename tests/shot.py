@@ -27,6 +27,10 @@ back.lower(w.root)
 
 
 def grab(window, name):
+    import time
+    window.attributes("-topmost", True)   # above the sheet
+    window.update()
+    time.sleep(0.5)
     window.update()
     rect = ctypes.wintypes.RECT()
     ctypes.windll.user32.GetParent.restype = ctypes.wintypes.HWND
