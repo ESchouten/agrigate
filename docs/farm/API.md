@@ -28,7 +28,6 @@ FARM_SERVER_TOKEN=<token> FARM_SERVER_PASSWORD=<licence key> python farm_server.
 
 ```json
 {
-  "listen": "0.0.0.0:8099",
   "sources": [
     {"name": "Robot 1", "driver": "astronaut", "address": "10.4.1.101"},
     {"name": "Robot 2", "driver": "astronaut", "address": "10.4.1.102"},
@@ -60,7 +59,28 @@ FARM_SERVER_TOKEN=<token> FARM_SERVER_PASSWORD=<licence key> python farm_server.
   (`"token"`) or in the environment as `FARM_SERVER_TOKEN`. Without a token the service answers
   only the computer it runs on.
 
+- `listen`: the address and port to listen on. Without it: port 8099, with a token for every
+  computer on the network, without a token for this computer only.
+
 Plain HTTP: use it on the farm network only, never forward the port to the internet.
+
+### On Windows
+
+A computer on the farm without Python, such as DairyPlan's own, runs the service as the program
+**Agrigate Farm**: install `agrigate-farm-<version>-windows.exe` from its
+[newest release](https://github.com/ESchouten/agrigate/releases/tag/farm) (not signed: More
+info > Run anyway). It puts an icon next to the clock, starts when you sign in to Windows and
+installs each new version by itself.
+
+- Click the icon for its **settings**: a window with the farm's sources (what kind, its
+  address, what to log in with) and the access code other computers have to send (the token).
+  Save and the service starts again on them. They are kept in `farm_server.json` (in
+  `%APPDATA%\Agrigate Farm`), the file described above, which can also still be written by hand.
+- The menu tells of every source whether it answers; the icon is grey while one does not.
+  `farm.log` next to the settings tells what happened.
+- A source on the computer itself (`vc3`, `dairyplan`) takes an administrator: Windows asks for
+  that once, when the settings first name such a source. The Windows user has to be one.
+- Once there is a token, Windows asks whether its firewall may let other computers in.
 
 ## The API
 

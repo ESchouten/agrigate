@@ -53,6 +53,8 @@ with Session("astronaut", "10.4.1.101", on_event=print) as robot:
 
 `python farm_server.py` puts every source of a farm behind one HTTP API, for other programs on
 the farm network, such as a camera system that wants to know which cow it sees: [API.md](API.md).
+On Windows it is also a program to install, Agrigate Farm, that keeps itself up to date:
+[API.md](API.md#on-windows).
 
 ## A new source
 

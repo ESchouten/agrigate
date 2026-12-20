@@ -1,0 +1,104 @@
+name: farm
+# Agrigate Farm: the farm service as a Windows program (python/farm_app.py: an icon next to the
+# clock, started at login, updates itself). On a pull request that touches it, a Windows runner
+# builds its installer (PyInstaller, Velopack) and installs, updates and removes the program
+# (tests/test_farm_app.py). Run by hand (Actions > farm > Run workflow) it also releases that
+# tested build, apart from Agrigate Clean's releases and with the same version numbering:
+#   release farm-v<version>   agrigate-farm-<v>-windows.exe   the installer (not signed)
+#                             AgrigateFarm-<v>-full.nupkg     what an installed program updates from
+#   release farm              releases.win.signed.json        the newest version's feed, signed with the
+#                                                             release key (secret FIRMWARE_SIGNING_KEY);
+#                                                             installed programs read it once a day
+# Neither is marked as the latest release: that stays Agrigate Clean's, where the buttons and
+# the apps look.
+on:
+  pull_request:
+    paths: [python/**, core/**, drivers/**, "tests/test_farm_*.py", firmware/sign_release.py, firmware/src/ReleaseKey.h, native/gradle.properties, .github/workflows/farm.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: farm-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the build number is the commit count
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@v6 # Velopack's vpk runs on .NET
+        with:
+          dotnet-version: "10.0.x"
+      - name: Version (as workflow release, agrigate.version + the build number)
+        id: v
+        run: echo "version=$(sed -n 's/^agrigate.version=//p' native/gradle.properties).$(( $(git rev-list --count HEAD) + $(sed -n 's/^agrigate.buildBase=//p' native/gradle.properties) ))" >> "$GITHUB_OUTPUT"
+      - name: The program's libraries, PyInstaller, and vpk of the velopack library's version
+        run: |
+          pip install -e "./python[windows]" pyinstaller
+          dotnet tool install -g vpk --version "$(python -c 'from importlib.metadata import version; print(version("velopack"))')"
+      - name: The farm service's tests on Windows (the drivers built by its compiler)
+        run: python tests/test_farm_server.py && python tests/test_farm_app.py
+      - name: The program's folder
+        run: |
+          pyinstaller --noconfirm --windowed --name agrigate-farm --icon python/farm_app.ico \
+            --add-binary "python/agrigate/agrigate_core.dll;agrigate" \
+            --add-data "python/farm_app.ico;." --add-data "firmware/src/ReleaseKey.h;." python/farm_app.py
+      - name: Installed, updated by itself and removed (with a release key made for the test)
+        run: python tests/test_farm_app.py dist/agrigate-farm
+      - name: The installer
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          ~/.dotnet/tools/vpk pack --packId AgrigateFarm --packTitle "Agrigate Farm" --packVersion "$VERSION" --packDir dist/agrigate-farm \
+            --mainExe agrigate-farm.exe --runtime win-x64 --icon python/farm_app.ico --delta None --outputDir build/velopack --yes
+          mkdir out
+          cp build/velopack/*-full.nupkg build/velopack/releases.win.json out/
+          cp build/velopack/*-Setup.exe "out/agrigate-farm-$VERSION-windows.exe"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agrigate-farm-windows
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    needs: windows
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.windows.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: agrigate-farm-windows
+          path: dist
+      - name: Sign the update feed (python/farm_app.py checks it)
+        env:
+          FIRMWARE_SIGNING_KEY: ${{ secrets.FIRMWARE_SIGNING_KEY }}
+        run: |
+          test -n "$FIRMWARE_SIGNING_KEY" || { echo "secret FIRMWARE_SIGNING_KEY is missing"; exit 1; }
+          python3 firmware/sign_release.py --feed dist/releases.win.json --app farm --key "$FIRMWARE_SIGNING_KEY" > releases.win.signed.json
+          rm dist/releases.win.json
+      - name: Release, and the feed that tells installed programs of it
+        run: |
+          gh release create "farm-v$VERSION" dist/* --target "$GITHUB_SHA" --latest=false \
+            --title "Agrigate Farm $VERSION" \
+            --notes "Agrigate Farm $VERSION, the farm service as a Windows program (docs/farm/API.md).
+
+          Install the .exe once; after that the program installs each new version itself. Not signed: More info > Run anyway."
+          gh release view farm > /dev/null 2>&1 || gh release create farm --target "$GITHUB_SHA" --latest=false --title "Agrigate Farm" --notes ""
+          gh release upload farm releases.win.signed.json --clobber
+          gh release edit farm --notes "The newest version is [Agrigate Farm $VERSION](https://github.com/$GITHUB_REPOSITORY/releases/tag/farm-v$VERSION): its installer is there. The file here tells installed programs of it."

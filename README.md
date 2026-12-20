@@ -31,8 +31,9 @@ driver's page).
 
 Agrigate Clean's apps and the buttons' firmware are in the
 [latest release](https://github.com/ESchouten/agrigate/releases/latest); how to install each is
-in its [guide](docs/clean/README.md#install). Milk and Cow run from this repository with Python:
-[docs/farm](docs/farm/README.md).
+in its [guide](docs/clean/README.md#install). Milk and Cow run from this repository with Python
+([docs/farm](docs/farm/README.md)); their farm service is also a Windows program to install,
+[Agrigate Farm](docs/farm/API.md#on-windows).
 
 ## How it fits together
 
@@ -47,7 +48,7 @@ phone, a computer and a microcontroller: [docs/DRIVERS.md](docs/DRIVERS.md).
 | `drivers/` | One folder per robot type or server software: everything specific to it |
 | `firmware/` | The M5Stack buttons (PlatformIO) |
 | `native/` | The apps: shared Kotlin, Compose for Android and desktop, SwiftUI for iOS ([README](native/README.md)) |
-| `python/` | The Python library `agrigate` and the command lines `clean.py`, `farm.py` and `farm_server.py` |
+| `python/` | The Python library `agrigate`, the command lines `clean.py`, `farm.py` and `farm_server.py`, and `farm_app.py`, the farm service as a Windows program |
 | `docs/` | Per domain: [clean](docs/clean/README.md), [farm](docs/farm/README.md) (Milk and Cow); [how to add a driver](docs/DRIVERS.md) |
 | `tools/` | Build secrets |
 
@@ -69,12 +70,15 @@ connect.
 python3 tests/test_firmware.py                    # the buttons' firmware on a computer
 for t in drivers/*/tests/test_*.py; do python3 $t; done  # each driver against its simulated robot or server
 python3 tests/test_farm_server.py                 # the farm service with made-up sources
+python3 tests/test_farm_app.py                    # the farm service as a Windows program: its settings and updates
 cd native && ./gradlew :shared:jvmTest :composeApp:jvmTest
 ```
 
 GitHub Actions runs them on every push. A release (Actions > release) puts the signed firmware,
 its first-install image, the Android APK and the desktop apps in one GitHub release, and the
 buttons' browser installer (`docs/install`) on GitHub Pages; the buttons install it themselves.
+Agrigate Farm has its own releases (Actions > farm), so that a change to the one is no new
+version of the other.
 
 ## Licence and disclaimer
 

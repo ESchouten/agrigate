@@ -12,7 +12,8 @@ The configuration (JSON):
                  {"driver": "t4c", "address": "10.4.1.1:6969", "user": "", "password": "", "contracts": ["milk", "cow"]}],
      "refreshSeconds": 300}
 "token": what every request carries (Authorization: Bearer <token>); without one only this
-computer itself is answered. A source is anything a driver reaches (python farm.py lists them);
+computer itself is answered. "listen": without it port 8099, for every computer when there is a
+token, else for this computer only. A source is anything a driver reaches (python farm.py lists them);
 "name" names its place when the source has none of its own; "password" is the user's, or the
 farm's licence key with an empty user where the server takes one; "contracts": only these of
 what the source serves are read (default: all), so that one source tells which animal is where,
@@ -54,11 +55,15 @@ class FarmService:
         self._seq = 0
         every = max(30, int(config.get("refreshSeconds", 300)))
         self.sources = []   # (name, session)
-        for c in config.get("sources", []):
-            password = c.get("password") or os.environ.get("FARM_SERVER_PASSWORD", "")
-            name = c.get("name", "")
-            self.sources.append((name, session(c["driver"], c.get("address", ""), c.get("user", ""), password, refresh=every, on_event=self._on_event(name),
-                                                       contracts=c.get("contracts"))))
+        try:
+            for c in config.get("sources", []):
+                password = c.get("password") or os.environ.get("FARM_SERVER_PASSWORD", "")
+                name = c.get("name", "")
+                self.sources.append((name, session(c["driver"], c.get("address", ""), c.get("user", ""), password, refresh=every, on_event=self._on_event(name),
+                                                           contracts=c.get("contracts"))))
+        except Exception:   # one source that cannot be opened: the ones before it do not stay behind
+            self.close()
+            raise
 
     def _latest(self, contract: str):
         """(name, session, data, error) of every source that serves the contract."""
@@ -189,8 +194,12 @@ def handler(service: FarmService):
 
 def serve(config: dict, session=Session) -> tuple[ThreadingHTTPServer, FarmService]:
     """Start the service and its HTTP server (serve_forever is the caller's)."""
-    host, _, port = config.get("listen", "0.0.0.0:8099").rpartition(":")
     service = FarmService(config, session)
-    httpd = ThreadingHTTPServer((host or "0.0.0.0", int(port)), handler(service))
+    try:   # without a token only this computer is answered, so only this computer is listened to
+        host, _, port = (config.get("listen") or ("0.0.0.0" if service.token else "127.0.0.1") + ":8099").rpartition(":")
+        httpd = ThreadingHTTPServer((host or "0.0.0.0", int(port)), handler(service))
+    except Exception:
+        service.close()
+        raise
     httpd.daemon_threads = True
     return httpd, service
