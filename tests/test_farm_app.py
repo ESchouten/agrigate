@@ -1,11 +1,11 @@
 """Tests of the farm service as a Windows program (python/farm_app.py).
 
-    python3 tests/test_farm_app.py                      # its settings file and its signed updates
+    python3 tests/test_farm_app.py                      # its settings, their window and its signed updates
     python tests/test_farm_app.py dist/agrigate-farm    # on Windows, with the built program: also
                                                         # installed, run and updated for real
 The second form (workflow farm) installs for the user it runs as and takes the program off again.
 """
-import base64, functools, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time, types, urllib.request
+import base64, ctypes, functools, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time, types, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -106,6 +106,77 @@ def test_the_service_follows_its_settings_file():
     farm.stop()
 
 
+def test_the_settings_window_writes_the_settings_file():
+    try:
+        import tkinter, tkinter.messagebox
+        tkinter.Tk().destroy()
+    except Exception as e:   # a computer without a screen (CI on Linux): workflow farm runs it on Windows
+        return print("   no window here:", e)
+    farm_app.CONFIG = TMP / "window" / "farm_server.json"
+    farm_app.write({"listen": "127.0.0.1:8095", "sources": [{"driver": "t4c", "address": "10.4.1.1", "password": "key", "contracts": ["milk", "cow"], "note": 0}]})
+    w = farm_app.Settings()
+    row = lambda i: tuple(w.list.item(i, "values"))
+    assert row(0) == ("", "T4C", "10.4.1.1") and w.on_one[0].instate(["disabled"])   # nothing chosen yet: nothing to change
+
+    def source(index, do):
+        """Opens the window of a source and calls do(it) while the settings window waits for it."""
+        w.dialog = None
+        later = lambda: do(w.dialog) if w.dialog else w.root.after(20, later)
+        w.root.after(20, later)
+        w.edit(index)
+
+    def robot(d):   # a new one: a robot that tells by itself has an address and nothing to log in with
+        assert d.kind.get() == "T4C" and d.ok.instate(["disabled"]) and d.entry["user"].instate(["!disabled"])
+        d.kind.set("Astronaut")
+        assert d.entry["user"].instate(["disabled"]) and d.box["identity"].instate(["disabled"]) and d.reads["identity"].get() and not d.reads["milk"].get()
+        d.text["name"].set("Robot 1")
+        assert d.ok.instate(["disabled"])   # not without its address
+        d.text["address"].set(" 10.4.1.101 ")
+        d.ok.invoke()
+    source(None, robot)
+    assert w.sources[1] == {"name": "Robot 1", "driver": "astronaut", "address": "10.4.1.101"} and row(1) == ("Robot 1", "Astronaut", "10.4.1.101")
+    assert w.selected() == 1 and w.on_one[0].instate(["!disabled"])
+
+    def server(d):   # what the file holds is what the window shows; everything read = as the file has it without
+        assert d.kind.get() == "T4C" and d.text["password"].get() == "key"
+        assert [c for c, read in d.reads.items() if read.get()] == ["milk", "cow"] and d.box["identity"].instate(["!disabled"])
+        d.reads["milk"].set(False), d.reads["cow"].set(False), d.check()
+        assert d.ok.instate(["disabled"])   # nothing to read
+        for read in d.reads.values():
+            read.set(True)
+        d.check()
+        d.ok.invoke()
+    source(0, server)
+    assert w.sources[0] == {"driver": "t4c", "address": "10.4.1.1", "password": "key", "note": 0}   # and what the window does not know stays
+
+    def gate(d):   # another kind: only what that one has is kept
+        d.kind.set("GEA VC3")
+        assert "administrator" in d.hint["text"] and d.ok.instate(["!disabled"])
+        d.text["address"].set("")
+        d.ok.invoke()
+    source(0, gate)
+    assert w.sources[0] == {"driver": "vc3", "note": 0}, w.sources[0]
+
+    source(1, lambda d: (d.text["address"].set("elsewhere"), d.top.destroy()))   # closed without OK: nothing changes
+    assert w.sources[1]["address"] == "10.4.1.101"
+    w.list.selection_set(1)
+    w.remove()
+    assert len(w.sources) == 1 and w.selected() is None
+    w.token.set(" secret ")
+    w.save()
+    assert farm_app.read() == {"listen": "127.0.0.1:8095", "sources": [{"driver": "vc3", "note": 0}], "token": "secret"}, farm_app.read()
+    assert farm_app.Farm().wants_administrator()
+
+    # a file that cannot be read is told, and stays until Save
+    farm_app.CONFIG.write_text("{")
+    told = []
+    tkinter.messagebox.showwarning = lambda *text: told.append(text)
+    w = farm_app.Settings()
+    assert "farm_server.json" in told[0][1] and w.sources == [] and farm_app.CONFIG.read_text() == "{"
+    w.save()
+    assert farm_app.read() == {"token": "", "sources": []}
+
+
 def installed(dist: Path) -> None:
     """The built program with a release key made here: installed, then updated by itself from a
     release laid out as on GitHub, and taken off again."""
@@ -147,6 +218,10 @@ def installed(dist: Path) -> None:
         # started at login: the runner is an administrator, so as a task without a time limit
         task = wait(lambda: subprocess.run(["schtasks", "/query", "/tn", farm_app.NAME, "/xml"], capture_output=True, text=True).stdout)
         assert str(exe) in task and "HighestAvailable" in task and "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>" in task and "<LogonTrigger>" in task, task
+        # its settings window, and a second one that only brings the first to the front
+        subprocess.Popen([str(exe), "--settings"])
+        wait(lambda: ctypes.windll.user32.FindWindowW(None, farm_app.t("window")), why="no settings window")
+        subprocess.run([str(exe), "--settings"], timeout=30)
         # for a user who is no administrator: among that user's own programs to start
         stop()
         farm_app.administrator = lambda: False

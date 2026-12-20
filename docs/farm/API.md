@@ -72,9 +72,10 @@ A computer on the farm without Python, such as DairyPlan's own, runs the service
 info > Run anyway). It puts an icon next to the clock, starts when you sign in to Windows and
 installs each new version by itself.
 
-- Right-click the icon > **Settings** opens `farm_server.json` (in `%APPDATA%\Agrigate Farm`),
-  the file described above, with the token and the passwords in it. Save it and the service
-  starts again on it.
+- Click the icon for its **settings**: a window with the farm's sources (what kind, its
+  address, what to log in with) and the access code other computers have to send (the token).
+  Save and the service starts again on them. They are kept in `farm_server.json` (in
+  `%APPDATA%\Agrigate Farm`), the file described above, which can also still be written by hand.
 - The menu tells of every source whether it answers; the icon is grey while one does not.
   `farm.log` next to the settings tells what happened.
 - A source on the computer itself (`vc3`, `dairyplan`) takes an administrator: Windows asks for
