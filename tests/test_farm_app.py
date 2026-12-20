@@ -126,14 +126,14 @@ def installed(dist: Path) -> None:
     threading.Thread(target=releases.serve_forever, daemon=True).start()
 
     home = Path(os.environ["LOCALAPPDATA"]) / "AgrigateFarm"
-    exe, log = home / "current" / "agrigate-farm.exe", farm_app.DATA / "farm.log"
+    exe, log, settings = home / "current" / "agrigate-farm.exe", farm_app.DATA / "farm.log", farm_app.DATA / "farm_server.json"
     stop = lambda: subprocess.run(["taskkill", "/f", "/im", exe.name], capture_output=True)
     try:
         subprocess.check_call([str(TMP / "1.0.1" / "AgrigateFarm-win-Setup.exe"), "--silent"])
         assert exe.exists()
         stop()   # if the installer started it
         farm_app.DATA.mkdir(parents=True, exist_ok=True)
-        farm_app.CONFIG.write_text('{"listen": "127.0.0.1:8097", "sources": []}')
+        settings.write_text('{"listen": "127.0.0.1:8097", "sources": []}')
         subprocess.Popen([str(exe)], env=dict(os.environ, VELOPACK_FIRSTRUN="true", AGRIGATE_FARM_UPDATES=f"http://127.0.0.1:{releases.server_port}"))
         # it finds 1.0.2, installs it and comes back
         wait(lambda: "1.0.2" in (home / "current" / "sq.version").read_text(), 180, "not updated to 1.0.2")
@@ -142,7 +142,7 @@ def installed(dist: Path) -> None:
         told = log.read_text(encoding="utf-8")
         assert "started: version 1.0.1" in told and "update: " in told, told
         # the settings file is followed
-        farm_app.CONFIG.write_text('{"listen": "127.0.0.1:8096", "sources": []}')
+        settings.write_text('{"listen": "127.0.0.1:8096", "sources": []}')
         wait(lambda: get("http://127.0.0.1:8096/api/status"), why="the changed settings were not taken")
         # started at login: the runner is an administrator, so as a task without a time limit
         task = wait(lambda: subprocess.run(["schtasks", "/query", "/tn", farm_app.NAME, "/xml"], capture_output=True, text=True).stdout)
