@@ -1,207 +1,232 @@
-"""Offline tests of the farm service (python/agrigate/farm_server.py): its HTTP API with
-sources made up here, no robots or server needed. Run: python3 tests/test_farm_server.py"""
-import json, sys, threading, time, types, urllib.request
+"""Offline tests of the farm service (python/agrigate/server.py): the farm over HTTP, and the addresses
+of before (v2.py), with two robots and a farm server made up on this computer.
+Run: python3 tests/test_farm_server.py"""
+import json, os, socket, struct, sys, threading, time, urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
-try:
-    import bleak  # noqa: the package also holds the Bluetooth robots
-except ImportError:
-    m = types.ModuleType("bleak"); m.BleakClient = m.BleakScanner = object; sys.modules["bleak"] = m
-
-from agrigate.farm_server import allowed, serve
-
-HERD = [
-    {"id": "4", "number": "15", "name": "DINA 1", "lifeNumber": "NL 100000001", "workNumber": "", "responder": "1000015",
-     "production": "milking", "reproduction": "pregnant", "lactation": 6, "daysInMilk": 162, "pregnantDays": 67, "expectedCalving": "2027-06-24",
-     "inseminations": [{"date": "2026-09-17", "sireName": "GERRIT"}]},
-    {"id": "7", "number": "41", "name": "JANNA 2", "lifeNumber": "NL 100000002", "workNumber": "", "responder": "1000041",
-     "production": "milking", "reproduction": "inseminated", "lactation": 2, "daysInMilk": 100, "pregnantDays": None, "expectedCalving": ""},
-]
-ROBOTS = [{"id": "101", "name": "Robot 1", "group": "", "state": "milking", "raw": "3", "since": "", "lastVisit": "", "alarms": [],
-           "milkKg": None, "milkings": 162, "failedMilkings": None}]
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "drivers"), str(ROOT / "drivers" / "t4c" / "tests")]
+from farm_test import Farm, FarmError, ms, run, until
+from test_t4c_cow import KEY, server as t4c_server
+from agrigate.server import Server
 
 
-class FakeSession:
-    """A source as the service sees it: a robot that identifies animals, or a server with a herd
-    and milking robots."""
-    made = []
-    server_fails = False
+class Robot:
+    """A milking robot that tells which cow is in its box."""
 
-    def __init__(self, driver, address, user="", password="", refresh=0, on_event=None, contracts=None):
-        self.driver, self.address, self.on_event, self.seq = driver, address, on_event, 0
-        self.contracts = [c for c in (["identity"] if driver == "astronaut" else ["milk", "cow", "identity"]) if contracts is None or c in contracts]
-        self.place = {"id": address, "name": "", "kind": "milkingRobot", "animal": None}
-        FakeSession.made.append(self)
+    def __init__(self):
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind(("127.0.0.1", 0))
+        self.socket.settimeout(5)
+        self.address = "127.0.0.1:%d" % self.socket.getsockname()[1]
+        self.listener = None
 
-    def arrive(self, number, name, responder):
-        self.seq += 1
-        t = int(time.time() * 1000)
-        self.place["animal"] = {"number": number, "name": name, "responder": responder, "since": t}
-        self.on_event(self, {"seq": self.seq, "time": t, "kind": "identified", "place": self.address,
-                             "animal": {"number": number, "name": name, "responder": responder}})
+    def say(self, message, data):
+        if not self.listener:
+            _, self.listener = self.socket.recvfrom(100)   # its registration
+        self.socket.sendto(struct.pack("<IHHHH", 0xD156, message, 3, 1, len(data)) + data, self.listener)
 
-    def latest(self, contract):
-        if contract == "identity":
-            return {"updated": 1, "places": [self.place]}, ""
-        if FakeSession.server_fails:
-            return {"updated": None, "animals": [], "robots": []}, "no answer from the source"
-        return {"updated": 2, "animals": HERD, "robots": ROBOTS}, ""
-
-    def close(self):
-        pass
+    def cow(self, number, name, responder):
+        self.say(0x116, struct.pack("<II", responder, number) + name.encode("utf-16-le") + b"\0\0")
 
 
-def start(server=True, token=""):
-    FakeSession.made = []
-    config = {"listen": "127.0.0.1:0", "token": token,
-              "sources": [{"name": "Robot 1", "driver": "astronaut", "address": "10.4.1.101"}, {"name": "Robot 2", "driver": "astronaut", "address": "10.4.1.102"}]}
-    if server:
-        config["sources"].append({"driver": "t4c", "address": "10.4.1.1:6969", "user": "", "password": "key", "contracts": ["milk", "cow"]})
-    httpd, service = serve(config, session=FakeSession)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    base = "http://127.0.0.1:%d" % httpd.server_port
-    return base, service, httpd
+class Service:
+    """The service on two robots and, with `herd`, a T4C server that knows robots and a herd."""
+
+    def __init__(self, herd=True, token="", **more):
+        self.robots = [Robot(), Robot()]
+        sources = [{"name": f"Robot {i}", "driver": "astronaut", "address": r.address} for i, r in enumerate(self.robots, 1)]
+        if herd:
+            self.t4c = t4c_server()
+            sources.append({"driver": "t4c", "address": self.t4c.address, "password": KEY, "contracts": ["milk", "cow"]})   # as the settings of before have it
+        self.server = Server({"name": "De Hoeve", "version": "1.2.3", "listen": "127.0.0.1:0", "token": token, "sources": sources, **more})
+        self.url, self.token = f"http://127.0.0.1:{self.server.server_port}", token
+        if herd:
+            until(lambda: self.get("/api/animals")["animals"])
+
+    def request(self, path, headers=None, method="GET"):
+        headers = {"Authorization": "Bearer " + self.token} if self.token and headers is None else headers or {}
+        return urllib.request.urlopen(urllib.request.Request(self.url + path, headers=headers, method=method), timeout=30)
+
+    def get(self, path, status=200, **more):
+        try:
+            with self.request(path, **more) as answer:
+                assert answer.status == status, (answer.status, path)
+                return json.loads(answer.read())
+        except urllib.error.HTTPError as e:
+            assert e.code == status, (e.code, path)
+            return json.loads(e.read())
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.server.close()
 
 
-def get(base, path, status=200, token=None):
-    request = urllib.request.Request(base + path, headers={"Authorization": "Bearer " + token} if token else {})
-    try:
-        with urllib.request.urlopen(request, timeout=10) as r:
-            assert r.status == status
-            return json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        assert e.code == status, (e.code, path)
-        return json.loads(e.read())
+def test_the_farm_over_http():
+    with Service() as s:
+        about = s.get("/api")
+        assert (about["service"], about["api"], about["name"], about["version"], about["lastEvent"]) == ("agrigate", 3, "De Hoeve", "1.2.3", 0)
+        assert [(m["name"], m["kind"], m["identifies"], bool(m["milking"])) for m in s.get("/api/machines")["machines"]] == [
+            ("Robot 1", "milkingRobot", True, False), ("Robot 2", "milkingRobot", True, False), ("Melkrobot 1", "milkingRobot", False, True)]
+        s.robots[1].cow(15, "DINA 1", 1000015)
+        event, = s.get("/api/events?wait=5")["events"]
+        assert (event["kind"], event["machine"]["name"], event["animal"]["number"], event["animal"]["reproduction"]) == ("identified", "Robot 2", "15", "pregnant")
+        assert s.get("/api/machines/Robot%202")["animal"]["lifeNumber"] == "NL 100000001"
+        assert s.get("/api/animals/1000015")["at"] == {**event["machine"], "since": event["time"]}
+        assert s.get("/api/events?after=" + str(event["seq"])) == {"events": [], "last": event["seq"]}
+        for path in ("/api/nope", "/api/machines/9", "/api/animals/999", "/nope"):
+            assert s.get(path, 404)["error"] == "notFound"
+        assert s.get("/api/refresh?wait=10", method="POST")["sources"][2]["error"] is None
 
 
-def test_status():
-    base, service, httpd = start()
-    st = get(base, "/api/status")
-    assert st["version"] == 2 and st["lastEvent"] == 0
-    assert [(s["name"], s["driver"], s["address"]) for s in st["sources"]] == [("Robot 1", "astronaut", "10.4.1.101"), ("Robot 2", "astronaut", "10.4.1.102"), ("", "t4c", "10.4.1.1:6969")]
-    assert st["sources"][0]["contracts"] == {"identity": {"updated": 1, "error": ""}}
-    assert st["sources"][2]["contracts"] == {"milk": {"updated": 2, "error": ""}, "cow": {"updated": 2, "error": ""}}
-    httpd.shutdown()
+def test_nothing_on_the_farm_is_changed_over_http():
+    with Service(herd=False) as s:
+        assert s.get("/api/sources/astronaut/setup", 403, method="POST")["error"] == "forbidden"
 
 
-def test_places_with_the_herd_added():
-    base, service, httpd = start()
-    assert [p["animal"] for p in get(base, "/api/identity/places")["places"]] == [None, None]
-    FakeSession.made[1].arrive("15", "DINA 1", "1000015")
-    place = get(base, "/api/identity/places")["places"][1]
-    assert (place["name"], place["id"], place["kind"], place["driver"], place["connected"]) == ("Robot 2", "10.4.1.102", "milkingRobot", "astronaut", True)
-    a = place["animal"]
-    assert (a["number"], a["name"], a["responder"], a["lifeNumber"], a["reproduction"], a["daysInMilk"], a["expectedCalving"]) == (
-        "15", "DINA 1", "1000015", "NL 100000001", "pregnant", 162, "2027-06-24")
-    httpd.shutdown()
+def test_the_same_in_python():
+    with Service(token="geheim") as s:
+        with Farm.at(s.url, "geheim") as farm:
+            assert farm.animal("15")["name"] == "DINA 1" and len(farm.machines()) == 3 and farm.machine("Robot 1")["animal"] is None
+            news = []
+            follower = threading.Thread(target=lambda: news.append(next(farm.follow(0))), daemon=True)
+            follower.start()
+            s.robots[0].cow(41, "JANNA 2", 1000041)
+            follower.join(10)
+            assert news[0]["animal"]["name"] == "JANNA 2" and farm.animal("41")["at"]["name"] == "Robot 1"
+            for call, status, error in ((lambda: farm.animal("999"), 404, "notFound"), (Farm.at(s.url, "fout").machines, 401, "unauthorized"),
+                                        (Farm.at("http://127.0.0.1:9").machines, 0, "unreachable")):
+                try:
+                    call()
+                    assert False
+                except FarmError as e:
+                    assert (e.status, e.error) == (status, error), e
 
 
-def test_animals_and_where_they_are():
-    base, service, httpd = start()
-    FakeSession.made[0].arrive("41", "JANNA 2", "1000041")
-    animals = get(base, "/api/cow/animals")["animals"]
-    assert [a["number"] for a in animals] == ["15", "41"]
-    assert animals[0]["at"] is None and animals[1]["at"]["place"] == "Robot 1" and animals[1]["at"]["since"]
-    for key in ("15", "1000015", "NL%20100000001"):
-        assert get(base, "/api/cow/animals/" + key)["name"] == "DINA 1"
-    assert get(base, "/api/cow/animals/999", 404)["error"]
-    httpd.shutdown()
-
-
-def test_a_responder_that_is_another_animals_number():   # FULLSENSE: collars with short numbers
-    HERD[0]["responder"], before = "41", HERD[0]["responder"]   # DINA's responder is JANNA's number
-    try:
-        base, service, httpd = start()
-        FakeSession.made[0].arrive("41", "JANNA 2", "")   # a source that knows no responder
-        assert [bool(a["at"]) for a in get(base, "/api/cow/animals")["animals"]] == [False, True]
-        assert get(base, "/api/cow/animals/41")["name"] == "JANNA 2"
-        httpd.shutdown()
-    finally:
-        HERD[0]["responder"] = before
-
-
-def test_milking_robots():
-    base, service, httpd = start()
-    robot, = get(base, "/api/milk/robots")["robots"]
-    assert (robot["name"], robot["state"], robot["milkings"], robot["driver"], robot["updated"]) == ("Robot 1", "milking", 162, "t4c", 2)
-    httpd.shutdown()
-
-
-def test_events_of_all_sources_in_one_row():
-    base, service, httpd = start()
-    FakeSession.made[0].arrive("15", "DINA 1", "1000015")
-    FakeSession.made[1].arrive("41", "JANNA 2", "1000041")
-    ev = get(base, "/api/identity/events?after=0")
-    assert [(e["seq"], e["kind"], e["place"]["name"], e["animal"]["number"], e["animal"]["lifeNumber"]) for e in ev["events"]] == [
-        (1, "identified", "Robot 1", "15", "NL 100000001"), (2, "identified", "Robot 2", "41", "NL 100000002")]
-    assert ev["events"][0]["place"] == {"id": "10.4.1.101", "name": "Robot 1", "kind": "milkingRobot"}
-    assert ev["last"] == 2 and get(base, "/api/identity/events?after=2") == {"events": [], "last": 2}
-    httpd.shutdown()
-
-
-def test_waiting_for_the_next_cow():
-    base, service, httpd = start()
-    threading.Timer(0.5, lambda: FakeSession.made[0].arrive("15", "DINA 1", "1000015")).start()
-    t = time.time()
-    ev = get(base, "/api/identity/events?after=0&wait=20")
-    assert ev["last"] == 1 and ev["events"][0]["animal"]["number"] == "15" and time.time() - t < 5
-    t = time.time()
-    assert get(base, "/api/identity/events?after=1&wait=1")["events"] == [] and time.time() - t >= 0.9
-    httpd.shutdown()
-
-
-def test_a_cow_the_herd_does_not_know():
-    base, service, httpd = start()
-    FakeSession.made[0].arrive("999", "NIEUW", "1234")
-    a = get(base, "/api/identity/places")["places"][0]["animal"]
-    assert (a["number"], a["name"], a["lifeNumber"], a["reproduction"]) == ("999", "NIEUW", None, None)
-    httpd.shutdown()
-
-
-def test_without_a_herd_only_identity():
-    base, service, httpd = start(server=False)
-    FakeSession.made[0].arrive("15", "DINA 1", "1000015")
-    assert get(base, "/api/cow/animals") == {"animals": []} and get(base, "/api/milk/robots") == {"robots": []}
-    a = get(base, "/api/identity/places")["places"][0]["animal"]
-    assert a["name"] == "DINA 1" and a["lifeNumber"] is None
-    httpd.shutdown()
-
-
-def test_a_source_not_answering_keeps_the_others():
-    FakeSession.server_fails = True
-    try:
-        base, service, httpd = start()
-        assert get(base, "/api/status")["sources"][2]["contracts"]["cow"] == {"updated": None, "error": "no answer from the source"}
-        FakeSession.made[0].arrive("15", "DINA 1", "1000015")
-        assert get(base, "/api/identity/events")["events"][0]["animal"]["name"] == "DINA 1"
-        httpd.shutdown()
-    finally:
-        FakeSession.server_fails = False
+def test_events_as_a_stream():
+    with Service() as s:
+        s.robots[0].cow(15, "DINA 1", 1000015)
+        first = s.get("/api/events?wait=5")["last"]
+        with s.request("/api/events", headers={"Accept": "text/event-stream", "Last-Event-ID": str(first - 1)}) as stream:
+            assert stream.headers["Content-Type"].startswith("text/event-stream")
+            s.robots[1].cow(41, "JANNA 2", 1000041)
+            lines = []
+            while sum(line.startswith("data:") for line in lines) < 2:
+                lines.append(stream.readline().decode())
+            told = [json.loads(line[5:]) for line in lines if line.startswith("data:")]
+            assert [(e["machine"]["name"], e["animal"]["number"]) for e in told] == [("Robot 1", "15"), ("Robot 2", "41")]
+            assert lines[0] == f"id: {first}\n"
 
 
 def test_with_a_token_every_request_carries_it():
-    base, service, httpd = start(token="geheim")
-    assert len(get(base, "/api/status", token="geheim")["sources"]) == 3
-    for wrong in (None, "fout", "geheim2"):
-        assert get(base, "/api/cow/animals", 401, token=wrong) == {"error": "Authorization: Bearer <token> needed"}
-    httpd.shutdown()
+    with Service(herd=False, token="geheim") as s:
+        assert len(s.get("/api/sources")["sources"]) == 2
+        for wrong in ({}, {"Authorization": "Bearer fout"}, {"Authorization": "Bearer geheim2"}):
+            for path in ("/api/machines", "/api/cow/animals", "/api/events"):
+                assert s.get(path, 401, headers=wrong or {"X": "y"}) == {"error": "unauthorized", "message": "Authorization: Bearer <token> needed"}
 
 
 def test_without_a_token_only_this_computer_is_answered():
-    base, service, httpd = start()
-    assert get(base, "/api/status")["version"] == 2   # the test is this computer
-    assert not allowed("", "", "192.168.1.20") and not allowed("", "Bearer x", "10.4.1.50")
-    httpd.shutdown()
+    with Service(herd=False) as s:
+        assert s.get("/api")["api"] == 3   # the test is this computer
+        assert not s.server.allows("", "192.168.1.20") and not s.server.allows("Bearer x", "10.4.1.50")
 
 
-def test_unknown_path():
-    base, service, httpd = start()
-    assert get(base, "/api/nope", 404)["error"] == "unknown path"
-    httpd.shutdown()
+def test_token_and_password_from_the_environment():
+    os.environ.update(FARM_SERVER_TOKEN="uit-de-omgeving", FARM_SERVER_PASSWORD=KEY)
+    try:
+        t4c = t4c_server()
+        server = Server({"listen": "127.0.0.1:0", "sources": [{"driver": "t4c", "address": t4c.address}]})
+        with Farm.at(f"http://127.0.0.1:{server.server_port}", "uit-de-omgeving") as farm:
+            until(farm.animals)
+        server.close()
+    finally:
+        del os.environ["FARM_SERVER_TOKEN"], os.environ["FARM_SERVER_PASSWORD"]
+
+
+def test_settings_that_are_not_right():
+    for settings, why in (({"sources": [{"driver": "nope"}]}, "no driver 'nope'"), ({"sources": [], "listen": "127.0.0.1:x"}, "invalid literal")):
+        try:
+            Server(settings)
+            assert False
+        except ValueError as e:
+            assert why in str(e)
+
+
+# ---- the addresses of before
+
+def test_before_status():
+    with Service() as s:
+        st = s.get("/api/status")
+        assert (st["service"], st["version"], st["lastEvent"]) == ("agrigate farm", 2, 0)
+        assert [(x["name"], x["driver"], x["address"]) for x in st["sources"]] == [
+            ("Robot 1", "astronaut", s.robots[0].address), ("Robot 2", "astronaut", s.robots[1].address), ("", "t4c", s.t4c.address)]
+        assert st["sources"][0]["contracts"] == {"identity": {"updated": None, "error": "no message from " + s.robots[0].address}}
+        server = st["sources"][2]["contracts"]
+        assert list(server) == ["milk", "cow"] and all(abs(c["updated"] - time.time() * 1000) < 60_000 and c["error"] == "" for c in server.values())
+
+
+def test_before_places():
+    with Service() as s:
+        assert [p["animal"] for p in s.get("/api/identity/places")["places"]] == [None, None]   # only the sources that say which animal is where
+        s.robots[1].cow(15, "DINA 1", 1000015)
+        event, = s.get("/api/identity/events?wait=5")["events"]
+        place = s.get("/api/identity/places")["places"][1]
+        since = place["animal"]["since"]
+        assert place == {"id": s.robots[1].address, "name": "Robot 2", "kind": "milkingRobot", "driver": "astronaut", "connected": True, "updated": since,
+                         "visitSince": None, "animal": {"number": "15", "name": "DINA 1", "responder": "1000015", "since": since,
+                                                        "lifeNumber": "NL 100000001", "workNumber": "", "production": "milking", "reproduction": "pregnant", "lactation": 6,
+                                                        "daysInMilk": 162, "pregnantDays": 67, "expectedCalving": "2027-06-24", "daysSinceInsemination": 67, "daysSinceHeat": 88}}
+        assert event["time"] == since and event["place"] == {"id": s.robots[1].address, "name": "Robot 2", "kind": "milkingRobot"}
+        assert {**event["animal"], "since": since} == place["animal"]
+
+
+def test_before_events():
+    with Service() as s:
+        s.robots[0].cow(15, "DINA 1", 1000015)
+        until(lambda: s.get("/api/identity/events")["last"])
+        s.robots[1].cow(999, "NIEUW", 1234)
+        events = until(lambda: len(s.get("/api/identity/events")["events"]) == 2 and s.get("/api/identity/events?after=0"))
+        assert [(e["kind"], e["place"]["name"], e["animal"]["number"], e["animal"]["lifeNumber"], e["animal"]["reproduction"]) for e in events["events"]] == [
+            ("identified", "Robot 1", "15", "NL 100000001", "pregnant"), ("identified", "Robot 2", "999", None, None)]   # one the herd does not know
+        assert events["last"] == events["events"][1]["seq"] and s.get(f"/api/identity/events?after={events['last']}") == {"events": [], "last": events["last"]}
+        t = time.time()
+        threading.Timer(0.5, lambda: s.robots[0].cow(41, "JANNA 2", 1000041)).start()
+        assert s.get(f"/api/identity/events?after={events['last']}&wait=20")["events"][0]["animal"]["number"] == "41" and time.time() - t < 5
+        s.robots[1].say(0x402, b"\1\0\0\0")   # a visit's end of nobody: her fields are there, empty
+        nobody = until(lambda: s.get("/api/identity/events")["events"][3:])[0]
+        assert (nobody["kind"], nobody["animal"]["number"], nobody["animal"]["lifeNumber"]) == ("visitEnded", "", None)
+
+
+def test_before_animals():
+    with Service() as s:
+        s.robots[0].cow(41, "JANNA 2", 1000041)
+        until(lambda: s.get("/api/identity/events")["last"])
+        animals = s.get("/api/cow/animals")["animals"]
+        assert [(a["number"], a["at"] and a["at"]["place"]) for a in animals] == [("15", None), ("41", "Robot 1"), ("3055", None)] and animals[1]["at"]["since"]
+        assert (animals[2]["responder"], animals[2]["expectedCalving"], animals[2]["daysInMilk"]) == ("", "", None)
+        for key in ("15", "1000015", "NL%20100000001"):
+            assert s.get("/api/cow/animals/" + key)["name"] == "DINA 1"
+        assert s.get("/api/cow/animals/999", 404)["error"]
+
+
+def test_before_milking_robots():
+    with Service() as s:
+        robot, = s.get("/api/milk/robots")["robots"]
+        assert robot == {"id": "101", "name": "Melkrobot 1", "group": "Melkveestal", "state": "unknown", "raw": "0", "since": "", "lastVisit": "2026-11-23T13:24:59",
+                         "alarms": [], "milkKg": 790, "milkings": 103, "failedMilkings": 1, "driver": "t4c", "updated": robot["updated"]}
+
+
+def test_before_without_a_herd():
+    with Service(herd=False) as s:
+        s.robots[0].cow(15, "DINA 1", 1000015)
+        until(lambda: s.get("/api/identity/events")["last"])
+        assert s.get("/api/cow/animals") == {"animals": []} and s.get("/api/milk/robots") == {"robots": []}
+        a = s.get("/api/identity/places")["places"][0]["animal"]
+        assert a["name"] == "DINA 1" and a["lifeNumber"] is None
 
 
 if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn(); print("ok", name)
+    run(globals())

@@ -1,19 +1,110 @@
 """For the tests of the drivers for a farm's sources (drivers/<name>/tests): the Python API on a freshly
-built library, and a farm's server on this computer that answers what a test gives it."""
-import json, os, sys, tempfile, threading, types
+built library, a farm's server on this computer that answers what a test gives it, and a source
+whose clock and bytes are the test's own (Bench). Every answer of the API that a test sees is held
+against its description (api/check.py)."""
+import ctypes, json, os, sys, tempfile, threading, time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
-try:
-    import bleak  # noqa: the package also holds the Bluetooth robots
-except ImportError:
-    m = types.ModuleType("bleak"); m.BleakClient = m.BleakScanner = object; sys.modules["bleak"] = m
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "python"), str(ROOT / "api")]
 
 from agrigate.build_core import LIBNAME, build
-os.environ.setdefault("AGRIGATE_CORE_LIB", str(build(Path(tempfile.mkdtemp()) / LIBNAME)))
+if not os.environ.get("AGRIGATE_CORE_LIB"):
+    os.environ["AGRIGATE_CORE_LIB"] = str(build(Path(tempfile.mkdtemp()) / LIBNAME))
 
-from agrigate.session import Session, SessionError, drivers  # noqa: for the tests
+from agrigate import Farm, FarmError, drivers  # noqa: for the tests
+from agrigate import farm as _farm
+from agrigate.core import lib, taken
+from check import check
+
+
+def _checked(ask):
+    def ask_and_check(self, method, path, body=""):
+        status, answer = ask(self, method, path, body)
+        if status != 503:   # closed meanwhile
+            check(method, path, status, json.loads(answer))
+        return status, answer
+    return ask_and_check
+
+
+for _api in (_farm.Farm, _farm.Elsewhere):
+    _api.ask = _checked(_api.ask)
+
+
+class Bench:
+    """A farm whose sources are driven by hand (core/agrigate.h, the host's side): what there is to do
+    and what comes in, at the moment the test says (ms). A call without `source` is about the first."""
+
+    def __init__(self, *sources):
+        error = ctypes.c_void_p()
+        self.farm = lib().agrigate_open(json.dumps({"sources": sources}).encode(), ctypes.byref(error))
+        assert self.farm, taken(error.value)
+
+    def tasks(self, t, source=0):
+        """Everything there is to do at t."""
+        all_ = []
+        while (task := taken(lib().agrigate_next(self.farm, source, t, 0))) and all_[-1:] != [{"do": "end"}]:
+            all_.append(json.loads(task))
+        return all_
+
+    def sent(self, t, source=0):
+        """What it says on its line at t, as bytes."""
+        return [task["text"].encode() if "text" in task else bytes.fromhex(task["hex"]) for task in self.tasks(t, source) if task["do"] == "send"]
+
+    def answer(self, t, status, body, source=0):
+        body = body if isinstance(body, bytes) else json.dumps(body).encode()
+        lib().agrigate_answer(self.farm, source, t, status, body, len(body))
+
+    def opened(self, t, source=0):
+        """Its line, open."""
+        assert [task["do"] for task in self.tasks(t, source)] == ["open"]
+        lib().agrigate_opened(self.farm, source, t)
+        return self
+
+    def received(self, t, data, source=0):
+        lib().agrigate_received(self.farm, source, t, data, len(data))
+
+    def closed(self, t, why, source=0):
+        lib().agrigate_closed(self.farm, source, t, why.encode())
+
+    def stop(self):
+        lib().agrigate_stop(self.farm)
+
+    def get(self, path, t=None):
+        """The API's answer; at t when it is given."""
+        if t is not None:
+            self.tasks(t)
+        status = ctypes.c_int32()
+        answer = json.loads(taken(lib().agrigate_call(self.farm, b"GET", path.encode(), b"", ctypes.byref(status))))
+        check("GET", path, status.value, answer)
+        assert status.value == 200, answer
+        return answer
+
+    def source(self, t=None):
+        return self.get("/api/sources", t)["sources"][0]
+
+    def machines(self, t=None):
+        return self.get("/api/machines", t)["machines"]
+
+    def events(self):
+        """What happened, as (kind, machine's id, the animal's number or responder, ms)."""
+        return [(e["kind"], e["machine"]["id"], e["animal"] and (e["animal"]["number"] or e["animal"]["responder"]), ms(e["time"]))
+                for e in self.get("/api/events")["events"]]
+
+
+def ms(time_):
+    """A time of the API in ms."""
+    return time_ and round(datetime.fromisoformat(time_.replace("Z", "+00:00")).timestamp() * 1000)
+
+
+def until(what, seconds=10):
+    end = time.time() + seconds
+    while not (is_ := what()):
+        assert time.time() < end, "waited too long"
+        time.sleep(0.02)
+    return is_
 
 
 class FakeFarm:

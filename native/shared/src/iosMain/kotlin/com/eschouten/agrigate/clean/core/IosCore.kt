@@ -54,7 +54,7 @@ private fun text(fn: (CPointer<ByteVar>?, Int) -> Int): String {
 }
 
 private class IosCore(private val s: CPointer<cnames.structs.session>) : CoreNative {
-  override fun incoming(data: ByteArray) = data.usePinned { session_incoming(s, it.addressOf(0).reinterpret(), data.size, 0) }
+  override fun incoming(data: ByteArray) = data.usePinned { session_incoming(s, it.addressOf(0).reinterpret(), data.size) }
 
   override fun outgoing(): ByteArray? {
     val n = session_outgoing(s, null, 0)
@@ -88,7 +88,7 @@ private class IosCore(private val s: CPointer<cnames.structs.session>) : CoreNat
 }
 
 internal actual fun openCoreNative(driver: String, pin: String, memory: String, language: String): CoreNative? {
-  val s = session_open(driver, "", "", pin) ?: return null
+  val s = session_open(driver, pin) ?: return null
   clean_set_language(s, language)
   clean_remember(s, memory)
   return IosCore(s)

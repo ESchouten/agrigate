@@ -13,7 +13,7 @@ On DairyPlan's computer (Windows), once: install USBPcap (restart after) and Pyt
 `pip install -e python`. As an administrator:
 
 ```bash
-python farm.py vc3 --follow
+agrigate follow vc3
 ```
 
 Nothing has to be set. Every USB root hub is read, and every channel of the adapter that a gate
@@ -26,7 +26,7 @@ and are 4 or 18 digits long. The other controllers' telegrams have another form 
 over, so only cows at a gate are told.
 
 The bus gives the cow's responder number, not her number in the herd. DairyPlan's own herd has
-it: [`dairyplan`](../dairyplan/API.md). `python farm.py vc3 --follow --herd dairyplan` shows the
+it: [`dairyplan`](../dairyplan/API.md). `agrigate follow vc3 dairyplan` shows the
 cows by number and name, and the farm service fills them in when both are among its sources.
 
 ## The bus

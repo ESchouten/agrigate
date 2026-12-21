@@ -139,7 +139,7 @@ def steps(s):
 def test_the_driver_its_links_and_its_steps():
     from agrigate import core
     d = next(d for d in core.drivers() if d["id"] == "discovery")
-    assert d["contracts"] == ["clean"] and [l["kind"] for l in d["links"]] == ["ble-serial", "bt-serial"]
+    assert [l["kind"] for l in d["links"]] == ["ble-serial", "bt-serial"]
     assert d["links"][0]["rx"] and d["links"][1]["addressPrefix"] == "00:12:ff"
     s = session(FakeRobot(planning=True), '{"image":"444953303031385434"}')
     try:

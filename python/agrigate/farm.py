@@ -1,0 +1,211 @@
+"""The machines and animals of a farm, whatever make they are and however they are reached:
+
+    from agrigate import Farm
+
+    with Farm([{"driver": "t4c", "address": "10.4.1.1", "password": "<the farm's licence key>"},
+               {"driver": "astronaut", "address": "10.4.1.101", "name": "Robot 1"}]) as farm:
+        for machine in farm.machines():
+            print(machine["name"], machine["state"], machine["animal"])
+        print(farm.animal("15")["reproduction"])
+        for event in farm.follow():        # as it happens: an animal identified, a visit, an alarm
+            print(event["kind"], event["machine"]["name"], event["animal"])
+
+    farm = Farm.at("http://192.168.1.5:8099", token="...")   # the same, of a farm service on the network
+
+api/openapi.yaml describes everything it gives, field by field. What a source says, when it is read
+and what is wrong when it does not answer is all decided in the core (core/, C++), the same code
+as in the apps; this module only gives it a program's hands (links.py).
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Iterator
+
+from .core import lib, taken
+from .links import Carrier
+
+WAIT = 30   # seconds a call waits for news before it asks again (the API: at most 60)
+
+
+class FarmError(Exception):
+    """The API refused, or could not be reached. error: its word for it ("notFound", "unauthorized",
+    "unreachable", ...); status: the HTTP status, 0 for no answer."""
+
+    def __init__(self, status: int, error: str, message: str):
+        super().__init__(message or error)
+        self.status, self.error = status, error
+
+
+class Api:
+    """What a program asks of a farm, here or elsewhere."""
+
+    def ask(self, method: str, path: str, body: str = "") -> tuple[int, str]:
+        """One call of the API: its HTTP status and its JSON."""
+        raise NotImplementedError
+
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        """One call of the API, by its path; FarmError when it refuses."""
+        status, answer = self.ask(method, path, json.dumps(body) if body else "")
+        try:
+            said = json.loads(answer)
+        except ValueError:
+            raise FarmError(status, "unexpected", "not an answer of Agrigate") from None
+        if status >= 400:
+            raise FarmError(status, said.get("error", ""), said.get("message", ""))
+        return said
+
+    def machines(self) -> list[dict]:
+        return self.call("GET", "/api/machines")["machines"]
+
+    def machine(self, key: str) -> dict:
+        """One machine, by its id or name."""
+        return self.call("GET", "/api/machines/" + urllib.parse.quote(key, safe=""))
+
+    def animals(self) -> list[dict]:
+        return self.call("GET", "/api/animals")["animals"]
+
+    def animal(self, key: str) -> dict:
+        """One animal, by her number, responder or life number."""
+        return self.call("GET", "/api/animals/" + urllib.parse.quote(key, safe=""))
+
+    def sources(self) -> list[dict]:
+        """Where the farm's knowledge comes from, and what is wrong with it ("error", "message")."""
+        return self.call("GET", "/api/sources")["sources"]
+
+    def refresh(self) -> list[dict]:
+        """Has everything read again now, and waits until it is: the sources."""
+        return self.call("POST", f"/api/refresh?wait={WAIT}")["sources"]
+
+    def events(self, after: int = 0, wait: int = 0) -> dict:
+        """{"events": those after event `after`, "last": the last one's number}. wait: seconds, until there is one."""
+        return self.call("GET", f"/api/events?after={after}&wait={wait}")
+
+    def follow(self, after: int | None = None) -> Iterator[dict]:
+        """Every event as it happens, from now or after event `after`, until the farm is closed. A farm
+        service that is away for a moment is asked again."""
+        last = self.call("GET", "/api")["lastEvent"] if after is None else after
+        while not self.closed:
+            try:
+                news = self.events(last, WAIT)
+            except FarmError as e:
+                if self.closed:
+                    return
+                if e.status:
+                    raise
+                time.sleep(5)
+                continue
+            yield from news["events"]
+            last = news["last"]
+
+    closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
+class Farm(Api):
+    """A farm read by this program. sources: [{"driver", "address", "user", "password", "name", "read"}],
+    as in the settings core/agrigate.h describes; drivers() lists the drivers. refresh: seconds between
+    reads of what a source does not tell by itself. recording: a list that gets every answer, logins and
+    passwords left out (to see what a real server says).
+
+    `with Farm(...) as farm:` waits until every source was read, or failed (sources() says which).
+    Farm(...) by itself does not: it is read meanwhile, until close()."""
+
+    def __init__(self, sources: list[dict], name: str = "", version: str = "", refresh: int = 300, recording: list | None = None):
+        settings = {"name": name, "version": version, "refreshSeconds": refresh, "sources": sources}
+        error = ctypes.c_void_p()
+        self._core = lib().agrigate_open(json.dumps(settings).encode(), ctypes.byref(error))
+        if not self._core:
+            raise ValueError(taken(error.value))
+        self._calls, self._quiet = 0, threading.Condition()   # those in the core now
+        self._carriers = [Carrier(self._tell(i), f"{s['driver']} {s.get('address') or ''}".strip(), recording) for i, s in enumerate(sources)]
+
+    @staticmethod
+    def at(url: str, token: str = "") -> Api:
+        """A farm that another program reads: the farm service at `url` (http://host:port)."""
+        return Elsewhere(url, token)
+
+    def _tell(self, source: int):
+        """How a source's carrier speaks to the core: tell("received", data, size)."""
+        def tell(what: str, *args):
+            return self._in_core(getattr(lib(), "agrigate_" + what), source, int(time.time() * 1000), *args)
+        return tell
+
+    def _in_core(self, function, *args):
+        """A call into the core, None once it is closed."""
+        with self._quiet:
+            if not self._core:
+                return None
+            self._calls += 1
+        try:
+            return function(self._core, *args)
+        finally:
+            with self._quiet:
+                self._calls -= 1
+                self._quiet.notify_all()
+
+    def ask(self, method: str, path: str, body: str = "") -> tuple[int, str]:
+        status = ctypes.c_int32()
+        answer = taken(self._in_core(lib().agrigate_call, method.encode(), path.encode(), body.encode(), ctypes.byref(status)))
+        return (status.value, answer) if answer else (503, '{"error": "closed", "message": "the farm is closed"}')
+
+    def ready(self) -> list[dict]:
+        """Waits until every source was read, or failed: the sources."""
+        return self.call("GET", "/api/sources?wait=60")["sources"]
+
+    def __enter__(self):
+        self.ready()
+        return self
+
+    def setup(self, source: str, user: str, password: str) -> None:
+        """Makes a source's own user for Agrigate (drivers() says which take one), logged in as a user
+        who may make users. The one call that writes to a source."""
+        self.call("POST", f"/api/sources/{source}/setup", {"user": user, "password": password})
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        self._in_core(lib().agrigate_stop)
+        for carrier in self._carriers:   # each says goodbye
+            carrier.join()
+        with self._quiet:
+            self._quiet.wait_for(lambda: not self._calls)
+            core, self._core = self._core, None
+        lib().agrigate_close(core)
+
+
+class Elsewhere(Api):
+    """A farm service on the network."""
+
+    def __init__(self, url: str, token: str):
+        self._url, self._headers = url.rstrip("/"), {"Authorization": "Bearer " + token} if token else {}
+
+    def ask(self, method: str, path: str, body: str = "") -> tuple[int, str]:
+        request = urllib.request.Request(self._url + path, body.encode() or None, self._headers, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=60 + 15) as answer:
+                return answer.status, answer.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode(errors="replace")
+        except OSError as e:
+            raise FarmError(0, "unreachable", f"no answer from {self._url}: {getattr(e, 'reason', e)}") from None
+
+
+def drivers() -> list[dict]:
+    """The drivers there are: [{"id", "name", "reads", "over", "port", "setup"}, ...]."""
+    with Farm([]) as farm:
+        return farm.call("GET", "/api/drivers")["drivers"]

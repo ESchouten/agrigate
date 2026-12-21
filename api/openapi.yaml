@@ -1,0 +1,414 @@
+openapi: 3.1.0
+info:
+  title: Agrigate
+  version: "3"
+  license: { name: AGPL-3.0, identifier: AGPL-3.0-only }
+  description: |
+    The machines and animals of a farm behind one API, whatever make a machine is and however it is
+    reached. Three things make up a farm:
+
+    - **machines**: a milking robot, a selection gate, a feeding station: what it is doing, its
+      alarms, and which animal is in it now;
+    - **animals**: the herd, with where each animal was read last;
+    - **events**: what happened, oldest first: an animal identified, a visit begun or ended, a
+      machine's new state, an alarm.
+
+    What Agrigate knows comes from **sources** (a robot itself, the farm's management server, a
+    program's file on a computer). A machine that two sources know is one machine here.
+
+    The same everywhere: a value that is not known is `null`, or `unknown` for a word; a moment is
+    RFC 3339 in UTC (`2026-12-21T18:30:05.250Z`), a day is the farm's own (`2026-12-21`); every
+    field is always there. Fields and words may be added: pass over those you do not know.
+
+    An answer that is not 200 is `{"error", "message"}`: a word for a program and a text for people.
+
+    In Python this API is `agrigate.Farm`, in C and C++ `agrigate_call` (core/agrigate.h): the
+    same paths and answers without a network.
+servers:
+  - url: http://{computer}:8099
+    description: The farm service (Agrigate Farm on Windows, or `agrigate serve`)
+    variables: { computer: { default: localhost } }
+security:
+  - token: []
+paths:
+  /api:
+    get:
+      summary: What answers here
+      operationId: about
+      responses:
+        "200": { description: This Agrigate, content: { application/json: { schema: { $ref: "#/components/schemas/About" } } } }
+        "401": { $ref: "#/components/responses/Refused" }
+  /api/machines:
+    get:
+      summary: Every machine, as it is now
+      operationId: machines
+      responses:
+        "200":
+          description: The machines
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [machines]
+                properties: { machines: { type: array, items: { $ref: "#/components/schemas/Machine" } } }
+  /api/machines/{machine}:
+    parameters:
+      - { name: machine, in: path, required: true, schema: { type: string }, description: Its `id` or `name` }
+    get:
+      summary: One machine
+      operationId: machine
+      responses:
+        "200": { description: The machine, content: { application/json: { schema: { $ref: "#/components/schemas/Machine" } } } }
+        "404": { $ref: "#/components/responses/Refused" }
+  /api/animals:
+    get:
+      summary: The herd
+      operationId: animals
+      responses:
+        "200":
+          description: The animals
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [animals]
+                properties: { animals: { type: array, items: { $ref: "#/components/schemas/HerdAnimal" } } }
+  /api/animals/{animal}:
+    parameters:
+      - { name: animal, in: path, required: true, schema: { type: string }, description: "Her `number`, `responder` or `lifeNumber`; a number goes before another animal's responder" }
+    get:
+      summary: One animal
+      operationId: animal
+      responses:
+        "200": { description: The animal, content: { application/json: { schema: { $ref: "#/components/schemas/HerdAnimal" } } } }
+        "404": { $ref: "#/components/responses/Refused" }
+  /api/events:
+    get:
+      summary: What happened, and what happens
+      operationId: events
+      description: |
+        The events after event `after`, oldest first; the last 1000 are kept. With `wait` the answer
+        comes as soon as there is one, so a program that keeps one request open hears of an animal
+        the moment she is read:
+
+            after = GET /api  ->  lastEvent
+            loop:  GET /api/events?after={after}&wait=30  ->  handle events; after = last
+
+        Asked for `Accept: text/event-stream`, the farm service answers with server-sent events
+        instead: each event as it happens, its `seq` as the `id`, on one connection (an
+        `EventSource` reconnects by itself and goes on where it was).
+      parameters:
+        - { name: after, in: query, schema: { type: integer, default: 0 }, description: The `seq` of the last event already seen }
+        - { name: wait, in: query, schema: { type: integer, default: 0, maximum: 60 }, description: Seconds to wait for a new event }
+      responses:
+        "200":
+          description: The events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, last]
+                properties:
+                  events: { type: array, items: { $ref: "#/components/schemas/Event" } }
+                  last: { type: integer, description: The `seq` of the last event there is; 0 when there is none yet }
+            text/event-stream:
+              schema: { type: string }
+  /api/sources:
+    get:
+      summary: Where it all comes from, and what is wrong with it
+      operationId: sources
+      parameters:
+        - { name: wait, in: query, schema: { type: integer, default: 0, maximum: 60 }, description: "Seconds to wait until every source was read, or failed" }
+      responses:
+        "200": { $ref: "#/components/responses/Sources" }
+  /api/sources/{source}:
+    parameters:
+      - { name: source, in: path, required: true, schema: { type: string } }
+    get:
+      summary: One source
+      operationId: source
+      responses:
+        "200": { description: The source, content: { application/json: { schema: { $ref: "#/components/schemas/Source" } } } }
+        "404": { $ref: "#/components/responses/Refused" }
+  /api/sources/{source}/setup:
+    parameters:
+      - { name: source, in: path, required: true, schema: { type: string } }
+    post:
+      summary: Make a server's own user for Agrigate
+      operationId: setup
+      description: |
+        For a driver with `setup`: makes the user, or gives it a new password, logged in as the
+        source's user, who has to be one that may. The one call that writes to a source. The farm
+        service refuses it: it is done on the computer itself (`agrigate setup`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user, password]
+              properties: { user: { type: string }, password: { type: string } }
+      responses:
+        "200": { description: Made, content: { application/json: { schema: { type: object, required: [user], properties: { user: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/Refused" }
+        "403": { $ref: "#/components/responses/Refused" }
+        "502": { $ref: "#/components/responses/Refused" }
+  /api/refresh:
+    post:
+      summary: Read everything again now
+      operationId: refresh
+      parameters:
+        - { name: wait, in: query, schema: { type: integer, default: 0, maximum: 60 }, description: Seconds to wait until that is done }
+      responses:
+        "200": { $ref: "#/components/responses/Sources" }
+  /api/drivers:
+    get:
+      summary: The kinds of source this Agrigate can read
+      operationId: drivers
+      responses:
+        "200":
+          description: The drivers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [drivers]
+                properties: { drivers: { type: array, items: { $ref: "#/components/schemas/Driver" } } }
+
+components:
+  securitySchemes:
+    token: { type: http, scheme: bearer, description: "The service's token; without one it answers only the computer it runs on" }
+  responses:
+    Refused: { description: It did not go, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Sources:
+      description: The sources
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [sources]
+            properties: { sources: { type: array, items: { $ref: "#/components/schemas/Source" } } }
+  schemas:
+    Time: { type: [string, "null"], format: date-time }
+    Day: { type: [string, "null"], format: date }
+    Text: { type: [string, "null"] }
+    Count: { type: [number, "null"] }
+
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: string, description: "`notFound`, `badRequest`, `unauthorized`, `forbidden`, `unsupported`, or what went wrong at a source (Fault)" }
+        message: { type: string }
+
+    About:
+      type: object
+      required: [service, api, name, version, time, lastEvent]
+      properties:
+        service: { const: agrigate }
+        api: { type: integer, description: The generation of this API }
+        name: { $ref: "#/components/schemas/Text", description: The farm's }
+        version: { $ref: "#/components/schemas/Text", description: The program's }
+        time: { $ref: "#/components/schemas/Time", description: Its clock }
+        lastEvent: { type: integer, description: The `seq` of the last event; 0 when there is none yet }
+
+    MachineKind: { type: string, enum: [unknown, milkingRobot, manureRobot, feedingRobot, feedingStation, gate] }
+
+    MachineName:
+      type: object
+      description: A machine as something else refers to it
+      required: [id, name, kind]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/MachineKind" }
+
+    Machine:
+      type: object
+      required: [id, name, kind, group, online, updated, state, stateRaw, stateSince, alarms, identifies, animal, visitSince, lastVisit, milking, sources]
+      properties:
+        id: { type: string, description: "Stays the same: a robot's own address, else what its server calls it" }
+        name: { type: string, description: "What the farm calls it; its `id` when nothing knows better" }
+        kind: { $ref: "#/components/schemas/MachineKind" }
+        group: { $ref: "#/components/schemas/Text", description: The barn or group it is in }
+        online: { type: boolean, description: A source that knows it answers now }
+        updated: { $ref: "#/components/schemas/Time", description: When it was last heard of }
+        state:
+          type: string
+          enum: [unknown, idle, working, cleaning, paused, assistance, alarm, emergency, offline]
+          description: "`working`: busy with what it is for (a milking robot milks); `cleaning`: itself; `assistance`: it waits for a person"
+        stateRaw: { $ref: "#/components/schemas/Text", description: The state as its source gives it }
+        stateSince: { $ref: "#/components/schemas/Time" }
+        alarms: { type: array, items: { $ref: "#/components/schemas/Alarm" } }
+        identifies: { type: boolean, description: It tells which animal is in it }
+        animal:
+          description: The animal it read last, `null` before the first. She stays until the next one, as few machines say when an animal leaves; `since` tells how old it is.
+          oneOf: [{ type: "null" }, { $ref: "#/components/schemas/AnimalHere" }]
+        visitSince: { $ref: "#/components/schemas/Time", description: "It serves that animal since then (a robot milks her); `null` when it does not, or does not say" }
+        lastVisit: { $ref: "#/components/schemas/Time" }
+        milking:
+          description: A milking robot's figures, as its farm software counts them (of the last 24 hours, or its day so far)
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [kg, count, failed]
+              properties:
+                kg: { $ref: "#/components/schemas/Count" }
+                count: { $ref: "#/components/schemas/Count", description: Milkings }
+                failed: { $ref: "#/components/schemas/Count", description: Milkings that failed }
+        sources:
+          type: array
+          description: Who knows it, and what they call it
+          items:
+            type: object
+            required: [source, id]
+            properties: { source: { type: string }, id: { type: string } }
+
+    Alarm:
+      type: object
+      required: [time, severity, code, text]
+      properties:
+        time: { $ref: "#/components/schemas/Time" }
+        severity: { type: string, enum: [unknown, info, warning, error] }
+        code: { $ref: "#/components/schemas/Text", description: The maker's }
+        text: { $ref: "#/components/schemas/Text" }
+
+    Animal:
+      type: object
+      description: "An animal as a machine or an event names her: what was read, completed from her herd record"
+      required: [id, number, name, lifeNumber, workNumber, responder, birthDate, group, production, reproduction, reproductionRaw, lactation, daysInMilk, calvingDate,
+                 pregnantDays, expectedCalving, dryOffDate, daysSinceInsemination, daysSinceHeat, inseminationsThisLactation, doNotBreedDate]
+      properties:
+        id: { $ref: "#/components/schemas/Text", description: "The herd's own key; `null` when no herd knows her" }
+        number: { $ref: "#/components/schemas/Text", description: What the farm calls her }
+        name: { $ref: "#/components/schemas/Text" }
+        lifeNumber: { $ref: "#/components/schemas/Text", description: Her official number, as `NL 123456789` }
+        workNumber: { $ref: "#/components/schemas/Text" }
+        responder: { $ref: "#/components/schemas/Text", description: The number of the transponder she wears }
+        birthDate: { $ref: "#/components/schemas/Day" }
+        group: { $ref: "#/components/schemas/Text" }
+        production: { type: string, enum: [unknown, milking, dry, young] }
+        reproduction: { type: string, enum: [unknown, open, inseminated, pregnant, doNotBreed] }
+        reproductionRaw: { $ref: "#/components/schemas/Text", description: As her source gives it }
+        lactation: { $ref: "#/components/schemas/Count", description: The number of times she calved }
+        daysInMilk: { $ref: "#/components/schemas/Count" }
+        calvingDate: { $ref: "#/components/schemas/Day", description: Her last calving }
+        pregnantDays: { $ref: "#/components/schemas/Count" }
+        expectedCalving: { $ref: "#/components/schemas/Day" }
+        dryOffDate: { $ref: "#/components/schemas/Day" }
+        daysSinceInsemination: { $ref: "#/components/schemas/Count" }
+        daysSinceHeat: { $ref: "#/components/schemas/Count" }
+        inseminationsThisLactation: { $ref: "#/components/schemas/Count" }
+        doNotBreedDate: { $ref: "#/components/schemas/Day", description: She is not to be bred since then }
+
+    AnimalHere:
+      allOf:
+        - { $ref: "#/components/schemas/Animal" }
+        - type: object
+          required: [since]
+          properties: { since: { $ref: "#/components/schemas/Time", description: When she was read } }
+
+    HerdAnimal:
+      allOf:
+        - { $ref: "#/components/schemas/Animal" }
+        - type: object
+          required: [inseminations, pregnancyChecks, heats, at, source]
+          properties:
+            inseminations:
+              type: array
+              description: Oldest first, as the lists below
+              items:
+                type: object
+                required: [date, type, sireName, sireCode, sireLifeNumber]
+                properties:
+                  date: { $ref: "#/components/schemas/Day" }
+                  type: { type: string, enum: [unknown, ai, diy, bull, embryo] }
+                  sireName: { $ref: "#/components/schemas/Text" }
+                  sireCode: { $ref: "#/components/schemas/Text" }
+                  sireLifeNumber: { $ref: "#/components/schemas/Text" }
+            pregnancyChecks:
+              type: array
+              items:
+                type: object
+                required: [date, result]
+                properties: { date: { $ref: "#/components/schemas/Day" }, result: { type: string, enum: [unknown, pregnant, notPregnant] } }
+            heats:
+              type: array
+              items:
+                type: object
+                required: [date, method]
+                properties: { date: { $ref: "#/components/schemas/Day" }, method: { type: string, enum: [unknown, visual, activity] } }
+            at:
+              description: The machine that read her last, when that has read no other animal since
+              oneOf:
+                - type: "null"
+                - allOf:
+                    - { $ref: "#/components/schemas/MachineName" }
+                    - { type: object, required: [since], properties: { since: { $ref: "#/components/schemas/Time" } } }
+            source: { type: string, description: The source her record is from }
+
+    Event:
+      type: object
+      required: [seq, time, kind, machine, animal, state, alarm]
+      properties:
+        seq: { type: integer, description: "Its number, rising (with gaps), also when the program starts again" }
+        time: { $ref: "#/components/schemas/Time", description: "When it happened. A `visitStarted` is told about 10 seconds after it, once it is sure whose visit it is" }
+        kind:
+          type: string
+          enum: [identified, visitStarted, visitEnded, refused, state, alarm]
+          description: |
+            `identified`: the machine read an animal. `visitStarted`: it began to serve her (a robot:
+            the milking began). `visitEnded`: it is done and lets her out. `refused`: it does not serve
+            her (a robot: she came too early). `state`: the machine's state changed. `alarm`: it raised
+            one. A machine that says less gives fewer kinds.
+        machine: { $ref: "#/components/schemas/MachineName" }
+        animal:
+          description: "Of the first four kinds; `null` when the source does not say which"
+          oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Animal" }]
+        state: { $ref: "#/components/schemas/Text", description: "Of a `state` or `alarm`: the machine's state then" }
+        alarm: { oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Alarm" }] }
+
+    Fault:
+      type: [string, "null"]
+      enum: [unreachable, loginRejected, unexpected, null]
+      description: "`null`: nothing is wrong. `unexpected`: it answers, but not what the driver knows"
+
+    Source:
+      type: object
+      required: [id, name, driver, make, address, online, error, message, reads]
+      properties:
+        id: { type: string, description: "Its driver's id, with a number when the farm has more of it" }
+        name: { $ref: "#/components/schemas/Text", description: As the settings name it }
+        driver: { type: string }
+        make: { type: string, description: The driver's name }
+        address: { $ref: "#/components/schemas/Text" }
+        online: { type: boolean, description: It answers, or tells, now }
+        error: { $ref: "#/components/schemas/Fault" }
+        message: { $ref: "#/components/schemas/Text", description: "What is wrong, for people" }
+        reads:
+          type: object
+          description: What is read from it. What a read that fails knew before stays
+          minProperties: 0
+          properties:
+            machines: { $ref: "#/components/schemas/Read" }
+            animals: { $ref: "#/components/schemas/Read" }
+            presence: { $ref: "#/components/schemas/Read", description: Which animal is where }
+
+    Read:
+      type: object
+      required: [updated, error, message]
+      properties:
+        updated: { $ref: "#/components/schemas/Time", description: The last time it went well }
+        error: { $ref: "#/components/schemas/Fault" }
+        message: { $ref: "#/components/schemas/Text", description: "What is wrong; without an `error`: what the read had to leave out" }
+
+    Driver:
+      type: object
+      required: [id, name, reads, over, port, setup]
+      properties:
+        id: { type: string, description: "As the settings name it (`driver`)" }
+        name: { type: string, description: "The make, or the server's software" }
+        reads: { type: array, items: { type: string, enum: [machines, animals, presence] } }
+        over: { type: string, enum: [http, udp, usbpcap, file], description: "How it is reached; the last two: on the computer itself, without an address" }
+        port: { type: [integer, "null"], description: Of an address without one }
+        setup: { type: boolean, description: It wants a user of its own for Agrigate }

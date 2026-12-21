@@ -5,15 +5,11 @@
                                                         # installed, run and updated for real
 The second form (workflow farm) installs for the user it runs as and takes the program off again.
 """
-import base64, ctypes, functools, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time, types, urllib.request
+import base64, ctypes, functools, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "python"))
-try:
-    import bleak  # noqa: the package also holds the Bluetooth robots
-except ImportError:
-    m = types.ModuleType("bleak"); m.BleakClient = m.BleakScanner = object; sys.modules["bleak"] = m
 
 import farm_app
 from cryptography.exceptions import InvalidSignature
@@ -84,19 +80,19 @@ def test_the_newest_full_package_above_this_version():
 
 def test_the_service_follows_its_settings_file():
     farm_app.CONFIG = TMP / "settings" / "farm_server.json"
-    farm = farm_app.Farm()
+    farm = farm_app.Service()
     assert farm.changed() and json.loads(farm_app.CONFIG.read_text()) == {"token": "", "sources": []}   # made the first time
     farm.load()
     assert not farm.changed() and farm.sources() == [] and not farm.wants_administrator()
-    assert get("http://127.0.0.1:8099/api/status")["service"] == "agrigate farm"   # no token: this computer only
+    assert get("http://127.0.0.1:8099/api")["service"] == "agrigate"   # no token: this computer only
 
     farm_app.CONFIG.write_bytes(b'\xef\xbb\xbf{"listen": "127.0.0.1:8098", "sources": [{"name": "Robot 1", "driver": "astronaut", "address": "127.0.0.1:9"}, {"driver": "dairyplan", "address": "%s"}]}'
                                 % str(TMP).replace("\\", "\\\\").encode())
     assert farm.changed() and farm.wants_administrator()   # DairyPlan's file is read from a snapshot
     farm.load()
-    assert [s["driver"] for s in get("http://127.0.0.1:8098/api/status")["sources"]] == ["astronaut", "dairyplan"]
-    wait(lambda: farm.sources()[1][1].startswith("dairyplan: no DpDairy.dat"), why="the file that is not there is not told")
-    assert farm.sources()[0] == (False, "Robot 1: no message from 127.0.0.1:9")
+    assert [s["driver"] for s in get("http://127.0.0.1:8098/api/sources")["sources"]] == ["astronaut", "dairyplan"]
+    wait(lambda: farm.sources()[1][1].startswith("GEA DairyPlan C21: no answer (no DpDairy.dat"), why="the file that is not there is not told")
+    assert farm.sources()[0] == (False, "Robot 1: no answer (no message from 127.0.0.1:9)")
 
     for wrong, why in (("{", "farm_server.json: "), ('{"sources": [{"driver": "astronaut", "address": "127.0.0.1:9"}, {"driver": "nope"}]}', "farm_server.json: no driver 'nope'")):
         farm_app.CONFIG.write_text(wrong)
@@ -128,7 +124,7 @@ def test_the_settings_window_writes_the_settings_file():
     def robot(d):   # a new one: a robot that tells by itself has an address and nothing to log in with
         assert d.kind.get() == "T4C" and d.ok.instate(["disabled"]) and d.entry["user"].instate(["!disabled"])
         d.kind.set("Astronaut")
-        assert d.entry["user"].instate(["disabled"]) and d.box["identity"].instate(["disabled"]) and d.reads["identity"].get() and not d.reads["milk"].get()
+        assert d.entry["user"].instate(["disabled"]) and d.box["presence"].instate(["disabled"]) and d.reads["presence"].get() and not d.reads["machines"].get()
         d.text["name"].set("Robot 1")
         assert d.ok.instate(["disabled"])   # not without its address
         d.text["address"].set(" 10.4.1.101 ")
@@ -139,8 +135,8 @@ def test_the_settings_window_writes_the_settings_file():
 
     def server(d):   # what the file holds is what the window shows; everything read = as the file has it without
         assert d.kind.get() == "T4C" and d.text["password"].get() == "key"
-        assert [c for c, read in d.reads.items() if read.get()] == ["milk", "cow"] and d.box["identity"].instate(["!disabled"])
-        d.reads["milk"].set(False), d.reads["cow"].set(False), d.check()
+        assert [c for c, read in d.reads.items() if read.get()] == ["machines", "animals"] and d.box["presence"].instate(["!disabled"])
+        d.reads["machines"].set(False), d.reads["animals"].set(False), d.check()
         assert d.ok.instate(["disabled"])   # nothing to read
         for read in d.reads.values():
             read.set(True)
@@ -165,7 +161,7 @@ def test_the_settings_window_writes_the_settings_file():
     w.token.set(" secret ")
     w.save()
     assert farm_app.read() == {"listen": "127.0.0.1:8095", "sources": [{"driver": "vc3", "note": 0}], "token": "secret"}, farm_app.read()
-    assert farm_app.Farm().wants_administrator()
+    assert farm_app.Service().wants_administrator()
 
     # a file that cannot be read is told, and stays until Save
     farm_app.CONFIG.write_text("{")
@@ -209,12 +205,12 @@ def installed(dist: Path) -> None:
         # it finds 1.0.2, installs it and comes back
         wait(lambda: "1.0.2" in (home / "current" / "sq.version").read_text(), 180, "not updated to 1.0.2")
         wait(lambda: "started: version 1.0.2" in log.read_text(encoding="utf-8"), 60, "1.0.2 did not start")
-        assert wait(lambda: get("http://127.0.0.1:8097/api/status"), why="1.0.2 does not answer")["service"] == "agrigate farm"
+        assert wait(lambda: get("http://127.0.0.1:8097/api"), why="1.0.2 does not answer")["version"] == "1.0.2"
         told = log.read_text(encoding="utf-8")
         assert "started: version 1.0.1" in told and "update: " in told, told
         # the settings file is followed
         settings.write_text('{"listen": "127.0.0.1:8096", "sources": []}')
-        wait(lambda: get("http://127.0.0.1:8096/api/status"), why="the changed settings were not taken")
+        wait(lambda: get("http://127.0.0.1:8096/api"), why="the changed settings were not taken")
         # started at login: the runner is an administrator, so as a task without a time limit
         task = wait(lambda: subprocess.run(["schtasks", "/query", "/tn", farm_app.NAME, "/xml"], capture_output=True, text=True).stdout)
         assert str(exe) in task and "HighestAvailable" in task and "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>" in task and "<LogonTrigger>" in task, task

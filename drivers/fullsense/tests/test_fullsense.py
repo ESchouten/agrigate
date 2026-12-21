@@ -1,13 +1,13 @@
 """Offline tests: the FULLSENSE driver through the Python API, against a server that answers as a
 real one does (the form of its answers; the farm is made up). Run: python3 drivers/fullsense/tests/test_fullsense.py"""
-import base64, ctypes, hashlib, json, math, os, queue, sys, time
+import base64, hashlib, json, math, os, queue, sys, time
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
-from farm_test import FakeFarm, Session, SessionError, drivers, run
-from agrigate import core
+from farm_test import Bench, FakeFarm, Farm, FarmError, drivers, lib, ms, run, until
 
 LOGIN = "POST /api/Authentication/Authenticate"
+ROBOTS = "GET /api/Location/GetLocations?locationType=1"
 NONE = "00000000-0000-0000-0000-000000000000"
 
 
@@ -26,7 +26,7 @@ def server() -> FakeFarm:
     farm.routes = {
         LOGIN: lambda body: {"token": farm.token, "refreshToken": "r", "expiration": "2026-11-22T17:00:00Z", "isApplication": False}
         if body == {"userName": "erik", "password": "geheim"} else (401, ""),
-        "GET /api/Location/GetLocations?locationType=1": [
+        ROBOTS: [
             location(1, status="s-1"), location(2, status="s-2", alarm="a-2"), location(3, group=None)],
         "GET /api/MerlinStatus/GetMerlinStatus?merlinStatusId=s-1": status(4),
         "GET /api/MerlinStatus/GetMerlinStatus?merlinStatusId=s-2": status(5, start="2026-11-22T14:12:00.5"),
@@ -97,34 +97,40 @@ def with_icar(farm: FakeFarm) -> FakeFarm:
     return farm
 
 
-def read(farm, password="geheim"):
-    with Session("fullsense", farm.address, "erik", password) as f:
-        return f.milk()["robots"]
+def source(server, user="erik", password="geheim", read=("machines",)):
+    return {"driver": "fullsense", "address": server.address, "user": user, "password": password, "read": list(read)}
+
+
+def read(server):
+    with Farm([source(server)]) as farm:
+        assert farm.sources()[0]["error"] is None, farm.sources()
+        return farm.machines()
 
 
 def test_driver_is_listed():
-    d = next(d for d in drivers() if d["id"] == "fullsense")
-    assert d["contracts"] == ["milk", "cow", "identity"] and d["setup"] and d["links"] == [{"kind": "http", "scheme": "http", "port": 12080, "stream": True}]
+    assert {"id": "fullsense", "name": "FULLSENSE", "reads": ["machines", "animals", "presence"], "over": "http", "port": 12080, "setup": True} in drivers()
+    assert [d["id"] for d in drivers() if d["setup"]] == ["fullsense"]
 
 
 def test_robots_states_and_alarm():
     one, two, three = read(server())
-    assert (one["name"], one["group"], one["state"], one["raw"], one["since"]) == \
-        ("Robot n\u00b0 1 \U0001F404", "Groep 1", "milking", "Milking", "2026-11-22T14:30:00.067605Z")
-    assert one["alarms"] == [] and one["milkings"] is None
-    assert (two["state"], two["raw"]) == ("assistance", "WaitingForAssistance")
-    assert two["alarms"] == [{"time": "2026-11-22T14:12:00.896094Z", "severity": "warning", "code": "ArmAssistRequest", "text": "Arm assist request"}]
-    assert (three["group"], three["state"], three["raw"], three["since"]) == ("", "unknown", "", "")   # no status recording
+    assert (one["name"], one["group"], one["state"], one["stateRaw"], one["stateSince"]) == \
+        ("Robot n\u00b0 1 \U0001F404", "Groep 1", "working", "Milking", "2026-11-22T14:30:00.067Z")
+    assert one["alarms"] == [] and one["milking"] is None
+    assert (two["state"], two["stateRaw"]) == ("assistance", "WaitingForAssistance")
+    assert two["alarms"] == [{"time": "2026-11-22T14:12:00.896Z", "severity": "warning", "code": "ArmAssistRequest", "text": "Arm assist request"}]
+    assert (three["group"], three["state"], three["stateRaw"], three["stateSince"]) == (None, "unknown", None, None)   # no status recording
 
 
 def test_every_state_of_the_server_has_a_word():
     names = ["Emergency", "Alarm", "WaitingForCow", "Milking", "WaitingForAssistance", "Cleaning", "Paused", "Offline", "Idle", "Releasing"]
-    states = ["emergency", "alarm", "idle", "milking", "assistance", "cleaning", "paused", "offline", "idle", "milking"]
+    states = ["emergency", "alarm", "idle", "working", "assistance", "cleaning", "paused", "offline", "idle", "working"]
     for number, (name, state) in enumerate(zip(names, states), 1):
         for given in (number, name):   # a server may give the number or the name
             farm = server()
             farm.routes["GET /api/MerlinStatus/GetMerlinStatus?merlinStatusId=s-1"] = status(given)
-            assert (read(farm)[0]["state"], read(farm)[0]["raw"]) == (state, name)
+            robot = read(farm)[0]
+            assert (robot["state"], robot["stateRaw"]) == (state, name)
     farm = server()
     farm.routes["GET /api/MerlinStatus/GetMerlinStatus?merlinStatusId=s-1"] = status(42)
     assert read(farm)[0]["state"] == "unknown"
@@ -144,35 +150,30 @@ def test_alarm_codes_and_no_alarm():
 
 def test_only_reads_and_never_the_robots_own_calls():
     farm = with_icar(server())
-    with Session("fullsense", farm.address, "erik", "geheim") as f:
-        f.milk(), f.cow(), f.identity()
+    with Farm([source(farm, read=["machines", "animals", "presence"])]) as f:
+        assert len(f.machines()) == 3 and len(f.animals()) == 3
     assert [k for k, _ in farm.asked if not k.startswith("GET ")] == [LOGIN]
     assert not [k for k, _ in farm.asked if "/device/" in k]
 
 
 def test_wrong_password():
-    try:
-        read(server(), password="fout")
-    except SessionError as e:
-        assert e.result == 2
-    else:
-        assert False
+    with Farm([source(server(), password="fout")]) as f:
+        assert f.sources()[0]["error"] == "loginRejected" and f.machines() == []
 
 
 def test_a_new_login_when_it_ran_out():
     farm = server()
-    with Session("fullsense", farm.address, "erik", "geheim") as f:
-        f.milk()
+    with Farm([source(farm)]) as f:
         farm.token = "login-2"
-        assert len(f.milk()["robots"]) == 3 and farm.count(LOGIN) == 2
+        assert f.refresh()[0]["error"] is None and len(f.machines()) == 3 and farm.count(LOGIN) == 2
 
 
 def test_a_missing_status_is_left_out():
     farm = server()
     del farm.routes["GET /api/MerlinStatus/GetMerlinStatus?merlinStatusId=s-1"]
-    with Session("fullsense", farm.address, "erik", "geheim") as f:
-        robots = f.milk()["robots"]
-        assert robots[0]["state"] == "unknown" and robots[1]["state"] == "assistance" and "HTTP 404" in f.notes
+    with Farm([source(farm)]) as f:
+        assert [m["state"] for m in f.machines()] == ["unknown", "assistance", "unknown"]
+        assert "HTTP 404" in f.sources()[0]["reads"]["machines"]["message"]
 
 
 def test_the_figures_of_the_last_24_hours():
@@ -186,9 +187,9 @@ def test_the_figures_of_the_last_24_hours():
                    visit(robot(9), iso(now - 60), 9.0),          # a box the server did not list
                    visit(robot(1), iso(now - 300), 8.25)]}
     one, two, three = read(farm)
-    assert (one["milkKg"], one["milkings"], one["failedMilkings"], one["lastVisit"]) == (19.15, 2, 1, iso(now - 300))
-    assert (two["milkKg"], two["milkings"], two["failedMilkings"]) == (12.0, 1, 0)
-    assert (three["milkKg"], three["milkings"], three["failedMilkings"], three["lastVisit"]) == (0, 0, 0, "")
+    assert one["milking"] == {"kg": 19.15, "count": 2, "failed": 1} and ms(one["lastVisit"]) == int(now - 300) * 1000
+    assert two["milking"] == {"kg": 12, "count": 1, "failed": 0}
+    assert three["milking"] == {"kg": 0, "count": 0, "failed": 0} and three["lastVisit"] is None
     asked = [k for k, _ in farm.asked if "milking-visits" in k][0]
     since = datetime.strptime(asked.split("meta-modified-from=")[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
     assert abs(since - (now - DAY)) < 5
@@ -196,41 +197,37 @@ def test_the_figures_of_the_last_24_hours():
 
 def test_two_robots_with_one_name_have_no_figures():
     farm, now = with_icar(server()), time.time()
-    farm.routes["GET /api/Location/GetLocations?locationType=1"][1]["description"] = robot(1)
+    farm.routes[ROBOTS][1]["description"] = robot(1)
     farm.routes["GET " + FARM + "milking-visits?pageSize=100&currentPage=1&*"] = members(visit(robot(1), iso(now - 600), 10.5), visit(robot(3), iso(now - 900), 7.5))
-    assert [(r["milkKg"], r["milkings"], r["lastVisit"]) for r in read(farm)] == [(None, None, ""), (None, None, ""), (7.5, 1, iso(now - 900))]
+    assert [(m["milking"], ms(m["lastVisit"])) for m in read(farm)] == [(None, None), (None, None), ({"kg": 7.5, "count": 1, "failed": 0}, int(now - 900) * 1000)]
 
 
 def test_the_herd_from_icar():
     farm = with_icar(server())
-    with Session("fullsense", farm.address, "erik", "geheim") as f:
-        herd = f.cow()["animals"]
+    with Farm([source(farm, read=["animals"])]) as f:
+        herd = f.animals()
     assert [a["number"] for a in herd] == ["15", "41", "3055"]   # not the one that left the farm
     dina, janna, gloria = herd
     assert (dina["id"], dina["name"], dina["lifeNumber"], dina["birthDate"]) == ("c-1", "DINA", "NL 100000001", "2020-03-01")
     assert (janna["lifeNumber"], gloria["birthDate"]) == ("NL 100000002", "2025-05-18")
-    assert [a["responder"] for a in herd] == ["41", "7", ""]
+    assert [a["responder"] for a in herd] == ["41", "7", None]
     assert (dina["production"], dina["reproduction"], dina["reproductionRaw"], dina["lactation"]) == ("milking", "pregnant", "Pregnant", 6)
     assert (dina["calvingDate"], dina["dryOffDate"]) == (days_ago(160)[:10], days_ago(220)[:10])
     assert (dina["daysInMilk"], dina["pregnantDays"], dina["daysSinceInsemination"], dina["daysSinceHeat"], dina["inseminationsThisLactation"]) == (160, 67, 67, 88, 2)
     assert [i["date"] for i in dina["inseminations"]] == [days_ago(90)[:10], days_ago(67)[:10]]
     assert dina["pregnancyChecks"] == [{"date": days_ago(30)[:10], "result": "pregnant"}]
     assert dina["heats"] == [{"date": days_ago(88)[:10], "method": "unknown"}]
-    assert (janna["reproduction"], janna["doNotBreedDate"], janna["lactation"], janna["daysInMilk"]) == ("inseminated", "", 2, 100)
-    assert (gloria["production"], gloria["lactation"], gloria["lifeNumber"], gloria["daysInMilk"]) == ("young", 0, "", None)
+    assert (janna["reproduction"], janna["doNotBreedDate"], janna["lactation"], janna["daysInMilk"]) == ("inseminated", None, 2, 100)
+    assert (gloria["production"], gloria["lactation"], gloria["lifeNumber"], gloria["daysInMilk"]) == ("young", 0, None, None)
 
 
 def test_no_icar_for_this_user():
     farm = server()
     farm.routes["GET /ICAR/locations"] = (403, "")   # a user of the type "Gebruiker", not "Programma"
-    with Session("fullsense", farm.address, "erik", "geheim") as f:
-        try:
-            f.cow()
-        except SessionError as e:
-            assert e.result == 3 and "ICAR" in str(e)
-        else:
-            assert False
-        assert f.milk()["robots"][0]["state"] == "milking"   # the robots still are
+    with Farm([source(farm, read=["machines", "animals"])]) as f:
+        reads = f.sources()[0]["reads"]
+        assert reads["animals"]["error"] == "unexpected" and "ICAR" in reads["animals"]["message"]
+        assert reads["machines"]["error"] is None and f.machines()[0]["state"] == "working"   # the robots still are
 
 
 def recording(number, name, start, decision=0, finished=False):   # the cow without her tags; the time without its "Z"
@@ -238,41 +235,43 @@ def recording(number, name, start, decision=0, finished=False):   # the cow with
             "destination": 0, "endOfMilkingStatus": 3, "animal": {"id": "c", "animalNumber": number, "name": name, "tags": [], "tagNumbers": ""}}
 
 
+def kinds(f):
+    return [(e["kind"], e["animal"] and e["animal"]["number"]) for e in f.events()["events"]]
+
+
 def test_which_cow_is_in_a_robot():
     farm, now = server(), time.time()
-    robots = farm.routes["GET /api/Location/GetLocations?locationType=1"]
+    robots = farm.routes[ROBOTS]
     robots[0]["currentMilkRecordingId"] = "m-1"
     farm.routes["GET /api/Milking/GetMilkRecording?id=m-1"] = recording(15, "DINA", now - 60)
-    with Session("fullsense", farm.address, "erik", "geheim") as f:
-        places = f.identity()["places"]
-        assert [(p["name"], p["kind"]) for p in places] == [(f"Robot n° {n} 🐄", "milkingRobot") for n in (1, 2, 3)]
-        start = int(now - 60) * 1000
-        assert places[0]["animal"] == {"number": "15", "name": "DINA", "responder": "", "since": start} and places[0]["visitSince"] == start
-        assert places[1]["animal"] is None
-        kinds = lambda: [(e["kind"], e["animal"]["number"]) for e in f.events(0)["events"]]
-        assert kinds() == [("identified", "15"), ("visitStarted", "15")] and f.events(0)["events"][1]["time"] == start
-        f.identity()   # nothing new
-        assert len(kinds()) == 2
+    with Farm([source(farm, read=["presence"])]) as f:
+        machines = f.machines()
+        assert [(m["name"], m["kind"], m["identifies"]) for m in machines] == [(f"Robot n° {n} 🐄", "milkingRobot", True) for n in (1, 2, 3)]
+        start, animal = int(now - 60) * 1000, machines[0]["animal"]
+        assert (animal["number"], animal["name"], animal["responder"], ms(animal["since"]) // 1000 * 1000) == ("15", "DINA", None, start)
+        assert ms(machines[0]["visitSince"]) // 1000 * 1000 == start and machines[0]["state"] == "working" and machines[1]["animal"] is None
+        assert kinds(f) == [("identified", "15"), ("visitStarted", "15")] and ms(f.events()["events"][1]["time"]) // 1000 * 1000 == start
+        f.refresh()   # nothing new
+        assert len(kinds(f)) == 2
         farm.routes["GET /api/Milking/GetMilkRecording?id=m-1"] = recording(15, "DINA", now - 60, finished=True)
-        f.identity()
-        assert kinds()[2:] == [("visitEnded", "15")] and f.identity()["places"][0]["visitSince"] is None
+        f.refresh()
+        assert kinds(f)[2:] == [("visitEnded", "15")] and f.machines()[0]["visitSince"] is None
         robots[0]["currentMilkRecordingId"] = "m-2"   # the next cow, sent away: not her time yet
         farm.routes["GET /api/Milking/GetMilkRecording?id=m-2"] = recording(41, "JANNA", math.ceil(time.time()) + 1, decision="NotAllowed")
-        f.identity()
+        f.refresh()
         robots[0]["currentMilkRecordingId"] = None
-        f.identity()
-        assert kinds()[3:] == [("identified", "41"), ("refused", "41")]
-        assert f.identity()["places"][0]["animal"]["number"] == "41"
+        f.refresh()
+        assert kinds(f)[3:] == [("identified", "41"), ("refused", "41")]
+        assert f.machines()[0]["animal"]["number"] == "41"
 
 
 def test_a_milking_done_between_two_reads():
     farm, now = server(), time.time()
-    farm.routes["GET /api/Location/GetLocations?locationType=1"][1]["currentMilkRecordingId"] = "m-3"
+    farm.routes[ROBOTS][1]["currentMilkRecordingId"] = "m-3"
     farm.routes["GET /api/Milking/GetMilkRecording?id=m-3"] = recording(7, "ROOS", now - 600, finished=True)
-    with Session("fullsense", farm.address, "erik", "geheim") as f:
-        f.identity()
-        f.identity()
-        assert [(e["kind"], e["place"][:8]) for e in f.events(0)["events"]] == [("identified", "00000002"), ("visitStarted", "00000002"), ("visitEnded", "00000002")]
+    with Farm([source(farm, read=["presence"])]) as f:
+        f.refresh()
+        assert [(e["kind"], e["machine"]["id"][:8]) for e in f.events()["events"]] == [("identified", "00000002"), ("visitStarted", "00000002"), ("visitEnded", "00000002")]
 
 
 class Hub:
@@ -319,37 +318,32 @@ def told_milking(n, number, name, kg=None):
                 Animal={"AnimalNumber": number, "Name": name, "Tags": [], "TagNumbers": "", "Id": "c"})
 
 
-def until(what, seconds=5):
-    end = time.time() + seconds
-    while not what():
-        assert time.time() < end, "waited too long"
-        time.sleep(0.02)
-
-
-ROBOTS = "GET /api/Location/GetLocations?locationType=1"
+def listening(farm, hub):
+    """A farm that the server tells by itself which cow is where: what was so before is asked once more."""
+    f = Farm([source(farm, read=["presence"])])
+    until(lambda: hub.got and farm.count(ROBOTS) == 2)
+    f.ready()
+    return f
 
 
 def test_the_server_tells_which_cow_is_let_go():
-    farm, events = server(), []
+    farm = server()
     hub = Hub(farm)
-    with Session("fullsense", farm.address, "erik", "geheim", on_event=lambda _, e: events.append((e["kind"], e["place"][:8], e["animal"]["number"]))) as f:
-        f.identity()
-        until(lambda: f.listening)
-        f.identity()   # once more on the new connection, for what came before it
+    with listening(farm, hub) as f:
         asked = len(farm.asked)
         hub.tell(told_status(1, 5), told_status(1, 6), told_status(1, 6))
         hub.tell(told_status(1, 7), told_milking(1, 15, "DINA"))
-        until(lambda: f.latest("identity")[0]["places"][0]["visitSince"])
-        assert f.latest("identity")[0]["places"][0]["animal"]["number"] == "15" and f.identity()["places"][0]["name"] == robot(1)
+        until(lambda: f.machines()[0]["visitSince"])
+        assert f.machines()[0]["animal"]["number"] == "15" and f.machines()[0]["name"] == robot(1)
         hub.tell(told_milking(1, 15, "DINA", 4.2), '{"type":6}', told_status(1, 8, 5), told_status(1, 7), told_milking(1, 15, "DINA", 9.1))
         hub.tell(told_status(1, 10, 10))
         hub.tell(told_milking(1, 15, "DINA", 9.3), told_status(1, 0, 9), told_status(1, 4), told_milking(1, 15, "DINA", 9.3))   # still of the cow let go
         hub.tell(told_status(1, 5), told_status(1, 6), told_status(1, 10, 10), told_status(1, 10, 10))   # a cow that was not milked
         hub.tell(told_status(1, 5), told_status(1, 6), told_status(1, 7), told_milking(1, 15, "DINA"), told_status(1, 10, 10))   # and the first one again
-        until(lambda: sum(k == "visitEnded" for k, _, _ in events) == 3)
-        assert [(k, n) for k, _, n in events if k != "identified"] == [
-            ("visitStarted", "15"), ("visitEnded", "15"), ("visitEnded", ""), ("visitStarted", "15"), ("visitEnded", "15")]
-        assert {p for _, p, _ in events} == {"00000001"}
+        until(lambda: sum(k == "visitEnded" for k, _ in kinds(f)) == 3)
+        assert [e for e in kinds(f) if e[0] != "identified"] == [
+            ("visitStarted", "15"), ("visitEnded", "15"), ("visitEnded", None), ("visitStarted", "15"), ("visitEnded", "15")]
+        assert {e["machine"]["id"][:8] for e in f.events()["events"]} == {"00000001"}
         assert len(farm.asked) == asked   # all of it without a question
     assert hub.got == ['{"protocol":"json","version":1}\x1e'] and hub.opened == 1
 
@@ -359,70 +353,56 @@ def test_a_cow_in_the_robot_before_the_server_told():
     hub = Hub(farm)
     farm.routes[ROBOTS][0]["currentMilkRecordingId"] = "m-1"
     farm.routes["GET /api/Milking/GetMilkRecording?id=m-1"] = recording(15, "DINA", now - 60)
-    with Session("fullsense", farm.address, "erik", "geheim", on_event=lambda *_: None) as f:
-        f.identity()
-        until(lambda: f.listening)
-        f.identity()
+    with listening(farm, hub) as f:
         hub.tell(told_milking(1, 15, "DINA", 3.0), told_status(1, 10, 10))
-        until(lambda: not f.latest("identity")[0]["places"][0]["visitSince"])
-        assert [(e["kind"], e["animal"]["number"]) for e in f.events(0)["events"]] == [("identified", "15"), ("visitStarted", "15"), ("visitEnded", "15")]
+        until(lambda: not f.machines()[0]["visitSince"])
+        assert kinds(f) == [("identified", "15"), ("visitStarted", "15"), ("visitEnded", "15")]
 
 
 def test_asked_again_when_the_server_stops_telling():
     farm = server()
     hub = Hub(farm)
-    with Session("fullsense", farm.address, "erik", "geheim", on_event=lambda *_: None) as f:
-        f.identity()
-        until(lambda: f.listening)
+    with listening(farm, hub) as f:
         hub.tell(told_status(1, 7), told_milking(1, 15, "DINA"))
-        until(lambda: f.latest("identity")[0]["places"][0]["visitSince"])
-        hub.drop()
-        until(lambda: not f.listening)
-        asked = farm.count(ROBOTS)
+        until(lambda: f.machines()[0]["visitSince"])
         farm.routes[ROBOTS][0]["currentMilkRecordingId"] = "m-1"   # the same milking, by the server's clock
         farm.routes["GET /api/Milking/GetMilkRecording?id=m-1"] = recording(15, "DINA", time.time() + 3)
-        f.identity()
-        assert farm.count(ROBOTS) == asked + 1 and len(f.events(0)["events"]) == 1   # its start is told after 10 s
+        hub.drop()
+        until(lambda: farm.count("GET /api/Milking/GetMilkRecording?id=m-1") == 1)
+        assert farm.count(ROBOTS) == 3 and kinds(f) == [("identified", "15")]   # its start is told after 10 s
         farm.routes["GET /api/Milking/GetMilkRecording?id=m-1"] = recording(15, "DINA", time.time() + 3, finished=True)
-        f.identity()
-        assert [(e["kind"], e["animal"]["number"]) for e in f.events(0)["events"]] == [("identified", "15"), ("visitStarted", "15"), ("visitEnded", "15")]
+        until(lambda: len(kinds(f)) == 3, 15)
+        assert kinds(f) == [("identified", "15"), ("visitStarted", "15"), ("visitEnded", "15")]
 
 
 def test_a_server_that_does_not_tell_is_asked():
     farm = server()
     Hub(farm, opens=False)
-    with Session("fullsense", farm.address, "erik", "geheim", on_event=lambda *_: None) as f:
-        f.identity()
+    with Farm([source(farm, read=["presence"])]) as f:
         until(lambda: farm.count("GET /StatusHub"))
-        asked = farm.count(ROBOTS)
-        f.identity()
-        assert not f.listening and farm.count(ROBOTS) == asked + 1
         time.sleep(1.5)
-        assert farm.count("GET /StatusHub") == 1   # not again and again
+        assert farm.count("GET /StatusHub") == 1 and farm.count(ROBOTS) == 1   # not again and again
+        f.refresh()
+        assert farm.count(ROBOTS) == 2 and f.sources()[0]["error"] is None
 
 
 def test_nothing_but_hello_and_still_here_is_sent():
-    L = core.lib()
-    s = L.session_open(b"fullsense", b"fullsense.test", b"", b"")
-    try:
-        assert core.text(L.session_stream_json, s) == ""   # no login yet
-        L.session_tick(s, 1000)
-        L.identity_read(s)
-        answer = b'{"token":"t-1"}'
-        L.session_response(s, 200, answer, len(answer))
-        assert json.loads(core.text(L.session_stream_json, s)) == {"url": "ws://fullsense.test:12080/StatusHub", "headers": {"Authorization": "Bearer t-1"}}
-        sent = []
-        for t in range(1000, 62000, 100):
-            L.session_tick(s, t)
-            buf = ctypes.create_string_buffer(2048)
-            while (n := L.session_outgoing(s, buf, len(buf))) > 0:
-                sent.append((t, buf.raw[:n]))
-            if t % 15000 == 1000:
-                L.session_incoming(s, b"{}\x1e" if t == 1000 else b'{"type":6}\x1e', 3 if t == 1000 else 11, t)
-        assert sent[0] == (1000, b'{"protocol":"json","version":1}\x1e')
-        assert sent[1:] == [(1000 + 15000 * i, b'{"type":6}\x1e') for i in range(1, 5)]   # the server hangs up after 30 s without
-    finally:
-        L.session_close(s)
+    b = Bench({"driver": "fullsense", "address": "fullsense.test", "user": "erik", "password": "geheim", "read": ["presence"]})
+    login, = b.tasks(1000)   # no line before there is a login
+    assert login["url"] == "http://fullsense.test:12080/api/Authentication/Authenticate"
+    b.answer(1000, 200, {"token": "t-1"})
+    line = next(task for task in b.tasks(1000) if task["do"] == "open")["line"]
+    assert line == {"kind": "websocket", "url": "ws://fullsense.test:12080/StatusHub", "headers": {"Authorization": "Bearer t-1"}}
+    lib().agrigate_opened(b.farm, 0, 1000)
+    sent = []
+    for t in range(1000, 62000, 100):
+        sent += [(t, said) for said in b.sent(t)]
+        if t % 15000 == 1000:
+            b.received(t, b"{}\x1e" if t == 1000 else b'{"type":6}\x1e')
+    assert sent[0] == (1000, b'{"protocol":"json","version":1}\x1e')
+    assert sent[1:] == [(1000 + 15000 * i, b'{"type":6}\x1e') for i in range(1, 5)]   # the server hangs up after 30 s without
+    assert b.source(62000)["online"]
+    assert {"do": "close"} in b.tasks(61000 + 41000)   # silent for 40 s: gone, whatever the connection says
 
 
 def setup_server(users=()):
@@ -452,41 +432,38 @@ def setup_server(users=()):
     return farm, made
 
 
+def set_up(farm, password="eigen-wachtwoord"):
+    with Farm([source(farm, read=[])]) as f:
+        f.setup("fullsense", "Agrigate", password)
+
+
 def test_setup_makes_the_program_user():
     farm, made = setup_server()
-    with Session("fullsense", farm.address, "erik", "geheim") as f:
-        f.setup("Agrigate", "eigen-wachtwoord")
+    set_up(farm)
     user = made["user"]
     assert (user["userName"], user["role"], user["isActive"]) == ("Agrigate", "Application", True) and "id" not in user
     assert user["oneTimePassword"] != "eigen-wachtwoord"   # used once, then changed to the user's own
-    with Session("fullsense", farm.address, "Agrigate", "eigen-wachtwoord") as f:
-        assert len(f.milk()["robots"]) == 3
+    with Farm([source(farm, "Agrigate", "eigen-wachtwoord")]) as f:
+        assert len(f.machines()) == 3
     writes = [k for k, _ in farm.asked if not k.startswith("GET ") and k != LOGIN]
     assert writes == ["POST /api/Settings/SaveUser", "POST /api/Authentication/ChangeUserPassword"]
 
 
 def test_setup_again_gives_the_user_a_new_password():
     farm, made = setup_server([{"id": "u-7", "isActive": True, "userName": "Agrigate", "role": "Application"}])
-    with Session("fullsense", farm.address, "erik", "geheim") as f:
-        f.setup("Agrigate", "nieuw")
+    set_up(farm, "nieuw")
     assert made["user"]["id"] == "u-7"
 
 
 def test_setup_without_a_program_role():
     farm, made = setup_server()
     farm.routes["GET /api/Settings/GetRoles"] = ["User"]
-    with Session("fullsense", farm.address, "erik", "geheim") as f:
-        try:
-            f.setup("Agrigate", "eigen-wachtwoord")
-        except SessionError as e:
-            assert e.result == 3 and "(User)" in str(e)
-        else:
-            assert False
+    try:
+        set_up(farm)
+        assert False
+    except FarmError as e:
+        assert e.error == "unexpected" and "(User)" in str(e)
     assert not made
-
-
-def test_only_fullsense_sets_up():
-    assert [d["id"] for d in drivers() if d["setup"]] == ["fullsense"]
 
 
 if __name__ == "__main__":

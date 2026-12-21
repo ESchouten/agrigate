@@ -13,7 +13,7 @@ name: farm
 # the apps look.
 on:
   pull_request:
-    paths: [python/**, core/**, drivers/**, "tests/test_farm_*.py", firmware/sign_release.py, firmware/src/ReleaseKey.h, native/gradle.properties, .github/workflows/farm.yml]
+    paths: [api/**, python/**, core/**, drivers/**, "tests/test_farm*.py", firmware/sign_release.py, firmware/src/ReleaseKey.h, native/gradle.properties, .github/workflows/farm.yml]
   workflow_dispatch:
 
 permissions:
@@ -46,10 +46,10 @@ jobs:
         run: echo "version=$(sed -n 's/^agrigate.version=//p' native/gradle.properties).$(( $(git rev-list --count HEAD) + $(sed -n 's/^agrigate.buildBase=//p' native/gradle.properties) ))" >> "$GITHUB_OUTPUT"
       - name: The program's libraries, PyInstaller, and vpk of the velopack library's version
         run: |
-          pip install -e "./python[windows]" pyinstaller
+          pip install -e "./python[windows]" pyinstaller pyyaml jsonschema
           dotnet tool install -g vpk --version "$(python -c 'from importlib.metadata import version; print(version("velopack"))')"
-      - name: The farm service's tests on Windows (the drivers built by its compiler)
-        run: python tests/test_farm_server.py && python tests/test_farm_app.py
+      - name: The farm's tests on Windows (the core built by its compiler)
+        run: python tests/test_farm.py && python tests/test_farm_server.py && python tests/test_farm_app.py
       - name: The program's folder
         run: |
           pyinstaller --noconfirm --windowed --name agrigate-farm --icon python/farm_app.ico \

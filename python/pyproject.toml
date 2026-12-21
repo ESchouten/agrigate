@@ -5,9 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agrigate"
 version = "1.6"
-description = "Agrigate: manure robots over Bluetooth, milking robots and the herd from the farm's server"
+description = "The machines and animals of a farm behind one API, whatever their make"
 requires-python = ">=3.9"
 dependencies = ["bleak>=0.22", "websockets>=13"]
+
+[project.scripts]
+agrigate = "agrigate.__main__:main"
 
 [project.optional-dependencies]
 # farm_app.py, the farm service as a Windows program; vpk (workflow farm) is of velopack's version

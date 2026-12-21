@@ -13,12 +13,12 @@ file; the driver refuses any file that does not look exactly like that one.
 On DairyPlan's computer (Windows), as an administrator:
 
 ```bash
-python farm.py dairyplan                        # the herd
-python farm.py vc3 --follow --herd dairyplan    # the gate's cows by number and name
+agrigate show dairyplan                         # the herd
+agrigate follow vc3 dairyplan                   # the gate's cows by number and name
 ```
 
 The file is `DpDairy.dat`, looked for in `\DairyPln` on every drive. If it is somewhere else, give
-the file or its folder as the address: `python farm.py dairyplan D:\Stal`.
+the file or its folder as the address: `agrigate show dairyplan:D:\Stal`.
 
 DairyPlan has the file open all the time, so it is never opened here. Windows copies it from a
 snapshot of the drive (`esentutl /y /vss`, part of Windows), the copy is read and thrown away.

@@ -1,8 +1,8 @@
 # Astronaut driver
 
-Which cow is in a milking robot's box, from the robot's own messages. It serves the identity
-contract (`core/identity_c.h`): the robot is one place of the kind `milkingRobot`, with the
-robot's address as its id. Link: `udp`, port 6000 on the robot. The driver is `src/Astronaut.cpp`.
+Which cow is in a milking robot's box, from the robot's own messages. The robot is one machine of
+the kind `milkingRobot`, with its address as its id. Reached over `udp`, port 6000 on the robot.
+The driver is `src/Astronaut.cpp`.
 
 ## How
 

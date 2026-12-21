@@ -1,12 +1,12 @@
-"""Build the robot drivers with their C APIs (core/) into a library next to this package.
+"""Build the core and every driver with their C APIs (core/*.h) into a library next to this package.
 
     python -m agrigate.build_core          # needs a C++17 compiler (g++/clang++)
-
-In it: every driver (drivers/<name>/src) with what they share (core/session).
 """
 import os
 import subprocess
 import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -15,8 +15,8 @@ LIBNAME = {"darwin": "libagrigate_core.dylib", "win32": "agrigate_core.dll"}.get
 
 
 def folders() -> list:
-    """The C APIs, what the drivers share, and each driver."""
-    return [ROOT / "core", ROOT / "core" / "session", *sorted((ROOT / "drivers").glob("*/src"))]
+    """The C APIs, the core, a manure robot's session and each driver."""
+    return [ROOT / "core", ROOT / "core" / "src", ROOT / "core" / "session", *sorted((ROOT / "drivers").glob("*/src"))]
 
 
 def sources() -> list:
@@ -27,13 +27,17 @@ def sources() -> list:
 
 def build(out: Path = HERE / LIBNAME) -> Path:
     cxx = "clang++" if sys.platform == "darwin" else "g++"
-    flags = ["-std=c++17", "-O2", "-fPIC", "-fvisibility=hidden", "-pthread"]
-    flags += ["-dynamiclib"] if sys.platform == "darwin" else ["-shared"]
-    if sys.platform == "win32":   # MinGW: its runtime inside the DLL, so Python finds no missing libstdc++/libgcc
-        flags += ["-static"]
     includes = [arg for d in folders() for arg in ("-I", str(d))]
     part = out.with_name(f"{out.name}.{os.getpid()}")   # whole or not at all: another process may be loading or building it
-    subprocess.check_call([cxx, *flags, *includes, *(str(f) for f in sources() if f.suffix == ".cpp"), "-o", str(part)])
+    with tempfile.TemporaryDirectory() as objects, ThreadPoolExecutor(os.cpu_count()) as pool:
+        def compiled(numbered) -> str:
+            i, file = numbered   # two drivers may have a file of the same name
+            subprocess.check_call([cxx, "-std=c++17", "-O2", "-fPIC", "-fvisibility=hidden", "-pthread", *includes, "-c", str(file), "-o", f"{objects}/{i}.o"])
+            return f"{objects}/{i}.o"
+
+        files = list(pool.map(compiled, enumerate(f for f in sources() if f.suffix == ".cpp")))
+        shared = {"darwin": ["-dynamiclib"], "win32": ["-shared", "-static"]}.get(sys.platform, ["-shared"])   # MinGW: its runtime inside the DLL
+        subprocess.check_call([cxx, *shared, "-pthread", *files, "-o", str(part)])
     os.replace(part, out)
     return out
 

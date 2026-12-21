@@ -1,0 +1,251 @@
+#include "Source.h"
+
+#include <algorithm>
+
+namespace agrigate {
+namespace {
+
+constexpr int64_t kPresenceMs = 10000;   // which animal is where is about now
+constexpr int64_t kHourMs = 3600000;     // a file is read whole, on Windows from a snapshot of its drive
+constexpr int64_t kSoonMs = 60000;       // a read that did not go well while the source answers: again after this
+
+}  // namespace
+
+const char* name(What w) {
+  static const char* const words[] = {"machines", "animals", "presence"};
+  return w < kWhats ? words[w] : "setup";
+}
+
+const char* name(Fault f) {
+  static const char* const words[] = {"", "unreachable", "loginRejected", "unexpected"};
+  return words[(int)f];
+}
+
+Source::Source(const Driver& d, const Settings& s, bool asked) : driver(d), settings(s) {
+  if (!asked) return;
+  // which animal is where first: it is about now, and the shortest
+  for (What w : {Presence, Machines, Animals})
+    if (s.read[w]) jobs_.push_back({w, w == Presence ? std::min(kPresenceMs, s.refreshMs) : s.refreshMs});
+}
+
+// ---- reading
+
+void Source::refresh() {
+  restUntil_ = lineAt_ = 0;
+  for (Job& j : jobs_) {
+    j.settled = false;
+    again(j.what);
+  }
+}
+
+bool Source::settled() const {
+  return std::all_of(jobs_.begin(), jobs_.end(), [](const Job& j) { return j.settled; });
+}
+
+void Source::again(What w) {
+  for (Job& j : jobs_) {
+    if (j.what != w) continue;
+    j.at = 0;
+    j.onceMore = &j == job_;
+  }
+}
+
+void Source::setUp(const std::string& user, const std::string& password) {
+  setupUser_ = user;
+  setupPassword_ = password;
+  setUp_.reset();
+  setup_.settled = false;
+}
+
+void Source::run(Job& job) {
+  job_ = &job;
+  found = {};
+  if (&job == &setup_) startSetup(setupUser_, setupPassword_);
+  else start(job.what);
+}
+
+void Source::done(const std::string& leftOut) {
+  Report r;
+  r.updated = now;
+  r.message = leftOut;
+  finish(std::move(r));
+}
+
+void Source::fail(Fault fault, const std::string& why) {
+  Report r;
+  r.fault = fault;
+  r.message = why;
+  finish(std::move(r));
+}
+
+void Source::finish(Report result) {
+  if (!job_) return;
+  Job& job = *job_;
+  job_ = nullptr;
+  result.tried = true;
+  if (&job == &setup_) {
+    job.settled = true;
+    setUp_ = std::move(result);
+    return;
+  }
+  const bool there = result.fault == Fault::None || result.fault == Fault::Unexpected;   // it answers, and lets Agrigate in
+  answers_ = there;
+  job.settled = !(there && job.onceMore);
+  if (!there) {   // nothing else is tried either, until then
+    job.at = restUntil_ = now + rest_.next();
+  } else {
+    rest_.reset();
+    job.at = job.onceMore ? 0 : now + (result.fault == Fault::None ? job.every : std::min(job.every, kSoonMs));
+  }
+  job.onceMore = false;
+  Report& report = reports_[job.what];
+  if (result.fault != Fault::None) result.updated = report.updated;
+  report = result;
+  for (Job& other : jobs_) {   // the others: the same trouble, or not any more
+    Report& r = reports_[other.what];
+    if (&other == &job) continue;
+    if (!there) {
+      r.tried = other.settled = true;
+      r.fault = result.fault;
+      r.message = result.message;
+    } else if (r.fault == Fault::Unreachable || r.fault == Fault::LoginRejected) {
+      r.fault = Fault::None;
+      r.message.clear();
+    }
+  }
+  if (result.fault != Fault::None) return;
+  if (job.what == Machines) {
+    const std::vector<Machine> before = std::move(machines);
+    machines = std::move(found.machines);
+    compare(before);
+  } else if (job.what == Animals) {
+    animals = std::move(found.animals);
+    for (Animal& a : animals) a.settle();
+  }
+}
+
+/** What changed since the last read is an event; a machine seen for the first time is only noted. */
+void Source::compare(const std::vector<Machine>& before) {
+  for (const Machine& m : machines) {
+    const auto old = std::find_if(before.begin(), before.end(), [&m](const Machine& b) { return b.id == m.id; });
+    if (old == before.end()) continue;
+    if (m.state != old->state) places.told.push_back({Event::StateChanged, now, m.id, {}, m.state});
+    for (const Alarm& a : m.alarms)
+      if (std::none_of(old->alarms.begin(), old->alarms.end(), [&a](const Alarm& b) { return b.code == a.code && b.time == a.time; }))
+        places.told.push_back({Event::AlarmRaised, now, m.id, {}, m.state, a});
+  }
+}
+
+// ---- the host
+
+std::string Source::next(int64_t at) {
+  now = at;
+  if (!stopping_) tick();
+  if (!out_.empty()) {
+    const std::string task = out_.front().dump();
+    out_.pop_front();
+    return task;
+  }
+  if (stopping_) return "{\"do\":\"end\"}";
+  if (open_ && silentMs() && now - std::max(received_, openedAt_) > silentMs()) {
+    closed(now, "silent");
+    return "{\"do\":\"close\"}";
+  }
+  if (!open_ && !opening_ && due(lineAt_)) {
+    const Json l = line();
+    if (!l.isNull()) {
+      opening_ = true;
+      return Json::object({{"do", "open"}, {"line", l}}).dump();
+    }
+  }
+  if (asked_) return "";
+  if (!job_ && !setup_.settled) run(setup_);
+  while (!job_ && due(restUntil_)) {
+    const auto j = std::find_if(jobs_.begin(), jobs_.end(), [this](const Job& j) { return due(j.at); });
+    if (j == jobs_.end()) break;
+    run(*j);
+  }
+  if (!job_) return "";
+  const Json q = question();
+  asked_ = !q.isNull();
+  return asked_ ? q.dump() : "";
+}
+
+void Source::answer(int64_t at, int status, const std::string& body) {
+  now = at;
+  if (!asked_) return;
+  asked_ = false;
+  if (job_) answered(status, body);
+}
+
+void Source::opened(int64_t at) {
+  now = at;
+  opening_ = false;
+  if (open_ || stopping_) return;
+  open_ = true;
+  openedAt_ = now;
+  connected();
+}
+
+void Source::received(int64_t at, const std::string& data) {
+  now = received_ = at;
+  trouble_.clear();
+  lineWait_.reset();
+  incoming(data);
+}
+
+void Source::closed(int64_t at, const std::string& why) {
+  now = at;
+  trouble_ = why;
+  if (!open_ && !opening_) return;
+  opening_ = open_ = false;
+  lineAt_ = now + lineWait_.next();
+  out_.clear();
+  disconnected();
+}
+
+void Source::stop() {
+  if (stopping_) return;
+  stopping_ = true;
+  out_.clear();
+  if (open_) goodbye();
+  if (open_ || opening_) out_.push_back(Json::object({{"do", "close"}}));
+}
+
+void Source::sendBytes(const std::string& bytes) {
+  static const char* const hex = "0123456789abcdef";
+  std::string text;
+  for (unsigned char b : bytes) {
+    text += hex[b >> 4];
+    text += hex[b & 15];
+  }
+  out_.push_back(Json::object({{"do", "send"}, {"hex", text}}));
+}
+
+// ---- a device that tells by itself
+
+Report LineSource::report(What) const {
+  Report r;
+  r.tried = true;
+  r.updated = heardAt();
+  if (online()) return r;
+  r.fault = Fault::Unreachable;
+  r.message = "no message from " + (settings.address.empty() ? std::string(driver.name) : settings.address) + (trouble().empty() ? "" : ": " + trouble());
+  return r;
+}
+
+// ---- a file
+
+Settings FileSource::atMostHourly(Settings s) {
+  s.refreshMs = std::max(s.refreshMs, kHourMs);
+  return s;
+}
+
+Json FileSource::question() { return Json::object({{"do", "file"}, {"address", settings.address}, {"file", file_}}); }
+
+void FileSource::answered(int status, const std::string& body) {
+  if (status) read(body);
+  else fail(Fault::Unreachable, body);
+}
+
+}  // namespace agrigate

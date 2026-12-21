@@ -1,10 +1,18 @@
-"""agrigate: the robots in the barn. Here Agrigate Clean, a manure robot over Bluetooth; milking
-robots, the herd and which animal is where are in agrigate.session.
+"""agrigate: the machines and animals of a farm behind one API, whatever make they are.
 
-The robot logic lives in the robot driver (drivers/, C++); this package finds the robot,
-opens the link and exposes the same API as the M5Stack buttons and the apps.
+    from agrigate import Farm        a farm's milking robots, herd, gates (farm.py)
+    from agrigate import Robot       a manure robot over Bluetooth (api.py)
 """
-from .api import KEYS, PinRejected, Robot, RobotBusy, RobotError, Status
-from .discover import discover as find_robots   # keep agrigate.discover = the module
+from .farm import Farm, FarmError, drivers
 
-__all__ = ["Robot", "RobotError", "RobotBusy", "PinRejected", "Status", "KEYS", "find_robots"]
+__all__ = ["Farm", "FarmError", "drivers", "KEYS", "PinRejected", "Robot", "RobotBusy", "RobotError", "Status", "find_robots"]
+
+
+def __getattr__(name: str):   # only a program that uses the robot needs Bluetooth
+    if name == "find_robots":
+        from .discover import discover
+        return discover
+    if name in __all__:
+        from . import api
+        return getattr(api, name)
+    raise AttributeError(name)

@@ -43,7 +43,7 @@ extern "C" {
 
 // 0 for a driver that is not in this build.
 jlong JNI_FN(nativeOpen)(JNIEnv* e, jobject, jstring driver, jstring pin, jstring memory, jstring language) {
-  session* s = session_open(str(e, driver).c_str(), "", "", str(e, pin).c_str());
+  session* s = session_open(str(e, driver).c_str(), str(e, pin).c_str());
   if (!s) return 0;
   clean_set_language(s, str(e, language).c_str());
   clean_remember(s, str(e, memory).c_str());
@@ -56,7 +56,7 @@ void JNI_FN(nativeIncoming)(JNIEnv* e, jobject, jlong h, jbyteArray data) {
   jsize n = e->GetArrayLength(data);
   std::vector<uint8_t> b(static_cast<size_t>(n));
   e->GetByteArrayRegion(data, 0, n, reinterpret_cast<jbyte*>(b.data()));
-  session_incoming(S(h), b.data(), n, 0);
+  session_incoming(S(h), b.data(), n);
 }
 
 // The next bytes to write, null when there are none.
