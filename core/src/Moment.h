@@ -1,5 +1,5 @@
 // Moments and days as text and back: a moment is milliseconds since 1970-01-01 UTC, 0 for one that is
-// not known.
+// not known. (Not Time.h: Windows and a Mac would take that for the system's <time.h>.)
 #pragma once
 
 #include <cstdint>
