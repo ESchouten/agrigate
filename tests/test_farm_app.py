@@ -5,7 +5,7 @@
                                                         # installed, run and updated for real
 The second form (workflow farm) installs for the user it runs as and takes the program off again.
 """
-import base64, ctypes, functools, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time, urllib.request
+import base64, ctypes, functools, gc, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -237,5 +237,6 @@ if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
             fn(); print("ok", name)
+            gc.collect()   # a window is taken down on the thread that made it, not on one of the farm's later
     if len(sys.argv) > 1:
         installed(Path(sys.argv[1]).resolve()); print("ok installed, updated and taken off")
