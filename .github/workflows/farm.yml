@@ -56,7 +56,7 @@ jobs:
       - name: The farm's tests on Windows (the core built by its compiler), side by side
         run: |
           export AGRIGATE_CORE_LIB="$(python python/agrigate/build_core.py)"
-          ls tests/test_farm*.py tests/test_command_line.py drivers/{discovery,agrigate}/tests/test_*.py | xargs -P 4 -n 1 python
+          ls tests/test_farm*.py tests/test_command_line.py drivers/{discovery/tests/test_discovery,agrigate/tests/test_agrigate}.py | xargs -P 4 -n 1 python
       - name: The program's folder
         run: |
           pyinstaller --noconfirm --windowed --name agrigate-farm --icon python/farm_app.ico --collect-submodules winrt \
