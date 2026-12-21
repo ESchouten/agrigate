@@ -38,11 +38,11 @@ void HttpSource::begin() {
 
 /** Nothing is asked: log in first, then the read itself. */
 void HttpSource::proceed() {
-  loggingIn_ = headers.empty();
+  loggingIn_ = !in_;
   if (loggingIn_) {
     login();
-    if (!reading() || !queue_.empty() || headers.empty()) return;
-    loggingIn_ = false;   // a login that takes no request (a key the user gave)
+    if (!reading() || !queue_.empty()) return;
+    loggingIn_ = !(in_ = true);   // it took no request
   }
   read_();
   if (reading() && queue_.empty()) done(leftOut_);   // nothing had to be asked
@@ -54,13 +54,17 @@ Json HttpSource::headersJson() const {
   return j;
 }
 
+Json HttpSource::request(const std::string& method, const std::string& path, const std::string& body, int timeoutMs) const {
+  Json h = headersJson();
+  h.set("Accept", "application/json");
+  if (!body.empty()) h.set("Content-Type", "application/json");
+  return Json::object({{"do", "request"}, {"method", method}, {"url", base_ + path}, {"headers", h}, {"body", body}, {"timeoutMs", timeoutMs}});
+}
+
 Json HttpSource::question() {
   if (queue_.empty()) return Json();
   const Request& r = queue_.front();
-  Json h = headersJson();
-  h.set("Accept", "application/json");
-  if (!r.body.empty()) h.set("Content-Type", "application/json");
-  return Json::object({{"do", "request"}, {"method", r.method}, {"url", base_ + r.path}, {"headers", h}, {"body", r.body}, {"timeoutMs", kTimeoutMs}});
+  return request(r.method, r.path, r.body, kTimeoutMs);
 }
 
 void HttpSource::answered(int status, const std::string& body) {
@@ -72,6 +76,7 @@ void HttpSource::answered(int status, const std::string& body) {
   if (loggingIn_ && (status == 400 || status == 401 || status == 403)) return fail(Fault::LoginRejected, http);
   if (status == 401 && !retried_) {   // the login ran out: once more from a new one
     retried_ = true;
+    in_ = false;
     headers.clear();
     queue_.clear();
     found = {};
@@ -90,6 +95,7 @@ void HttpSource::answered(int status, const std::string& body) {
   if (!reading() || !queue_.empty()) return;
   if (!loggingIn_) return done(leftOut_);
   if (headers.empty()) return fail(Fault::LoginRejected, what + ": no login in the answer");
+  in_ = true;
   proceed();
 }
 

@@ -10,8 +10,8 @@ The settings are those of core/agrigate.h, with:
     "token":  ""               what every request carries (Authorization: Bearer <token>); without
                                one only this computer is answered
 Both the token and the sources' password can come from the environment instead (FARM_SERVER_TOKEN,
-FARM_SERVER_PASSWORD), so that they do not have to be in the file. Nothing here changes anything on
-the farm.
+FARM_SERVER_PASSWORD), so that they do not have to be in the file. Whoever may ask may also tell a
+machine what it can do, a manure robot to drive among it.
 """
 from __future__ import annotations
 
@@ -49,10 +49,19 @@ class Server(ThreadingHTTPServer):
         self.server_close()
         self.farm.close()
 
-    def allows(self, authorization: str, client: str) -> bool:
+    def allows(self, headers, client: str) -> bool:
         if self.token:
-            return hmac.compare_digest(authorization.encode(), b"Bearer " + self.token.encode())
-        return ipaddress.ip_address(client).is_loopback
+            return hmac.compare_digest(headers.get("Authorization", "").encode(), b"Bearer " + self.token.encode())
+        # this computer's own programs; not a web page from elsewhere that is open on it
+        host = headers.get("Host", "")
+        return local(client) and local(urllib.parse.urlsplit("//" + host).hostname) and headers.get("Origin") in (None, "http://" + host)
+
+
+def local(host: str | None) -> bool:
+    try:
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -74,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
         self.answer(status, json.dumps({"error": error, "message": message}))
 
     def do_GET(self) -> None:
-        if not self.server.allows(self.headers.get("Authorization", ""), self.client_address[0]):
+        if not self.server.allows(self.headers, self.client_address[0]):
             return self.refuse(401, "unauthorized", "Authorization: Bearer <token> needed" if self.server.token else "no token set: only this computer is answered")
         url = urllib.parse.urlsplit(self.path)
         path, query = url.path.rstrip("/") or "/api", {k: v[-1] for k, v in urllib.parse.parse_qs(url.query).items()}

@@ -1,8 +1,9 @@
 """How a farm's sources are reached: a program's hands for the core, which says what there is to do
-(core/agrigate.h, "the host"). A request, a file, or a line that stays open: a WebSocket, UDP, this
-computer's own USB traffic."""
+(core/agrigate.h, "the host"). A request, a file, or a line that stays open: Bluetooth, a WebSocket,
+UDP, this computer's own USB traffic. And what a source wants kept until the next time."""
 from __future__ import annotations
 
+import asyncio
 import ctypes
 import http.client
 import json
@@ -16,6 +17,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from pathlib import Path
 
 from .core import taken
 
@@ -25,17 +27,44 @@ SECRET = ("token", "password", "license")   # what is left out of a recording
 QUIET = subprocess.CREATE_NO_WINDOW if os.name == "nt" and not ctypes.windll.kernel32.GetConsoleWindow() else 0
 
 
+KEPT = Path(os.environ.get("APPDATA") or os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "agrigate" / "kept.json"
+_keeping = threading.Lock()
+
+
+def kept(source: str) -> dict:
+    """What is kept for a source ("discovery 00:12:FF:..") until the next time: "memory", what its driver
+    wants to know then, and "address", where it was found."""
+    try:
+        return json.loads(KEPT.read_text(encoding="utf-8")).get(source, {})
+    except (OSError, ValueError):
+        return {}
+
+
+def keep(source: str, **what) -> None:
+    with _keeping:
+        try:
+            everything = json.loads(KEPT.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            everything = {}
+        everything[source] = {**everything.get(source, {}), **what}
+        try:
+            KEPT.parent.mkdir(parents=True, exist_ok=True)
+            KEPT.write_text(json.dumps(everything, indent=1), encoding="utf-8")
+        except OSError:
+            pass   # the next connection takes longer, no more
+
+
 class Carrier:
     """Carries the bytes of one source, on a thread of its own. tell: the core's side of it
     (agrigate_next, agrigate_answer, ... of this source)."""
 
     def __init__(self, tell, name: str, recording: list | None = None):
-        self._tell, self._name, self._recording = tell, name, recording
+        self._tell, self.name, self._recording = tell, name, recording
         self._line = None
         self._thread = self._start(self._carry)
 
     def _start(self, work, *args) -> threading.Thread:
-        thread = threading.Thread(target=work, args=args, name=self._name, daemon=True)
+        thread = threading.Thread(target=work, args=args, name=self.name, daemon=True)
         thread.start()
         return thread
 
@@ -54,6 +83,8 @@ class Carrier:
                 self._line.send(task["text"] if "text" in task else bytes.fromhex(task["hex"]))
             elif do == "close":
                 self._line.close()
+            elif do == "keep":
+                keep(self.name, memory=task["memory"])
 
     def join(self) -> None:
         self._thread.join()
@@ -62,7 +93,7 @@ class Carrier:
         status, body = (request if task["do"] == "request" else file)(task)
         if self._recording is not None and task["do"] == "request":
             self._recording.append({"request": f"{task['method']} {task['url']}", "status": status, "answer": shown(body)})
-        self._tell("answer", status, body, len(body))
+        self._tell("answer", task.get("id", 0), status, body, len(body))
 
     # what a line says
     def opened(self) -> None:
@@ -70,7 +101,7 @@ class Carrier:
 
     def received(self, data: bytes, text: bool = False) -> None:
         if text and self._recording is not None:
-            self._recording.append({"line": self._name, "answer": shown(data)})
+            self._recording.append({"line": self.name, "answer": shown(data)})
         self._tell("received", data, len(data))
 
     def closed(self, why: str) -> None:
@@ -265,4 +296,78 @@ class UsbPcap:
                 running.terminate()
 
 
-LINES = {"websocket": WebSocket, "udp": Udp, "usbpcap": UsbPcap}
+class Bluetooth:
+    """A machine's serial line over Bluetooth LE (bleak; classic Bluetooth only in the apps): bytes to `rx`,
+    notifications from `tx`."""
+
+    def __init__(self, source: Carrier):
+        self._source, self._now = source, None   # the loop and the queue of the connection there is, or that is being made
+
+    def open(self, line: dict) -> None:
+        self._now = now = (asyncio.new_event_loop(), asyncio.Queue())
+        self._source._start(lambda: now[0].run_until_complete(self._talk(line, now)))
+
+    async def _talk(self, line: dict, now: tuple) -> None:
+        from bleak import BleakClient
+        why, ble, (_, out) = "the connection dropped", line["ble"], now
+        try:
+            address = await self._where(line)
+            async with BleakClient(address, lambda _: out.put_nowait(None), timeout=10) as robot:
+                await robot.start_notify(ble["tx"], lambda _, data: self._now is now and self._source.received(bytes(data)))
+                if self._now is now:
+                    if address != line["address"]:
+                        keep(self._source.name, address=address)
+                    self._source.opened()
+                    while (data := await out.get()) is not None:
+                        await robot.write_gatt_char(ble["rx"], data, response=False)
+        except Exception as e:   # bleak's own, and each system's
+            why = str(e) or type(e).__name__
+        if self._now is now:   # not closed here
+            self._now = None
+            self._source.closed(why)
+
+    async def _where(self, line: dict) -> str:
+        """Its address; else where it was before, or the nearest there is (of that name)."""
+        wanted = line["address"] or ""
+        if re.fullmatch(r"([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}|[0-9a-fA-F-]{36}", wanted):
+            return wanted
+        if before := kept(self._source.name).get("address"):
+            keep(self._source.name, address=None)   # until it answers there: else the next try looks for it
+            return before
+        if found := await _scan(line, wanted):
+            return found[0]["address"]
+        raise OSError("no robot found: is Bluetooth on, are you near, and is no other app connected to it?")
+
+    def send(self, data: bytes) -> None:
+        self._put(data)
+
+    def close(self) -> None:
+        self._put(None)
+        self._now = None
+
+    def _put(self, data: bytes | None) -> None:
+        if self._now:
+            loop, out = self._now
+            try:
+                loop.call_soon_threadsafe(out.put_nowait, data)
+            except RuntimeError:
+                pass   # it just ended
+
+
+async def _scan(bluetooth: dict, name: str = "", seconds: float = 6) -> list[dict]:
+    from bleak import BleakScanner
+    found = []
+    for address, (device, said) in (await BleakScanner.discover(timeout=seconds, return_adv=True)).items():
+        called = said.local_name or device.name or ""
+        known = address.lower().replace("-", ":").startswith(bluetooth["prefix"]) or bluetooth["ble"]["service"] in [u.lower() for u in said.service_uuids]
+        if name.lower() in called.lower() if name else known:   # a Mac gives no real address, so there the name may be all there is
+            found.append({"address": address, "name": called, "signal": said.rssi})
+    return sorted(found, key=lambda f: -f["signal"])
+
+
+def nearby(bluetooth: dict) -> list[dict]:
+    """The machines in reach now, the strongest first: [{"address", "name", "signal" (dBm)}]. bluetooth: as a driver has it."""
+    return asyncio.run(_scan(bluetooth))
+
+
+LINES = {"bluetooth": Bluetooth, "websocket": WebSocket, "udp": Udp, "usbpcap": UsbPcap}

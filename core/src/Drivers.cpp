@@ -3,10 +3,10 @@
 
 namespace agrigate {
 
-extern const Driver t4c, fullsense, astronaut, vc3, dairyplan;
+extern const Driver discovery, t4c, fullsense, astronaut, vc3, dairyplan, another;
 
 const std::vector<const Driver*>& drivers() {
-  static const std::vector<const Driver*> all = {&t4c, &fullsense, &astronaut, &vc3, &dairyplan};
+  static const std::vector<const Driver*> all = {&discovery, &t4c, &fullsense, &astronaut, &vc3, &dairyplan, &another};
   return all;
 }
 

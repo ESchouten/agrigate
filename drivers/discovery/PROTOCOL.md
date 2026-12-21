@@ -1,30 +1,34 @@
 # Lely Discovery driver: protocol and behaviour
 
-The driver is `src/` (C++17). The M5Stack uses it directly, the apps (JNI and Kotlin/Native) and
-Python (ctypes) through `core/clean_c.h` on a session, which `src/Discovery.cpp` serves. Reached
-over "ble-serial" or "bt-serial". Tested against the simulated robot (`tests/fake_robot.py`) with
-`tests/test_core.py` (the driver directly) and `tests/test_api.py` (through Python). Everything below
-was checked on a real Discovery (November 2026), unless stated otherwise.
+The driver is `src/` (C++17). `DiscoveryRobot` is the robot: a conversation in steps that waits for
+what the display shows. Around it is the source of the farm (`Discovery.cpp`), which connects when
+there is something to say, hands it the commands of the API (`api/openapi.yaml`) one by one and lets
+the robot go. The buttons use `DiscoveryRobot` directly, the apps still through `core/clean_c.h`
+(`DiscoverySession.cpp`). Tested against the simulated robot (`tests/fake_robot.py`) with
+`tests/test_core.py` (the robot alone) and `tests/test_discovery.py` (as a source of the farm).
+Everything below was checked on a real Discovery (November 2026), unless stated otherwise.
 
-## 1. API (the same names in every language)
+## 1. The robot (`DiscoveryRobot.h`)
 
-| Python | C++ (core) | What |
+| In the API | `DiscoveryRobot` | What |
 |---|---|---|
-| `Robot(pin, address=None, name=None)` | `Robot(transport, encryptPin(pin), imageVersion)` | the robot object |
-| `await connect()` | `connect()` | connect, PIN, image version, Esc on the splash image (skips its second), wait for the screen; a notice shown at login (an unknown screen that asks nothing and is not a route running) gets Esc, at most 3 times |
-| `status()` | `status()` | schedule, clock, next ride, route, action, ride no., battery (mV), `busy`, `driving`, `stopQuestion` |
-| `await start_route("A", dry_run=False)` | `startRoute('A', dryRun)` | start a combined route A–D |
-| `await stop_route()` | `stopRoute()` | emergency stop of a running route (only on the driving screen) |
-| `await answer_stop(finish)` | `answerStop(finish)` | the user's answer to "finish the route?" after a stop |
-| `await set_planning(True)` | `setPlanning(true)` | schedule (time planning) on/off |
-| `await press("enter")` | `press(Key::Enter)` | one panel key |
-| – (M5, apps) | `enterManual()` / `manualKey(Soft1..3)` / `driveBegin()` · `driveHold(ms)` · `driveEnd()` / `exitManual()` | manual driving, see below; `enterManual()` on "finish the route?" answers Nee first (the user chose to drive the robot back by hand) |
-| – (M5) | `enterCharger()` | onto the charger, see below; `manualKey(Soft1 / Soft3)` = its side, `driveBegin()` = Start |
-| – | `readRoutes(out)` | what routes A–D consist of (only reads) |
-| (in `disconnect()`) | `finish()` | leave the robot as it was found: back to the home screen from a safe menu, schedule as at connect (unless `set_planning` changed it on purpose) |
-| (after every command) | `owedPlanning()` / `setOwedPlanning(v)` | if the link drops before `finish()` could run, the host keeps what the robot is still "owed" (schedule 1/0, -1 = nothing) and hands it to the next session; `connect()` then first puts the robot back. While the robot drives or shows another screen the value stays owed. Apps and Python: in what the driver has them keep per robot (`clean_memory`, with the image set's version), at most 6 hours old; M5: in RTC memory (survives a restart, not a power cut), 6 hours |
-| `await disconnect()` | `disconnect()` | |
-| `DiscoveryBusy` / `DiscoveryError` | `Result::Busy` / `Result::Unexpected` / … | errors |
+| | `Robot(transport, encryptPin(pin), imageVersion)` | the robot |
+| | `connect()` | PIN, image version, Esc on the splash image (skips its second), wait for the screen; a notice shown at login (an unknown screen that asks nothing and is not a route running) gets Esc, at most 3 times |
+| the machine's `cleaning` | `status()` | schedule, clock, next ride, route, action, ride no., battery (mV), `busy`, `driving`, `stopQuestion` |
+| `routes/A/start`, `routes/A/check` | `startRoute('A', dryRun)` | start a combined route A–D |
+| `stop` | `stopRoute()` | emergency stop of a running route (only on the driving screen) |
+| `answer/yes`, `answer/no` | `answerStop(finish)` | the user's answer to "finish the route?" after a stop |
+| `schedule/on`, `schedule/off` | `setPlanning(on)` | schedule (time planning) on/off |
+| `panel/enter`, `panel/enter/down` … | `press(Key::Enter)`, `holdBegin` · `driveHold` · `holdEnd` | one panel key, tapped or held |
+| (the buttons, the apps) | `enterManual()` / `manualKey(Soft1..3)` / `driveBegin()` · `driveHold(ms)` · `driveEnd()` / `exitManual()` | manual driving, see below; `enterManual()` on "finish the route?" answers Nee first (the user chose to drive the robot back by hand) |
+| (the buttons) | `enterCharger()` | onto the charger, see below; `manualKey(Soft1 / Soft3)` = its side, `driveBegin()` = Start |
+| `routes/read` | `readRoutes(out)` | what routes A–D consist of (only reads) |
+| (when it is let go) | `finish()` | leave the robot as it was found: back to the home screen from a safe menu, schedule as at connect (unless `setPlanning` changed it on purpose) |
+| (after every command) | `owedPlanning()` / `setOwedPlanning(v)` | if the link drops before `finish()` could run, the host keeps what the robot is still "owed" (schedule 1/0, -1 = nothing) and hands it to the next connection; `connect()` then first puts the robot back. While the robot drives or shows another screen the value stays owed. In the source's `memory`, with the image set's version, at most 6 hours old; buttons: in RTC memory (survives a restart, not a power cut), 6 hours |
+
+What a command did so far, in the machine's `running.steps`: `linked`, `loggedIn`, `syncing` (the first
+connection takes the robot's images, about 75 s, with `progress`), `ready`, `scheduleOff`,
+`scheduleOn`, `menu`, `selected`, `startPressed`, `answered`, `restored`.
 
 Safety rules (the same in every implementation):
 
@@ -33,12 +37,12 @@ Safety rules (the same in every implementation):
 1. Keys are only pressed on the **home screen** or in the **route menu** (and, to get back, in the
    main menu: up to the top row, Enter). Any other screen (for example the driving screen) →
    `Busy`, nothing pressed.
-   One exception, the **emergency stop** (`stop_route`): on the driving screen one tap on
+   One exception, the **emergency stop** (`stopRoute`): on the driving screen one tap on
    **Start/Stop**, as on the panel. A route button during a ride (M5, app, widget) does this
    instead of starting. The robot stops at once and asks **"Route stopped: finish the route?
    Yes / Pause / No"** (§4). That question is **never answered automatically**, because Yes
    means the robot drives on. The M5 and the apps show it and pass the user's answer on with
-   `answer_stop`: Yes (Soft1) = the route goes on, No (Soft3) = the route ends and the robot
+   `answerStop`: Yes (Soft1) = the route goes on, No (Soft3) = the route ends and the robot
    leaves the schedule off. The middle choice (a submenu with manual and a pause in minutes)
    is not offered.
 2. After every key, wait for the **expected screen** (not for a fixed time).
@@ -55,7 +59,7 @@ Safety rules (the same in every implementation):
 4. After Start: only the schedule question is answered; if it does not appear, nothing more is
    pressed and `StartedNoAnswer` is reported (the schedule is then OFF).
 
-### `start_route(letter)` step by step
+### `startRoute(letter)` step by step
 1. Home screen? (otherwise `Busy`). Read the schedule from the top line (`20:21:19  ON`).
 2. Schedule ON → **Start/Stop** → wait until the top line shows `OFF`.
 3. **Enter** → wait for the route menu, rows `A ->  1  -  -` … `D -> …`.
@@ -134,7 +138,7 @@ PIN: AES-128-CBC, IV = 16 zero bytes, PKCS7, with a fixed key: the build secret 
 | ← | `05 00` | robot asks for the **image version** |
 | → | `05 01 00 v0..v4` len 8 + `05 01 01 v5..v8 00` len 7 | our image version (9 bytes) |
 | ← | `05 02 01 N` | "I will send N images" (version unknown or different) → we send `05 03` len 2 too |
-| ← | `05 06 idx id …` / `05 07 6×data` | image header / image data (~75 s for 52 images); idx / N = how far the sync is (step "syncing", status `sync`) |
+| ← | `05 06 idx id …` / `05 07 6×data` | image header / image data (~75 s for 52 images); idx / N = how far the sync is (step `syncing`, status `sync`) |
 | ← | `05 04 00 v0..v4` / `05 04 01 v5..v8` | the robot tells its image version → keep it |
 | ← | `05 02 00` | no (more) images → we send `05 03` len 2 ("ready"), the screen follows |
 | ← | `03 14 00 00` | asks contrast → `03 14 01 ff` len 4 |
@@ -174,7 +178,7 @@ Recognition by shape (`Screen::isHome()` etc., works in every language):
 | question (yes/no) | bottom row (y 54) with exactly one word left and one right |
 | stop question | bottom row (y 54) with three words: left (x 15, Soft1 = Yes), middle (x 49, Soft2 = Pause) and right (x 97, Soft3 = No); a box "HAND" above the middle one |
 | manual | arrow picture 15/16 in the middle box at the bottom |
-| driving | title with `->` at the top (y ≤ 5), no clock, labels at x 4 (y 14…46): only `stop_route` presses here |
+| driving | title with `->` at the top (y ≤ 5), no clock, labels at x 4 (y 14…46): only `stopRoute()` presses here |
 | charger approach | one word left and right on the bottom row (L / R) and a voltage `12.9 V`; the inverted box is the charger's side |
 | other | none of the above: nothing is pressed |
 

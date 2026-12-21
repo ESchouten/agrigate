@@ -3,7 +3,7 @@
 ```
  a robot, a gate, a server, a file          (sources)
         |  bytes
- host   carries them: HTTP, WebSocket, UDP, a file, USB traffic       python/agrigate/links.py
+ host   carries them: HTTP, Bluetooth, WebSocket, UDP, a file, ...    python/agrigate/links.py
         |  core/agrigate.h: what is there to do?  what came in
  core   a driver per source ->  one farm: machines, animals, events   drivers/*/src, core/src
         |  agrigate_call("GET", "/api/machines")
@@ -33,6 +33,7 @@ extends:
 | HTTP, asked | `HttpSource` ([core/src/HttpSource.h](../core/src/HttpSource.h)) | `login()`, and `readMachines()`, `readAnimals()`, `readPresence()` for what the server knows |
 | a line on which it tells by itself (UDP, USB traffic) | `LineSource` ([core/src/Source.h](../core/src/Source.h)) | `line()`: what to open; `incoming()`: what a message means; `tick()`: what to send now, if anything |
 | a file a program on the computer keeps | `FileSource` | `read()`: the whole file |
+| a machine that is only spoken to when there is something to say (a robot over Bluetooth) | `Source` itself | `line()` while there is something to say, `command()`: see [Machines that take commands](#machines-that-take-commands) |
 
 The smallest useful one, a server with a list of milking robots:
 
@@ -68,7 +69,7 @@ class Example : public HttpSource {
 
 }  // namespace
 
-extern const Driver example{"example", "Example Farm", {Machines}, "http", 8080, false, make<Example>};
+extern const Driver example{"example", "Example Farm", {Machines}, "http", 8080, "user", false, make<Example>};
 
 }  // namespace agrigate
 ```
@@ -88,9 +89,9 @@ What is left to the driver, and what is not:
 - A read that fails says why with `fail(Fault, "...")`. When to try again is not the driver's.
 - A server may also tell by itself, on a WebSocket next to its requests: `line()`, `connected()`,
   `incoming()` as for a device that tells, on the `HttpSource` ([fullsense](../drivers/fullsense)).
-- Drivers read. What one sends on a line is no more than the source needs to keep telling, never a
-  command. The one exception is `setup()`: a server that wants a user of Agrigate's own gets that
-  user, once, when it is asked for (`agrigate setup`).
+- What a driver only reads it never changes: what it sends on a line is no more than the source needs
+  to keep telling. The one exception is `setup()`: a server that wants a user of Agrigate's own gets
+  that user, once, when it is asked for (`agrigate setup`).
 
 Its tests go in `drivers/<name>/tests/test_*.py`, on [drivers/farm_test.py](../drivers/farm_test.py): a
 server on the test computer that answers as the real one does (`FakeFarm`), or a source whose clock
@@ -104,8 +105,24 @@ description. What could not be checked against a real source goes in `drivers/<n
 - Another way to reach a source is a word in `core/agrigate.h` ("the kinds") and a class in each
   host that can (`python/agrigate/links.py`). Nothing else changes.
 
-## Manure robots
+## Machines that take commands
 
-A manure robot is spoken with key by key and takes commands. So far it has an API of its own:
-`core/clean_c.h` on a session (`core/session_c.h`), used by the apps and `agrigate.Robot`; the
-buttons use its driver's C++ directly. `drivers/discovery` is the one driver for it.
+What a machine can be told is in its `can`, and reaches its source as a `Command`: what follows the
+machine in the API's path (`routes/A/start`). The source answers it when it is done, now or later
+(`done()`, `refuse()`), and shows meanwhile what it is doing in the machine's `running`. An API that
+waits, one that does not, and one that is asked how it goes are all the core's.
+
+[`drivers/discovery`](../drivers/discovery) is the one such driver so far, a manure robot that is
+worked key by key on its own panel. Its conversation is code that waits for the robot
+(`DiscoveryRobot`), so it runs on a thread of its own; the source around it (`Discovery.cpp`) hands
+it the commands one by one, connects when there is one and lets the robot go when there is none left.
+What a robot of another make should do as well:
+
+- The schedule is noted at the connection and put back when it is let go, unless the user changed it.
+- A route's button while a route runs is a safety stop. What the robot asks a person ("finish the
+  route?") is shown (`cleaning.asks`), and only ever answered with what a person chose.
+- Nothing is pressed that the display does not confirm; a command that is refused did nothing.
+- A key that is held comes up by itself when whoever holds it is gone.
+
+The apps and the buttons still use this driver by itself (`core/clean_c.h` on `core/session_c.h`,
+`CleanDriver.h`), until they are on the farm's API too.

@@ -33,13 +33,14 @@ class Robot:
 class Service:
     """The service on two robots and, with `herd`, a T4C server that knows robots and a herd."""
 
-    def __init__(self, herd=True, token="", **more):
+    def __init__(self, herd=True, token="", more=(), **settings):
         self.robots = [Robot(), Robot()]
         sources = [{"name": f"Robot {i}", "driver": "astronaut", "address": r.address} for i, r in enumerate(self.robots, 1)]
         if herd:
             self.t4c = t4c_server()
             sources.append({"driver": "t4c", "address": self.t4c.address, "password": KEY, "contracts": ["milk", "cow"]})   # as the settings of before have it
-        self.server = Server({"name": "De Hoeve", "version": "1.2.3", "listen": "127.0.0.1:0", "token": token, "sources": sources, **more})
+        sources += more
+        self.server = Server({"name": "De Hoeve", "version": "1.2.3", "listen": "127.0.0.1:0", "token": token, "sources": sources, **settings})
         self.url, self.token = f"http://127.0.0.1:{self.server.server_port}", token
         if herd:
             until(lambda: self.get("/api/animals")["animals"])
@@ -81,7 +82,7 @@ def test_the_farm_over_http():
         assert s.get("/api/refresh?wait=10", method="POST")["sources"][2]["error"] is None
 
 
-def test_nothing_on_the_farm_is_changed_over_http():
+def test_a_servers_user_is_not_made_over_http():
     with Service(herd=False) as s:
         assert s.get("/api/sources/astronaut/setup", 403, method="POST")["error"] == "forbidden"
 
@@ -131,7 +132,10 @@ def test_with_a_token_every_request_carries_it():
 def test_without_a_token_only_this_computer_is_answered():
     with Service(herd=False) as s:
         assert s.get("/api")["api"] == 3   # the test is this computer
-        assert not s.server.allows("", "192.168.1.20") and not s.server.allows("Bearer x", "10.4.1.50")
+        assert not s.server.allows({"Host": "localhost"}, "192.168.1.20") and not s.server.allows({"Authorization": "Bearer x", "Host": "localhost"}, "10.4.1.50")
+        for page in ({"Origin": "https://example.com"}, {"Host": "example.com"}):   # a web page that is open on it
+            assert s.get("/api/refresh", 401, headers=page, method="POST")["error"] == "unauthorized"
+        assert s.get("/api", headers={"Host": f"localhost:{s.server.server_port}", "Origin": f"http://localhost:{s.server.server_port}"})
 
 
 def test_token_and_password_from_the_environment():

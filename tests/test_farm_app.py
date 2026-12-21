@@ -122,7 +122,10 @@ def test_the_settings_window_writes_the_settings_file():
         w.edit(index)
 
     def robot(d):   # a new one: a robot that tells by itself has an address and nothing to log in with
-        assert d.kind.get() == "T4C" and d.ok.instate(["disabled"]) and d.entry["user"].instate(["!disabled"])
+        d.kind.set("Lely Discovery")   # found by itself, and lets Agrigate in by its PIN
+        assert d.ok.instate(["!disabled"]) and d.entry["user"].instate(["disabled"]) and d.entry["password"].instate(["!disabled"]) and "PIN" in d.login["text"]
+        d.kind.set("T4C")
+        assert d.ok.instate(["disabled"]) and d.entry["user"].instate(["!disabled"])
         d.kind.set("Astronaut")
         assert d.entry["user"].instate(["disabled"]) and d.box["presence"].instate(["disabled"]) and d.reads["presence"].get() and not d.reads["machines"].get()
         d.text["name"].set("Robot 1")
@@ -209,8 +212,12 @@ def installed(dist: Path) -> None:
         told = log.read_text(encoding="utf-8")
         assert "started: version 1.0.1" in told and "update: " in told, told
         # the settings file is followed
-        settings.write_text('{"listen": "127.0.0.1:8096", "sources": []}')
+        settings.write_text('{"listen": "127.0.0.1:8096", "sources": [{"driver": "discovery"}]}')
         wait(lambda: get("http://127.0.0.1:8096/api"), why="the changed settings were not taken")
+        # a runner has no Bluetooth: that is what is wrong, not something missing in the program
+        wrong = wait(lambda: get("http://127.0.0.1:8096/api/sources")["sources"][0]["message"], 60, "no word of the robot that is not there")
+        assert "module" not in wrong.lower(), wrong
+        print("without Bluetooth:", wrong)
         # started at login: the runner is an administrator, so as a task without a time limit
         task = wait(lambda: subprocess.run(["schtasks", "/query", "/tn", farm_app.NAME, "/xml"], capture_output=True, text=True).stdout)
         assert str(exe) in task and "HighestAvailable" in task and "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>" in task and "<LogonTrigger>" in task, task

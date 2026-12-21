@@ -1,153 +1,35 @@
-// The Lely Discovery as a session's robot (core/session/Clean.h, the "clean" contract of
-// core/clean_c.h), for hosts that move the bytes themselves: the apps and Python. The buttons use
-// the C++ Robot directly. One worker thread per session runs the blocking Robot; bytes from the
-// host are queued by incoming() and handed to the robot inside Transport::pump().
+// The Lely Discovery as a source of the farm: one machine, spoken to over Bluetooth, only when there
+// is something to say. It takes one connection at a time, so a connection is made for a command or a
+// read, serves whatever is asked meanwhile, puts the robot back as it was found and is closed.
 //
-// The driver's own, by name. Inputs, the panel's keys: Up, Down, Enter, Back, StartStop, Prog,
-// Soft1, Soft2, Soft3. Steps: Linked, Granted, Syncing (again for every part, "progress" in the
-// status), ScreenReady, PlanningOff, PlanningOn, Menu, Selected, StartPressed, Answered,
-// Restored. In the status' "own": "screen" (the display's text) and "highlighted" (its selected
-// row), "language" (the robot's: "nl", "en" or ""), "clock", "actionNo", "rideNo", "manual"
-// (on the manual control screen: the motors and direction, 1 / 0 / -1 unknown, else null) and
-// "charger" (on the charger approach screen: its side and the battery, else null).
+// The robot's own logic (screens, steps, safety rules) is the blocking discovery::Robot, the same as
+// on the buttons. It runs on a thread per connection (Connection); the source hands it the bytes and
+// one act at a time, and shows what it saw. What the API gives of it, in words: PROTOCOL.md.
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <cstring>
-#include <deque>
-#include <functional>
 #include <mutex>
-#include <string>
 #include <thread>
 
 #include "DiscoveryRobot.h"
-#include "Json.h"
-#include "Session.h"
-#include "clean_c.h"
-#include "discovery_c.h"
+#include "Source.h"
 
 using namespace discovery;
 
+namespace agrigate {
 namespace {
 
-class HostLink : public Transport {
- public:
-  std::function<void(const Bytes&)> send;             // a frame for the host to write
+constexpr int64_t kReadMs = 900000;       // at most this often by itself, also after a failure: nobody else can use it meanwhile
+constexpr int kTries = 3;                 // Bluetooth sometimes fails once and works the next time
+constexpr int64_t kAgainMs = 1000;
+constexpr int64_t kWatchedMs = 5000;      // the panel stays open this long after it was last asked for
+constexpr int64_t kQuestionMs = 60000;    // after a stop the robot asks something: the connection waits this long for the answer
+constexpr int64_t kKeyMs = 1000;          // a key stays down this long after it was last said to be
+constexpr int64_t kOwedForMs = 6 * 3600000;   // what the robot is owed after a lost connection is forgotten then: someone may have meant it
 
-  bool connect() override { return up_; }            // the host already opened the link
-  void disconnect() override {}                       // and closes it after the session
-  bool linkUp() override { return up_ && !stop_; }
-  bool write(const Bytes& f) override {
-    if (!linkUp()) return false;
-    send(f);
-    return true;
-  }
-  uint32_t now() override {
-    using namespace std::chrono;
-    return (uint32_t)duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
-  }
-  void pump(uint32_t ms) override {
-    Bytes chunk;
-    {
-      std::unique_lock<std::mutex> l(mu_);
-      cv_.wait_for(l, std::chrono::milliseconds(ms), [this] { return !inbox_.empty() || stop_ || !up_; });
-      chunk.swap(inbox_);
-    }
-    if (!chunk.empty() && onData) onData(chunk.data(), chunk.size());
-  }
-
-  void feed(const uint8_t* d, size_t n) {
-    std::lock_guard<std::mutex> g(mu_);
-    inbox_.insert(inbox_.end(), d, d + n);
-    cv_.notify_all();
-  }
-  void down() { std::lock_guard<std::mutex> g(mu_); up_ = false; cv_.notify_all(); }
-  void stop() { std::lock_guard<std::mutex> g(mu_); stop_ = true; cv_.notify_all(); }
-
- private:
-  std::mutex mu_;
-  std::condition_variable cv_;
-  Bytes inbox_;
-  bool up_ = true, stop_ = false;
-};
-
-std::string jsonString(const std::string& s) {
-  std::string o = "\"";
-  for (char c : s) {
-    switch (c) {
-      case '"': o += "\\\""; break;
-      case '\\': o += "\\\\"; break;
-      case '\n': o += "\\n"; break;
-      case '\r': o += "\\r"; break;
-      case '\t': o += "\\t"; break;
-      default:
-        if ((unsigned char)c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; }
-        else if ((unsigned char)c >= 0x80) o += '?';   // robot font is ASCII; keep JSON valid UTF-8
-        else o += c;
-    }
-  }
-  return o + "\"";
-}
-
-const char* boolJson(bool b) { return b ? "true" : "false"; }
-
-std::string statusJson(const Status& st, const Screen& scr, int sync, bool cancellable) {
-  std::string o = "{";
-  o += std::string("\"planning\":") + (st.planning < 0 ? "null" : boolJson(st.planning != 0));
-  o += ",\"nextRun\":" + jsonString(st.nextRide);
-  o += ",\"route\":" + jsonString(st.route);
-  o += ",\"activity\":" + jsonString(st.action);
-  o += ",\"batteryMv\":" + (st.batteryMv < 0 ? "null" : std::to_string(st.batteryMv));
-  o += std::string(",\"busy\":") + boolJson(st.busy);
-  o += std::string(",\"driving\":") + boolJson(st.driving);
-  o += std::string(",\"finishQuestion\":") + boolJson(st.stopQuestion);
-  o += std::string(",\"cancellable\":") + boolJson(cancellable);
-  o += ",\"progress\":" + (sync < 0 ? "null" : std::to_string(sync));
-  o += ",\"own\":{\"screen\":" + jsonString(scr.text());
-  o += ",\"highlighted\":" + jsonString(scr.isManual() || scr.isCharger() ? "" : scr.highlighted());   // there the boxes are settings
-  o += ",\"language\":" + jsonString(st.language);
-  o += ",\"clock\":" + jsonString(st.clock);
-  o += ",\"actionNo\":" + jsonString(st.actionNo);
-  o += ",\"rideNo\":" + jsonString(st.rideNo);
-  if (scr.isManual()) {
-    ManualState m = scr.manual();
-    o += ",\"manual\":{\"left\":" + std::to_string(m.left) + ",\"right\":" + std::to_string(m.right) +
-         ",\"forward\":" + std::to_string(m.forward) + "}";
-  } else {
-    o += ",\"manual\":null";
-  }
-  if (scr.isCharger()) {
-    ChargerState c = scr.charger();
-    o += ",\"charger\":{\"left\":" + std::to_string(c.left) + ",\"right\":" + std::to_string(c.right) +
-         ",\"volt\":" + jsonString(c.volt) + ",\"amp\":" + jsonString(c.amp) + "}";
-  } else {
-    o += ",\"charger\":null";
-  }
-  return o + "}}";
-}
-
-const struct { const char* name; Key key; } kKeys[] = {
-    {"Back", Key::Back}, {"Soft1", Key::Soft1}, {"Soft2", Key::Soft2}, {"Soft3", Key::Soft3}, {"Up", Key::Up},
-    {"Down", Key::Down}, {"Prog", Key::Prog}, {"Enter", Key::Enter}, {"StartStop", Key::StartStop}};
-
-const char* stepName(Step s) {
-  static const char* const names[] = {"", "Linked", "Granted", "ScreenReady", "PlanningOff", "PlanningOn", "Menu",
-                                      "Selected", "StartPressed", "Answered", "Restored", "Syncing"};
-  return (int)s > 0 && (int)s < int(sizeof names / sizeof *names) ? names[(int)s] : "";
-}
-
-int code(Result r) {
-  switch (r) {
-    case Result::Ok: return SESSION_OK;
-    case Result::ConnectFailed: return SESSION_UNREACHABLE;
-    case Result::PinRejected: return SESSION_LOGIN_REJECTED;
-    case Result::Busy: return CLEAN_BUSY;
-    case Result::StartedNoAnswer: return CLEAN_NO_CONFIRMATION;
-    case Result::Cancelled: return CLEAN_CANCELLED;
-    case Result::NoScreen:
-    case Result::Unexpected: break;
-  }
-  return SESSION_UNEXPECTED;
+int64_t steadyMs() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
 int64_t clockMs() {
@@ -155,287 +37,676 @@ int64_t clockMs() {
   return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
 }
 
-// What the robot is owed after a dropped link is forgotten after this long: someone may have
-// changed the robot on purpose since.
-constexpr int64_t kOwedForMs = 6 * 60 * 60 * 1000;
+const struct { const char* name; Key key; } kKeys[] = {
+    {"soft1", Key::Soft1}, {"soft2", Key::Soft2}, {"soft3", Key::Soft3}, {"up", Key::Up}, {"startStop", Key::StartStop},
+    {"back", Key::Back}, {"down", Key::Down}, {"prog", Key::Prog}, {"enter", Key::Enter}};
 
-class SessionRobot : public agrigate::clean::Robot {
+const char* name(Step s) {
+  static const char* const words[] = {"", "linked", "loggedIn", "ready", "scheduleOff", "scheduleOn", "menu",
+                                      "selected", "startPressed", "answered", "restored", "syncing"};
+  return words[(int)s];
+}
+
+/** The robot as it was last seen. */
+struct Seen {
+  Status status;
+  std::string screen, highlighted;   // its display, and the selected row
+  std::optional<ManualState> manual;
+  std::optional<ChargerState> charger;
+  int progress = -1;
+  bool cancellable = false;
+
+  std::string text() const {   // the same as long as it shows the same
+    std::string t = screen + '\n' + highlighted + '\n' + std::to_string(progress) + (cancellable ? "c" : "") + (status.stopQuestion ? "?" : "") + (status.driving ? ">" : "");
+    if (manual) t += std::to_string(manual->left) + std::to_string(manual->right) + std::to_string(manual->forward);
+    if (charger) t += std::to_string(charger->left) + std::to_string(charger->right);
+    return t;
+  }
+};
+
+/** What the robot does with a connection; [done] is what it did, in a word. */
+using Act = std::function<Result(discovery::Robot&, std::string& done)>;
+
+/** One connection: the robot's own logic on a thread. Every call here is the farm's, but the
+ *  Transport's: those are the robot's. */
+class Connection : private Transport {
  public:
-  explicit SessionRobot(const std::string& pin) : robot_(link_, encryptPin(pin.c_str()), version_) {
-    robot_.lang = Lang::En;
-    link_.send = [this](const Bytes& f) {
-      std::lock_guard<std::mutex> g(mu_);
-      out_.emplace_back(f.begin(), f.end());
-      changed();
-    };
-    auto robotHandler = link_.onData;                 // set by Robot; add a snapshot after it
-    link_.onData = [this, robotHandler](const uint8_t* b, size_t n) {
-      robotHandler(b, n);
-      snapshot();
-    };
-    link_.cancelled = [this] { return cancelGen_.load() == runningGen_.load(); };
-    robot_.onStep = [this](Step st) {
-      snapshot();
-      std::lock_guard<std::mutex> g(mu_);
-      steps_.push_back(stepName(st));
-      changed();
-    };
-    worker_ = std::thread([this] { run(); });
-  }
-
-  ~SessionRobot() override {
-    {
-      std::lock_guard<std::mutex> g(mu_);
-      quit_ = true;
-    }
-    link_.stop();
-    cv_.notify_all();
-    worker_.join();
-  }
-
-  int connect() override {
-    return submit(true, [this] {
-      recall();
-      Result r = robot_.connect();
-      if (r == Result::Ok) connected_ = true;
-      return r;
-    });
-  }
-  int startRoute(char letter, bool dryRun) override {
-    return submit(true, [this, letter, dryRun] { return robot_.startRoute(letter, dryRun); });
-  }
-  int stopRoute() override { return submit(false, [this] { return robot_.stopRoute(); }); }
-  int answerStop(bool finish) override { return submit(false, [this, finish] { return robot_.answerStop(finish); }); }
-  int setPlanning(bool on) override { return submit(true, [this, on] { return robot_.setPlanning(on); }); }
-  int finish() override { return submit(false, [this] { return robot_.finish(); }); }
-
-  int readRoutes() override {
-    return submit(true, [this] {
-      std::vector<std::string> out;
-      Result r = robot_.readRoutes(out);
-      if (r == Result::Ok) {
-        std::string js = "{";
-        for (int i = 0; i < 4; i++) {
-          std::string v;
-          for (char c : out[i]) if (c != '"' && c != '\\' && (unsigned char)c >= 32) v += c;
-          js += std::string(i ? "," : "") + "\"" + char('A' + i) + "\":\"" + v + "\"";
-        }
-        js += "}";
-        std::lock_guard<std::mutex> g(mu_);
-        routes_ = js;
-      }
-      return r;
-    });
-  }
-
-  int input(const std::string& name, bool hold) override {
-    const Key* found = nullptr;
-    for (const auto& k : kKeys)
-      if (name == k.name) found = &k.key;
-    if (!found) return SESSION_UNEXPECTED;
-    const Key key = *found;
-    if (!hold) return submit(false, [this, key] { return robot_.press(key); });
-    int gen = ++holdGen_;
-    return submit(false, [this, key, gen] {
-      uint32_t start = link_.now();
-      robot_.holdBegin(key);
-      // the robot needs a press of some length, also for a quick tap on a touch screen
-      while ((releasedGen_ < gen || link_.now() - start < 80) && robot_.linked() && link_.now() - start < 120000)
-        robot_.driveHold(20);
-      robot_.holdEnd();
-      return Result::Ok;
-    });
-  }
-  void release() override { releasedGen_ = holdGen_.load(); }
-
-  void cancel() override {
-    std::lock_guard<std::mutex> g(mu_);
-    if (busy_) cancelGen_ = cmdGen_;
-  }
-
-  int result() override {
-    std::lock_guard<std::mutex> g(mu_);
-    return busy_ ? SESSION_IN_PROGRESS : result_;
-  }
-  std::string error() override {
-    std::lock_guard<std::mutex> g(mu_);
-    return error_;
-  }
-  void language(const std::string& code) override {
-    std::lock_guard<std::mutex> g(mu_);
-    robot_.lang = langFromCode(code.c_str());
-  }
-  std::string status() override {
-    std::lock_guard<std::mutex> g(mu_);
-    return status_;
-  }
-  std::string routes() override {
-    std::lock_guard<std::mutex> g(mu_);
-    return routes_;
-  }
-  std::string nextStep() override {
-    std::lock_guard<std::mutex> g(mu_);
-    if (steps_.empty()) return "";
-    std::string step = steps_.front();
-    steps_.pop_front();
-    return step;
-  }
-  std::string memory() override {
-    std::lock_guard<std::mutex> g(mu_);
-    return memory_;
-  }
-  void remember(const std::string& memory) override {
-    std::lock_guard<std::mutex> g(mu_);
-    memory_ = remembered_ = memory;
-  }
-
-  void incoming(const uint8_t* data, size_t len) override { link_.feed(data, len); }
-  bool outgoing(std::string& bytes) override {
-    std::lock_guard<std::mutex> g(mu_);
-    if (out_.empty()) return false;
-    bytes = std::move(out_.front());
-    out_.pop_front();
-    return true;
-  }
-  void linkDown() override {
-    link_.down();
-    std::lock_guard<std::mutex> g(mu_);
-    changed();
-  }
-  void wait(int ms) override {
-    std::unique_lock<std::mutex> l(mu_);
-    hostCv_.wait_for(l, std::chrono::milliseconds(ms), [this] { return changes_ != seen_; });
-    seen_ = changes_;
-  }
-
- private:
-  void changed() {   // with mu_ held
-    changes_++;
-    hostCv_.notify_all();
-  }
-
-  int submit(bool cancellable, std::function<Result()> job) {
-    std::lock_guard<std::mutex> g(mu_);
-    if (busy_) return SESSION_IN_PROGRESS;
-    busy_ = true;
-    pendingCancellable_ = cancellable;
-    pendingGen_ = ++cmdGen_;
-    pending_ = std::move(job);
-    cv_.notify_all();
-    return SESSION_OK;
-  }
-
-  // Worker thread, before connecting: what the last session with this robot left to remember.
-  void recall() {
-    std::string text;
-    {
-      std::lock_guard<std::mutex> g(mu_);
-      text = remembered_;
-    }
-    agrigate::Json m = agrigate::Json::parse(text);
-    const std::string& image = m["image"].str();
-    if (image.size() == 18)
-      for (int i = 0; i < 9; i++) version_[i] = (uint8_t)std::stoi(image.substr(i * 2, 2), nullptr, 16);
-    const int64_t at = (int64_t)m["owedAt"].num(0);
-    if (!m["owedPlanning"].isNull() && clockMs() - at >= 0 && clockMs() - at <= kOwedForMs) {
-      owed_ = m["owedPlanning"].str() == "true";
+  /** [memory]: what an earlier one left to remember. */
+  Connection(const std::string& pin, Lang lang, const Json& memory, std::function<void()> wake) : robot_(*this, encryptPin(pin.c_str()), image_), wake_(std::move(wake)) {
+    const std::string& image = memory["image"].str();
+    if (image.size() == 2 * sizeof image_)
+      for (size_t i = 0; i < sizeof image_; i++) image_[i] = (uint8_t)strtol(image.substr(i * 2, 2).c_str(), nullptr, 16);
+    const int64_t at = (int64_t)memory["owedAt"].num(0);
+    if (!memory["owedPlanning"].isNull() && clockMs() - at >= 0 && clockMs() - at <= kOwedForMs) {
+      owed_ = memory["owedPlanning"].isTrue();
       owedAt_ = at;
       robot_.setOwedPlanning(owed_);
     }
+    robot_.lang = lang;
+    const auto received = onData;   // the robot's own; what it shows then is looked at after it
+    onData = [this, received](const uint8_t* data, size_t size) {
+      received(data, size);
+      look();
+    };
+    cancelled = [this] { return cancel_.load(); };
+    robot_.onStep = [this](Step s) {
+      look();
+      tell([&] { news_.steps.push_back(name(s)); });
+    };
+    thread_ = std::thread([this] { run(); });
+  }
+  /** Not with the farm's lock held, unless it [ended]. */
+  ~Connection() override {
+    down();   // what it was doing ends soon
+    quit();
+    thread_.join();
   }
 
-  void snapshot() {   // worker thread
-    bool canCancel = runningCancellable_ && robot_.cancellable();
-    std::string js = statusJson(robot_.status(), robot_.screen, robot_.syncPercent(), canCancel);
+  struct News {
+    std::deque<Bytes> frames;   // for the robot
+    std::vector<std::string> steps;
+    std::optional<Result> result;   // the act is done
+    std::string done, why;
+    std::optional<Seen> seen;
+    Json memory;
+  };
+  News news() {
+    std::lock_guard<std::mutex> lock(mu_);
+    return std::exchange(news_, News());
+  }
+  void act(Act act, bool cancellable) {
+    tell([&] {
+      act_ = std::move(act);
+      cancellable_ = cancellable;
+      cancel_ = false;
+    }, false);
+  }
+  void cancel() { cancel_ = true; }
+  void received(const std::string& data) { tell([&] { inbox_.insert(inbox_.end(), data.begin(), data.end()); }, false); }
+  /** The line is gone: what runs ends soon. */
+  void down() { tell([&] { up_ = false; }, false); }
+  /** It is over; [ended] once the last bytes are in the news. */
+  void quit() { tell([&] { quit_ = true; }, false); }
+  bool ended() const { return ended_; }
+
+ private:
+  // ---- the robot's line
+  bool connect() override { return linkUp(); }   // the host opened it, and closes it
+  void disconnect() override {}
+  bool linkUp() override {
+    std::lock_guard<std::mutex> lock(mu_);
+    return up_;
+  }
+  bool write(const Bytes& frame) override {
+    if (!linkUp()) return false;
+    tell([&] { news_.frames.push_back(frame); });
+    return true;
+  }
+  uint32_t now() override { return (uint32_t)steadyMs(); }
+  void pump(uint32_t ms) override {
+    Bytes data;
+    {
+      std::unique_lock<std::mutex> lock(mu_);
+      changed_.wait_for(lock, std::chrono::milliseconds(ms), [this] { return !inbox_.empty() || !up_ || quit_ || act_; });
+      data.swap(inbox_);
+    }
+    if (!data.empty()) onData(data.data(), data.size());
+  }
+
+  // ---- its thread
+  void run() {
+    for (;;) {
+      Act act;
+      {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (quit_) break;
+        act = std::exchange(act_, nullptr);
+      }
+      if (!act) {
+        robot_.idle(50);
+        continue;
+      }
+      robot_.clearCancel();
+      acting_ = true;
+      look();   // it can be cancelled from now on
+      std::string done;
+      const Result r = act(robot_, done);
+      acting_ = false;
+      look();
+      std::string why = r == Result::Ok ? "" : resultText(r, robot_.lang);
+      const std::string& more = robot_.lastError();   // the first line: after it is the screen
+      if (r != Result::Ok && !more.empty()) why += ": " + more.substr(0, more.find('\n'));
+      tell([&] {
+        news_.result = r;
+        news_.done = done;
+        news_.why = why;
+      });
+    }
+    robot_.disconnect();
+    wake_();
+    ended_ = true;
+  }
+
+  /** Looks at the robot: what changed is news. */
+  void look() {
+    Seen s;
+    const Screen& screen = robot_.screen;
+    s.status = robot_.status();
+    s.screen = screen.text();
+    if (screen.isManual()) s.manual = screen.manual();
+    if (screen.isCharger()) s.charger = screen.charger();
+    if (!s.manual && !s.charger) s.highlighted = screen.highlighted();   // there the boxes are settings
+    s.progress = robot_.syncPercent();
+    s.cancellable = acting_ && cancellable_ && robot_.cancellable();
     if (robot_.owedPlanning() != owed_) {
       owed_ = robot_.owedPlanning();
       owedAt_ = clockMs();
     }
-    std::string memory = "{";
-    if (version_[0]) {
+    Json memory = Json::object({});
+    if (image_[0]) {
       static const char* const hex = "0123456789abcdef";
-      memory += "\"image\":\"";
-      for (uint8_t b : version_) memory += std::string(1, hex[b >> 4]) + hex[b & 15];
-      memory += "\"";
+      std::string image;
+      for (uint8_t b : image_) image += {hex[b >> 4], hex[b & 15]};
+      memory.set("image", image);
     }
-    if (owed_ >= 0)
-      memory += std::string(memory.size() > 1 ? "," : "") + "\"owedPlanning\":" + boolJson(owed_ != 0) + ",\"owedAt\":" + std::to_string(owedAt_);
-    memory += "}";
-    std::lock_guard<std::mutex> g(mu_);
-    if (js != status_ || memory != memory_) changed();
-    status_ = js;
-    memory_ = memory;
+    if (owed_ >= 0) {
+      memory.set("owedPlanning", owed_ != 0);
+      memory.set("owedAt", owedAt_);
+    }
+    const std::string shows = s.text(), keeps = memory.dump();
+    if (shows == shows_ && keeps == keeps_) return;
+    tell([&] {
+      if (shows != shows_) news_.seen = std::move(s);
+      if (keeps != keeps_) news_.memory = std::move(memory);
+    });
+    shows_ = shows;
+    keeps_ = keeps;
   }
 
-  void run() {   // worker thread
-    for (;;) {
-      std::function<Result()> job;
-      {
-        std::lock_guard<std::mutex> g(mu_);
-        if (quit_) break;
-        if (pending_) {
-          job.swap(pending_);
-          runningGen_ = pendingGen_;
-          runningCancellable_ = pendingCancellable_;
-        }
-      }
-      if (!job) {
-        robot_.idle(50);   // keep-alive while connected and idle
-        continue;
-      }
-      robot_.clearCancel();
-      Result r = job();
-      runningCancellable_ = false;
-      snapshot();
-      std::string why = r == Result::Ok ? "" : resultText(r, robot_.lang);
-      if (r != Result::Ok && !robot_.lastError().empty()) why += ": " + robot_.lastError();
-      std::lock_guard<std::mutex> g(mu_);
-      result_ = code(r);
-      error_ = why;
-      busy_ = false;
-      changed();
+  /** Changes what both threads share; [out]: there is news for the farm. */
+  template <class Change>
+  void tell(Change change, bool out = true) {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      change();
     }
-    if (connected_) robot_.disconnect();
+    if (out) wake_();
+    else changed_.notify_all();
   }
-
-  HostLink link_;
-  uint8_t version_[9] = {0};
-  discovery::Robot robot_;
 
   std::mutex mu_;
-  std::condition_variable cv_, hostCv_;   // for the worker (a command, quit), for the host (wait)
-  std::function<Result()> pending_;
-  std::deque<std::string> out_, steps_;
-  int result_ = SESSION_OK;
-  unsigned changes_ = 0, seen_ = 0;
-  bool busy_ = false, quit_ = false, connected_ = false;
-  int owed_ = -1;        // worker thread: the planning the robot is owed, and since when
+  std::condition_variable changed_;
+  Bytes inbox_;
+  Act act_;
+  News news_;
+  bool up_ = true, quit_ = false;
+  std::atomic<bool> cancellable_{false}, cancel_{false}, ended_{false};
+
+  // its thread's
+  uint8_t image_[9] = {0};
+  discovery::Robot robot_;
+  bool acting_ = false;
+  int owed_ = -1;   // the schedule the robot is owed, and since when
   int64_t owedAt_ = 0;
-  std::atomic<int> holdGen_{0}, releasedGen_{0};   // a hold runs until its number is released
-  // cancel() marks the command with this number (0 = none yet): only that one stops
-  int pendingGen_ = 0, cmdGen_ = 0;
-  std::atomic<int> runningGen_{-1}, cancelGen_{0};
-  bool pendingCancellable_ = false;
-  bool runningCancellable_ = false;   // worker thread: the running command takes cancel()
-  std::string status_ = "{}", error_, routes_ = "{}", memory_ = "{}", remembered_;
-  std::thread worker_;
+  std::string shows_, keeps_;
+  const std::function<void()> wake_;
+  std::thread thread_;
+};
+
+Json bluetooth() {
+  return Json::object({{"prefix", kBle.addressPrefix},
+                       {"ble", Json::object({{"service", kBle.service}, {"rx", kBle.rx}, {"tx", kBle.tx}})},
+                       {"classic", Json::object({{"service", kSppService}})}});
+}
+
+class Discovery : public Source {
+ public:
+  Discovery(const Driver& d, const Settings& s) : Source(d, rarely(s)), memory_(Json::parse(s.memory)) {
+    rest_ = {kReadMs, kReadMs};
+    lineWait_ = {kAgainMs, kAgainMs};
+    Machine m;
+    m.id = s.address.empty() ? s.id : s.address;
+    m.name = s.name;
+    m.kind = Kind::ManureRobot;
+    m.can = {"refresh", "start", "stop", "schedule", "answer", "routes", "panel"};
+    m.cleaning.emplace();
+    const Json& seen = memory_["seen"];   // the last time, until it is read again
+    if (!seen["schedule"].isNull()) m.cleaning->schedule = seen["schedule"].isTrue();
+    m.cleaning->nextRun = seen["nextRun"].str();
+    m.cleaning->batteryVolt = seen["batteryVolt"].number();
+    report_.updated = (int64_t)seen["at"].num(0);
+    for (const char* id : {"A", "B", "C", "D"}) {
+      const auto named = s.routes.find(id);
+      m.cleaning->routes.push_back({id, named == s.routes.end() ? "" : named->second, memory_["runs"][id].str()});
+    }
+    machines.push_back(m);
+  }
+
+  Report report(What) const override { return report_; }
+  bool online() const override { return report_.tried && report_.fault == Fault::None; }
+  bool isMachine() const override { return true; }
+
+  void command(const std::shared_ptr<Command>& c) override {
+    const std::string& what = c->what;
+    const size_t slash = what.find('/');
+    const std::string first = what.substr(0, slash), rest = slash == std::string::npos ? "" : what.substr(slash + 1);
+    if (c->method == "GET") return what == "panel" ? watch(c) : unknown(*c);
+    if (what == "refresh") return add({c, [](discovery::Robot&, std::string& done) { done = "read"; return Result::Ok; }});
+    if (what == "cancel") return cancel(*c);
+    if (what == "stop") return stopRoute(c);
+    if (first == "routes") return route(c, rest);
+    if (first == "panel") return key(c, rest);
+    if (first == "schedule" && (rest == "on" || rest == "off")) {
+      const bool on = rest == "on";
+      return add({c, [on](discovery::Robot& r, std::string& done) {
+        done = on ? "scheduleOn" : "scheduleOff";
+        return r.setPlanning(on);
+      }});
+    }
+    if (first == "answer" && (rest == "yes" || rest == "no")) {   // never without the user: yes drives on
+      const bool finish = rest == "yes";
+      return add({c, [finish](discovery::Robot& r, std::string& done) {
+        done = finish ? "continued" : "ended";
+        return r.answerStop(finish);
+      }, false});
+    }
+    unknown(*c);
+  }
+
+ protected:
+  void start(What) override { add({nullptr, [](discovery::Robot&, std::string&) { return Result::Ok; }}); }
+
+  // ---- the line
+  Json line() override {
+    if (robot_ || !wanted()) return Json();
+    Json l = bluetooth();
+    l.set("kind", "bluetooth");
+    l.set("address", known(settings.address));
+    return l;
+  }
+  void connected() override {
+    phase_ = Phase::Greeting;
+    robot_ = std::make_unique<Connection>(settings.password, settings.language == "nl" ? Lang::Nl : Lang::En, memory_, wake);
+    robot_->act([](discovery::Robot& r, std::string&) { return r.connect(); }, true);
+  }
+  void disconnected() override {
+    if (robot_) robot_->down();
+    else missed(trouble());
+  }
+  void incoming(const std::string& data) override {
+    if (robot_) robot_->received(data);
+  }
+
+  void tick() override {
+    if (robot_) {
+      const bool ended = robot_->ended();   // before its last news
+      hear(robot_->news());
+      if (ended) {
+        robot_.reset();
+        if (open()) hangUp();
+      }
+    }
+    if (robot_ && phase_ == Phase::Ready) {
+      if (!open()) {
+        leave();
+      } else if (!tasks_.empty()) {
+        phase_ = Phase::Acting;
+        seen_.cancellable = tasks_.front().cancellable;
+        robot_->act(tasks_.front().act, tasks_.front().cancellable);
+      } else if (!wanted()) {
+        phase_ = Phase::Leaving;
+        robot_->act([](discovery::Robot& r, std::string&) { return r.finish(); }, false);
+      }
+    }
+    showRunning();
+    showPanel();
+  }
+
+  // ---- the end: the robot is put back first
+  void goodbye() override {
+    askedAt_ = stoppedAt_ = 0;
+    watchers_.clear();
+    if (hold_) hold_->until = 0;
+    const bool acting = phase_ == Phase::Acting && !tasks_.empty();
+    if (robot_ && (acting || phase_ == Phase::Greeting)) robot_->cancel();
+    tasks_.erase(tasks_.begin() + (acting ? 1 : 0), tasks_.end());
+  }
+  bool left() const override { return !robot_; }
+
+ private:
+  struct Task {
+    std::shared_ptr<Command> from;   // null: the source's own read, or a held key
+    Act act;
+    bool cancellable = true;
+    std::function<void()> then = nullptr;   // what is known once it went well
+    bool key = false;
+    std::vector<std::string> steps = {};
+  };
+  struct Hold {
+    std::string key;
+    std::atomic<int64_t> until;   // steadyMs()
+    const int64_t since = steadyMs();
+  };
+
+  static Settings rarely(Settings s) {
+    if (s.refreshMs) s.refreshMs = std::max(s.refreshMs, kReadMs);
+    return s;
+  }
+  static void unknown(Command& c) { c.refuse(404, "notFound", "a manure robot has no " + c.what); }
+
+  bool watched() const { return askedAt_ && now - askedAt_ < kWatchedMs; }
+  bool wanted() const { return !tasks_.empty() || watched() || (stoppedAt_ && seen_.status.stopQuestion && now - stoppedAt_ < kQuestionMs); }
+  bool connectedNow() const { return robot_ && phase_ != Phase::Greeting && phase_ != Phase::Gone; }
+  void add(Task t) { tasks_.push_back(std::move(t)); }
+
+  // ---- commands
+  void route(const std::shared_ptr<Command>& c, const std::string& what) {
+    if (what == "read") {   // looks in the robot's menu, with the schedule off for a moment
+      const auto runs = std::make_shared<std::vector<std::string>>();
+      return add({c, [runs](discovery::Robot& r, std::string& done) {
+        done = "read";
+        return r.readRoutes(*runs);
+      }, true, [this, runs] {
+        std::vector<Route>& routes = machines.front().cleaning->routes;
+        for (size_t i = 0; i < routes.size() && i < runs->size(); i++) routes[i].runs = (*runs)[i];
+        remember();
+      }});
+    }
+    const char letter = what.empty() ? 0 : (char)toupper((unsigned char)what[0]);
+    const std::string then = what.size() > 2 && what[1] == '/' ? what.substr(2) : "";
+    if (letter < 'A' || letter > 'D' || (then != "start" && then != "check" && then != "button")) return unknown(*c);
+    const bool check = then == "check", button = then == "button";
+    add({c, [letter, check, button](discovery::Robot& r, std::string& done) {
+      if (button && r.drivingRoute()) {   // a route's button while a route runs is a safety stop
+        done = "stopped";
+        return r.stopRoute();
+      }
+      if (button && r.stopQuestion()) {   // it was stopped, and asks
+        done = "stopped";
+        return Result::Ok;
+      }
+      done = check ? "checked" : "started";
+      return r.startRoute(letter, check);
+    }, true, [this] { stoppedAt_ = now; }});
+  }
+
+  /** A safety stop; a start that did not get to starting is called off. */
+  void stopRoute(const std::shared_ptr<Command>& c) {
+    bool calledOff = false;
+    for (size_t i = tasks_.size(); i-- > 0;) {
+      const Task& t = tasks_[i];
+      if (!t.from || t.from->what.rfind("routes/", 0) != 0) continue;
+      calledOff = true;
+      if (i == 0 && phase_ == Phase::Acting) {
+        robot_->cancel();
+        continue;
+      }
+      end(t, Result::Cancelled, "", resultText(Result::Cancelled, Lang::En));
+      tasks_.erase(tasks_.begin() + (long)i);
+    }
+    add({c, [calledOff](discovery::Robot& r, std::string& done) {
+      done = "stopped";
+      const Result result = r.stopQuestion() ? Result::Ok : r.stopRoute();
+      return result == Result::Busy && calledOff ? Result::Ok : result;
+    }, false, [this] { stoppedAt_ = now; }});
+  }
+
+  void cancel(Command& c) {
+    if (tasks_.empty()) return c.refuse(409, "busy", "there is nothing to cancel");
+    if (phase_ == Phase::Acting && robot_) {
+      if (!tasks_.front().cancellable || !seen_.cancellable) return c.refuse(409, "busy", "it is too late to cancel it");
+      robot_->cancel();
+    } else {
+      end(tasks_.front(), Result::Cancelled, "", "cancelled");
+      tasks_.pop_front();
+      if (tasks_.empty() && robot_ && phase_ == Phase::Greeting) robot_->cancel();
+      else if (tasks_.empty() && !robot_) hangUp();
+    }
+    c.done("cancelling");
+  }
+
+  // ---- the panel
+  void watch(const std::shared_ptr<Command>& c) {
+    askedAt_ = now;
+    if (!panelFault_.empty()) return c->refuse(502, "unreachable", std::exchange(panelFault_, ""));
+    watchers_.push_back({c, now + c->waitMs});
+    showPanel();
+  }
+
+  Json panel() const {
+    Json keys = Json::array();
+    for (const auto& k : kKeys) keys.add(k.name);
+    const auto on = [](int v) { return v < 0 ? Json() : Json(v != 0); };
+    const bool there = connectedNow();
+    const auto& m = seen_.manual;
+    const auto& c = seen_.charger;
+    return tagged(Json::object({
+        {"connected", there}, {"progress", seen_.progress < 0 || there ? Json() : Json(seen_.progress)}, {"screen", there ? Json(seen_.screen) : Json()},
+        {"highlighted", there ? known(seen_.highlighted) : Json()}, {"language", known(seen_.status.language)}, {"keys", keys},
+        {"manual", there && m ? Json::object({{"left", on(m->left)}, {"right", on(m->right)}, {"forward", on(m->forward)}}) : Json()},
+        {"charger", there && c ? Json::object({{"left", c->left != 0}, {"right", c->right != 0}, {"volt", number(c->volt)}, {"amp", number(c->amp)}}) : Json()}}));
+  }
+  static Json number(const std::string& shown) { return shown.empty() ? Json() : Json(strtod(shown.c_str(), nullptr)); }
+
+  void showPanel() {
+    if (watchers_.empty()) return;
+    askedAt_ = now;
+    const Json p = panel();
+    for (size_t i = watchers_.size(); i-- > 0;) {
+      Watcher& w = watchers_[i];
+      if (p["tag"].str() == w.from->tag && !due(w.until)) continue;
+      w.from->answered(200, p);
+      news = true;
+      watchers_.erase(watchers_.begin() + (long)i);
+    }
+  }
+
+  void key(const std::shared_ptr<Command>& c, const std::string& what) {
+    const size_t slash = what.find('/');
+    const std::string named = what.substr(0, slash), how = slash == std::string::npos ? "" : what.substr(slash + 1);
+    const auto k = std::find_if(std::begin(kKeys), std::end(kKeys), [&named](const auto& k) { return named == k.name; });
+    if (k == std::end(kKeys) || !(how.empty() || how == "down" || how == "up")) return unknown(*c);
+    if (!connectedNow()) return c->refuse(409, "busy", "the panel is not open");
+    askedAt_ = now;
+    const Key key = k->key;
+    if (how.empty()) return add({c, [key](discovery::Robot& r, std::string& done) { done = "pressed"; return r.press(key); }, false, nullptr, true});
+    const bool same = hold_ && hold_->key == named && hold_->until > steadyMs();
+    if (how == "up" || (hold_ && !same)) {
+      if (hold_) hold_->until = 0;
+      if (how == "up") return c->done("up");
+    }
+    if (same) {
+      hold_->until = steadyMs() + kKeyMs;
+      return c->done("down");
+    }
+    hold_ = std::make_shared<Hold>();
+    hold_->key = named;
+    hold_->until = steadyMs() + kKeyMs;
+    // held as on the robot itself: in manual control it drives while a key is down
+    add({nullptr, [key, hold = hold_](discovery::Robot& r, std::string&) {
+      const int64_t start = steadyMs();
+      if (start - hold->since > kKeyMs) return Result::Ok;   // something else took its time: too late to press it now
+      r.holdBegin(key);
+      while ((hold->until > steadyMs() || steadyMs() - start < 80) && r.linked()) r.driveHold(20);   // the robot needs a press of some length
+      r.holdEnd();
+      return Result::Ok;
+    }, false, nullptr, true});
+    c->done("down");
+  }
+
+  // ---- what the connection says
+  void hear(Connection::News n) {
+    for (const Bytes& f : n.frames)
+      if (open()) sendBytes(std::string(f.begin(), f.end()));
+    if (!n.memory.isNull()) {
+      for (const char* what : {"runs", "seen"})
+        if (!memory_[what].isNull()) n.memory.set(what, memory_[what]);
+      memory_ = std::move(n.memory);
+      keep(memory_);
+    }
+    if (!tasks_.empty())
+      for (const std::string& s : n.steps)
+        if (tasks_.front().steps.empty() || tasks_.front().steps.back() != s) tasks_.front().steps.push_back(s);   // "syncing", again for every part
+    if (n.seen) {
+      seen_ = std::move(*n.seen);
+      if (phase_ == Phase::Ready) look();
+    }
+    if (!n.result) return;
+    const Result r = *n.result;
+    switch (phase_) {
+      case Phase::Greeting:
+        if (r == Result::Ok) {
+          report_.tried = true;
+          report_.fault = Fault::None;
+          report_.message.clear();
+          tries_ = 0;
+          whys_.clear();
+          phase_ = Phase::Ready;
+          look();
+          return;
+        }
+        if (r == Result::ConnectFailed) missed(n.why);
+        else if (r != Result::Cancelled) giveUp(r == Result::PinRejected ? Fault::LoginRejected : Fault::Unexpected, n.why);
+        return leave();
+      case Phase::Acting: {
+        phase_ = Phase::Ready;
+        look();
+        if (tasks_.empty()) return;
+        const Task t = std::move(tasks_.front());
+        tasks_.pop_front();
+        if (r == Result::Ok && t.then) t.then();
+        return end(t, r, n.done, n.why);
+      }
+      case Phase::Leaving:
+        phase_ = Phase::Ready;
+        if (!wanted()) leave();   // else it goes on
+        return;
+      default: return;
+    }
+  }
+
+  void leave() {
+    if (phase_ == Phase::Gone) return;
+    phase_ = Phase::Gone;
+    robot_->quit();
+    remember();
+  }
+
+  /** The machine as the robot shows it now, once nothing runs that changes it for a moment. */
+  void look() {
+    const Status& s = seen_.status;
+    Machine m = machines.front();
+    Cleaning& c = *m.cleaning;
+    if (s.planning >= 0) c.schedule = s.planning == 1;   // while it drives it does not show it
+    if (!s.nextRide.empty() || !s.busy) c.nextRun = s.nextRide;
+    if (s.batteryMv >= 0) c.batteryVolt = s.batteryMv / 1000.0;
+    c.activity = s.action;
+    c.route = s.driving ? s.route : "";
+    c.finishRoute = s.stopQuestion;
+    m.state = s.driving ? State::Working : s.stopQuestion ? State::Assistance : s.busy ? State::Unknown : State::Idle;
+    report_.updated = now;
+    news = true;
+    if (machines.front().state == State::Unknown) machines = {std::move(m)};   // not known before: no event
+    else put({std::move(m)});
+  }
+
+  /** For the next time: what it showed last, and what its routes are made of. */
+  void remember() {
+    const Cleaning& c = *machines.front().cleaning;
+    Json runs = Json::object({}), all = Json::object({});
+    for (const Route& r : c.routes) runs.set(r.id.c_str(), r.runs);
+    for (const char* what : {"image", "owedPlanning", "owedAt"})
+      if (!memory_[what].isNull()) all.set(what, memory_[what]);
+    all.set("runs", runs);
+    all.set("seen", Json::object({{"schedule", c.schedule ? Json(*c.schedule) : Json()}, {"nextRun", known(c.nextRun)}, {"batteryVolt", c.batteryVolt}, {"at", report_.updated}}));
+    memory_ = std::move(all);
+    keep(memory_);
+  }
+
+  void end(const Task& t, Result r, const std::string& done, const std::string& why) {
+    news = true;
+    if (!t.from) {
+      if (t.key) return;
+      found.machines = machines;
+      if (r == Result::Ok) Source::done();
+      else if (r == Result::Cancelled) drop();
+      else fail(r == Result::ConnectFailed ? Fault::Unreachable : Fault::Unexpected, why);
+      return;
+    }
+    switch (r) {
+      case Result::Ok: return t.from->done(done.c_str());
+      case Result::Busy: return t.from->refuse(409, "busy", why);
+      case Result::Cancelled: return t.from->refuse(409, "cancelled", why);
+      case Result::ConnectFailed: return t.from->refuse(502, "unreachable", why);
+      case Result::PinRejected: return t.from->refuse(502, "loginRejected", why);
+      case Result::StartedNoAnswer: return t.from->refuse(502, "noConfirmation", why);
+      default: return t.from->refuse(502, "unexpected", why);
+    }
+  }
+
+  /** No connection, this time. */
+  void missed(const std::string& why) {
+    if (std::find(whys_.begin(), whys_.end(), why) == whys_.end()) whys_.push_back(why);
+    if (++tries_ < kTries) return;
+    std::string all;
+    for (const std::string& w : whys_) all += (all.empty() ? "" : "; ") + w;
+    giveUp(Fault::Unreachable, all);
+  }
+
+  void giveUp(Fault fault, const std::string& why) {
+    report_.tried = true;
+    report_.fault = fault;
+    report_.message = why;
+    const Result r = fault == Fault::Unreachable ? Result::ConnectFailed : fault == Fault::LoginRejected ? Result::PinRejected : Result::Unexpected;
+    for (const Task& t : std::exchange(tasks_, {})) end(t, r, "", why);
+    for (const Watcher& w : watchers_) w.from->refuse(502, agrigate::name(fault), why);
+    if (watchers_.empty() && watched()) panelFault_ = why;   // for who asks next
+    watchers_.clear();
+    whys_.clear();
+    tries_ = 0;
+    askedAt_ = stoppedAt_ = 0;
+    news = true;
+  }
+
+  void showRunning() {
+    std::optional<Running> now;
+    if (!tasks_.empty() && !tasks_.front().key) {
+      const Task& t = tasks_.front();
+      now.emplace();
+      now->what = t.from ? t.from->what : "refresh";
+      now->steps = t.steps;
+      if (seen_.progress >= 0 && robot_ && phase_ == Phase::Greeting) now->progress = seen_.progress;
+      now->cancellable = phase_ != Phase::Acting || !robot_ || (t.cancellable && seen_.cancellable);
+    }
+    std::optional<Running>& shown = machines.front().running;
+    if ((now ? json(*now) : Json()).dump() == (shown ? json(*shown) : Json()).dump()) return;
+    shown = std::move(now);
+    news = true;
+  }
+
+  enum class Phase { Greeting, Ready, Acting, Leaving, Gone };   // of the connection
+  struct Watcher {
+    std::shared_ptr<Command> from;
+    int64_t until;
+  };
+
+  std::unique_ptr<Connection> robot_;
+  Phase phase_ = Phase::Gone;
+  std::deque<Task> tasks_;     // the first is under way once there is a connection
+  Seen seen_;
+  Report report_;
+  Json memory_;
+  int tries_ = 0;              // to connect, and what went wrong in them
+  std::vector<std::string> whys_;
+  std::vector<Watcher> watchers_;
+  std::string panelFault_;
+  int64_t askedAt_ = 0, stoppedAt_ = 0;   // for the panel; a route was stopped
+  std::shared_ptr<Hold> hold_;
 };
 
 }  // namespace
 
-agrigate::clean::Robot* discoveryRobot(const std::string& pin) { return new SessionRobot(pin); }
+extern const Driver discovery;
+const Driver discovery = {"discovery", "Lely Discovery", {Machines}, "bluetooth", 0, "pin", false, make<Discovery>, bluetooth};
 
-std::string discoveryJson() {
-  using agrigate::Json;
-  Json links = Json::array();
-  links.add(Json::object({{"kind", "ble-serial"}, {"service", kBle.service}, {"rx", kBle.rx}, {"tx", kBle.tx},
-                          {"addressPrefix", kBle.addressPrefix}}));
-  links.add(Json::object({{"kind", "bt-serial"}, {"service", kSppService}, {"addressPrefix", kBle.addressPrefix}}));
-  return Json::object({{"id", "discovery"}, {"name", "Discovery"}, {"links", std::move(links)}}).dump();
-}
-
-int32_t discovery_encrypt_pin(const char* pin, uint8_t* out, int32_t size) {
-  Bytes b = encryptPin(pin ? pin : "");
-  if (out) memcpy(out, b.data(), b.size() < (size_t)size ? b.size() : (size_t)size);
-  return (int32_t)b.size();
-}
+}  // namespace agrigate

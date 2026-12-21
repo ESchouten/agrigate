@@ -186,6 +186,6 @@ class T4c : public HttpSource {
 
 }  // namespace
 
-extern const Driver t4c{"t4c", "T4C", {Machines, Animals, Presence}, "http", 6969, false, make<T4c>};
+extern const Driver t4c{"t4c", "T4C", {Machines, Animals, Presence}, "http", 6969, "userOrKey", false, make<T4c>};
 
 }  // namespace agrigate

@@ -44,10 +44,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e python cryptography pyyaml jsonschema
-      - name: Every driver's own tests (against its simulated robot or server) and the farm service's, side by side
+      - name: Every driver's own tests (against its simulated robot or server), the farm's, its service's and the command line's, side by side
         run: |
           export AGRIGATE_CORE_LIB="$(python python/agrigate/build_core.py)"
-          ls drivers/*/tests/test_*.py tests/test_farm*.py | xargs -P 4 -n 1 python
+          ls drivers/*/tests/test_*.py tests/test_farm*.py tests/test_command_line.py | xargs -P 4 -n 1 python
 
   firmware:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.firmware == 'true') }}

@@ -18,6 +18,14 @@ const char* name(Event e) {
   return words[(int)e];
 }
 
+std::optional<Event> event(const std::string& word) {
+  for (int i = 0; i <= (int)Event::AlarmRaised; i++)
+    if (word == name((Event)i)) return (Event)i;
+  return {};
+}
+
+Sighting sighting(const Json& animal) { return {animal["number"].str(), animal["name"].str(), animal["responder"].str()}; }
+
 Place& Places::at(const std::string& id, Kind kind) {
   for (Place& p : all)
     if (p.id == id) return p;

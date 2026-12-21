@@ -4,7 +4,8 @@ The machines and animals of a farm behind one open API, whatever their make.
 
 | | What | Use it with | More |
 |---|---|---|---|
-| **Manure robots** | Routes, schedule, manual driving | Agrigate Clean: apps (Android, iOS, desktop), physical buttons, web page, Python | [Guide and install](docs/clean/README.md) |
+| **Manure robots** | Routes, schedule, manual driving | Agrigate Clean: apps (Android, iOS, desktop), physical buttons, web page | [Guide and install](docs/clean/README.md) |
+| | The same from a program | HTTP, Python, C++ | [The API](docs/farm/API.md#tell-a-machine-what-to-do) |
 | **Milking robots, gates** | State, alarms, figures, and which animal is in them right now (read only) | HTTP, Python, C++ | [The API](docs/farm/API.md) |
 | **The herd** | Numbers, lactation, reproduction, where each animal was read last (read only) | HTTP, Python, C++ | [The API](docs/farm/API.md) |
 
@@ -22,6 +23,7 @@ The machines and animals of a farm behind one open API, whatever their make.
 | Fullwood M²erlin | Milking robots, which cow is in them as it happens, the herd | The farm's FULLSENSE server on the local network | [`fullsense`](drivers/fullsense/API.md) |
 | GEA selection gate (Autoselect) | Which cow passes the gate, as it happens (experimental) | Read along on the computer that runs DairyPlan C21 | [`vc3`](drivers/vc3/API.md) |
 | GEA DairyPlan C21 | The herd (experimental) | Its file, on the computer that runs it | [`dairyplan`](drivers/dairyplan/API.md) |
+| Agrigate | Everything another one knows, and its commands | The local network | [`agrigate`](drivers/agrigate/src) |
 
 The `discovery`, `t4c` and `astronaut` drivers were checked on real farms; the FULLSENSE driver on
 answers saved from a real server, the VC3 driver on a capture from a real farm, the DairyPlan driver
@@ -36,7 +38,7 @@ only on a file made up from its layout (see each driver's page).
   [releases of its own](https://github.com/ESchouten/agrigate/releases/tag/farm)
   ([how](docs/farm/API.md#on-windows)).
 - Anywhere else the farm runs from this repository with Python: `pip install -e python`, then
-  `agrigate drivers` ([docs/farm](docs/farm/README.md)).
+  `agrigate --help` ([docs/farm](docs/farm/README.md)).
 
 ## How it fits together
 
@@ -48,11 +50,11 @@ microcontroller, and a new make is one file: [docs/DRIVERS.md](docs/DRIVERS.md).
 | Folder | What |
 |---|---|
 | `api/` | The API's description, and the check that holds an answer against it |
-| `core/` | The core: `agrigate.h` (a farm: its API and the host's side) on `src/`; `clean_c.h` on `session_c.h` (a manure robot) |
+| `core/` | The core: `agrigate.h` (a farm: its API and the host's side) on `src/`; `clean_c.h` on `session_c.h` (a manure robot, for the apps) |
 | `drivers/` | One folder per robot type or server software: everything specific to it |
 | `firmware/` | The M5Stack buttons (PlatformIO) |
 | `native/` | The apps: shared Kotlin, Compose for Android and desktop, SwiftUI for iOS ([README](native/README.md)) |
-| `python/` | The Python library and command line `agrigate`, `clean.py` (a manure robot), and `farm_app.py`, the farm service as a Windows program |
+| `python/` | The Python library and command line `agrigate`, and `farm_app.py`, the farm service as a Windows program |
 | `docs/` | [Manure robots](docs/clean/README.md), [reading the farm](docs/farm/README.md), [a new driver](docs/DRIVERS.md) |
 | `tools/` | Build secrets |
 
@@ -62,7 +64,7 @@ microcontroller, and a new make is one file: [docs/DRIVERS.md](docs/DRIVERS.md).
 python3 tools/secrets.py                          # once: build secrets from ~/.scraper-control/secrets
 cd firmware && pio run -e m5stack-core -t upload  # the buttons (USB the first time)
 cd native && ./gradlew :composeApp:run            # the desktop app (see native/README.md)
-cd python && pip install -e . && python clean.py --scan
+cd python && pip install -e . && agrigate scan
 ```
 
 Without build secrets everything builds and the tests pass, but a real robot may refuse to
@@ -76,6 +78,7 @@ python3 tests/test_firmware.py                    # the buttons' firmware on a c
 for t in drivers/*/tests/test_*.py; do python3 $t; done  # each driver against its simulated robot or server
 python3 tests/test_farm.py                        # several sources as one farm
 python3 tests/test_farm_server.py                 # the farm service with made-up sources
+python3 tests/test_command_line.py                # the command line
 python3 tests/test_farm_app.py                    # the farm service as a Windows program: its settings and updates
 cd native && ./gradlew :shared:jvmTest :composeApp:jvmTest
 ```

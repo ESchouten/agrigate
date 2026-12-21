@@ -21,7 +21,8 @@ class HttpSource : public Source {
  protected:
   using Answer = std::function<void(const Json&)>;
 
-  /** Asks for a login and sets [headers] from the answer, or fails with LoginRejected. */
+  /** Asks for a login and sets [headers] from the answer, or fails with LoginRejected. Without anything
+   *  to ask (a key the user gave) it sets them itself. */
   virtual void login() = 0;
   virtual void readMachines() {}
   virtual void readAnimals() {}
@@ -38,6 +39,8 @@ class HttpSource : public Source {
 
   /** Sent with every request: the login, set by the driver. */
   std::map<std::string, std::string> headers;
+  /** One request to this server, as the host does it: for aside(). */
+  Json request(const std::string& method, const std::string& path, const std::string& body, int timeoutMs) const;
   /** The WebSocket at [path] of this server, for line(). */
   Json webSocket(const char* path) const;
 
@@ -56,7 +59,7 @@ class HttpSource : public Source {
   std::deque<Request> queue_;
   std::function<void()> read_;   // the read that runs, again after a new login
   std::string leftOut_;
-  bool loggingIn_ = false, retried_ = false;
+  bool loggingIn_ = false, in_ = false, retried_ = false;
 };
 
 }  // namespace agrigate

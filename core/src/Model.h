@@ -28,6 +28,28 @@ struct Milking {
   std::optional<double> kg, count, failed;
 };
 
+/** One of a manure robot's routes: [runs] is what it consists of, as the robot shows it ("1 2 3"). */
+struct Route {
+  std::string id, name, runs;
+};
+
+/** What a manure robot shows of itself. */
+struct Cleaning {
+  std::optional<bool> schedule;   // whether it runs its routes by itself, on its own times
+  std::string nextRun, route, activity;   // [route]: the one that runs now
+  std::optional<double> batteryVolt;
+  bool finishRoute = false;   // it asks whether to finish the route that was stopped
+  std::vector<Route> routes;
+};
+
+/** The command a machine carries out now. */
+struct Running {
+  std::string what;   // as in the API's path: "routes/A/start"
+  std::vector<std::string> steps;   // those it took, by the driver's names
+  std::optional<double> progress;   // of a long step, in percent
+  bool cancellable = false;
+};
+
 struct Machine {
   std::string id;   // the source's own
   std::string name, group;
@@ -37,6 +59,15 @@ struct Machine {
   int64_t stateSince = 0, lastVisit = 0;
   std::vector<Alarm> alarms;
   std::optional<Milking> milking;
+  std::optional<Cleaning> cleaning;
+
+  /** What it can be told to do (the API's words); none: it is only read. */
+  std::vector<std::string> can;
+  std::optional<Running> running;
+
+  // of a source that knows several, where that differs from the source's own
+  bool online = true;
+  std::optional<int64_t> updated;
 };
 
 // ---- animals
@@ -81,7 +112,15 @@ const char* name(Kind k);
 const char* name(State s);
 Json json(const Alarm& a);
 Json json(const Milking& m);
+Json json(const Cleaning& c);
+Json json(const Running& r);
 /** Without her lists of events ([lists] false) as a machine or an event names her. */
 Json json(const Animal& a, bool lists);
+
+// ---- and back, as another Agrigate gives them: a word that is not known here is Unknown
+State state(const std::string& word);
+Alarm alarm(const Json& j);
+Machine machine(const Json& j);
+Animal animal(const Json& j);
 
 }  // namespace agrigate

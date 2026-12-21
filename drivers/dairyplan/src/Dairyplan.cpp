@@ -77,6 +77,6 @@ class Dairyplan : public FileSource {
 
 }  // namespace
 
-extern const Driver dairyplan{"dairyplan", "GEA DairyPlan C21", {Animals}, "file", 0, false, make<Dairyplan>};
+extern const Driver dairyplan{"dairyplan", "GEA DairyPlan C21", {Animals}, "file", 0, "none", false, make<Dairyplan>};
 
 }  // namespace agrigate

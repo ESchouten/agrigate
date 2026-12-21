@@ -48,8 +48,8 @@ char* agrigate_next(agrigate_farm* f, int32_t source, int64_t now_ms, int32_t wa
   return task.empty() ? nullptr : copy(task);
 }
 
-void agrigate_answer(agrigate_farm* f, int32_t source, int64_t now_ms, int32_t status, const uint8_t* body, int32_t size) {
-  f->farm->with(source, [&](agrigate::Source& s) { s.answer(now_ms, status, bytes(body, size)); });
+void agrigate_answer(agrigate_farm* f, int32_t source, int64_t now_ms, int32_t id, int32_t status, const uint8_t* body, int32_t size) {
+  f->farm->with(source, [&](agrigate::Source& s) { s.answer(now_ms, id, status, bytes(body, size)); });
 }
 
 void agrigate_opened(agrigate_farm* f, int32_t source, int64_t now_ms) {

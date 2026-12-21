@@ -201,4 +201,32 @@ std::string quote(const std::string& s) {
   return o + "\"";
 }
 
+namespace {
+
+void digest(const Json& j, uint64_t& h) {
+  const auto mix = [&h](const std::string& text) {
+    for (unsigned char c : text) h = (h ^ c) * 1099511628211u;
+    h = (h ^ 0x100) * 1099511628211u;
+  };
+  h = (h ^ (uint64_t)j.type) * 1099511628211u;
+  mix(j.text);
+  for (const Json& item : j.items) digest(item, h);
+  for (const auto& m : j.members)
+    if (m.first != "updated") {
+      mix(m.first);
+      digest(m.second, h);
+    }
+}
+
+}  // namespace
+
+Json tagged(Json j) {
+  uint64_t h = 14695981039346656037u;
+  digest(j, h);
+  char tag[17];
+  snprintf(tag, sizeof tag, "%016llx", (unsigned long long)h);
+  j.set("tag", tag);
+  return j;
+}
+
 }  // namespace agrigate
