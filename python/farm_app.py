@@ -33,8 +33,9 @@ from pathlib import Path
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from agrigate.farm_server import serve
-from agrigate.session import ADMIN_LINKS, QUIET, drivers
+from agrigate import drivers
+from agrigate.links import ADMIN, QUIET
+from agrigate.server import Server
 
 NAME = "Agrigate Farm"
 HERE = Path(__file__).resolve().parent
@@ -48,12 +49,16 @@ FEED_PREFIX = b"agrigate farm desktop feed v1 win\n"   # what a release signs be
 KEY = next(p for p in (HERE / "ReleaseKey.h", HERE.parent / "firmware" / "src" / "ReleaseKey.h") if p.exists())
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 ME = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).resolve())]   # how this program is started
-CONTRACTS = ("milk", "cow", "identity")   # what the farm service reads from a source
+READS = {"machines": "milk", "animals": "cow", "presence": "identity"}   # what is read from a source, and its word in a file of before
 
 TEXTS = {   # English, Dutch
     "running": ("Agrigate Farm is running: its icon is next to the clock. Click it for the settings.",
                 "Agrigate Farm draait: het icoon staat naast de klok. Klik erop voor de instellingen."),
     "answering": ("{} of {} sources answer", "{} van {} bronnen antwoorden"),
+    "waiting": ("not read yet", "nog niet gelezen"),
+    "unreachable": ("no answer", "geen antwoord"),
+    "loginRejected": ("the login is not accepted", "het inloggen wordt geweigerd"),
+    "unexpected": ("an answer that is not understood", "een antwoord dat niet begrepen wordt"),
     "none": ("no sources yet: see Settings", "nog geen bronnen: zie Instellingen"),
     "settings": ("Settings…", "Instellingen…"),
     "help": ("Help", "Help"),
@@ -84,9 +89,9 @@ TEXTS = {   # English, Dutch
     "password": ("Password", "Wachtwoord"),
     "licence": ("Or the farm's licence key, with the user left empty.", "Of de licentiesleutel van het bedrijf, met de gebruiker leeg."),
     "reads": ("Read from it", "Hiervan lezen"),
-    "milk": ("Milking robots", "Melkrobots"),
-    "cow": ("Herd", "Veestapel"),
-    "identity": ("Which animal is where", "Welk dier waar is"),
+    "machines": ("Milking robots", "Melkrobots"),
+    "animals": ("Herd", "Veestapel"),
+    "presence": ("Which animal is where", "Welk dier waar is"),
     # the address, by how the source is reached
     "http": ("The server's IP address; port {} unless you add another.", "Het IP-adres van de server; poort {} tenzij je een andere erachter zet."),
     "udp": ("The robot's IP address.", "Het IP-adres van de robot."),
@@ -111,11 +116,11 @@ def write(config: dict) -> None:
     CONFIG.write_text(json.dumps(config, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
-class Farm:
+class Service:
     """The farm service on the settings file, started again when that file changes."""
 
-    def __init__(self):
-        self.error, self._read, self._httpd, self._service = "", None, None, None
+    def __init__(self, version: str = ""):
+        self.version, self.error, self._read, self._server = version, "", None, None
 
     def changed(self) -> bool:
         """Whether the settings file changed since it was read; made when it is not there."""
@@ -126,8 +131,8 @@ class Farm:
     def wants_administrator(self) -> bool:
         """Whether the settings hold a source that only an administrator can read."""
         try:
-            kinds = {d["id"]: d["links"][0]["kind"] for d in drivers()}
-            return any(kinds.get(s.get("driver")) in ADMIN_LINKS for s in read().get("sources", []))
+            over = {d["id"]: d["over"] for d in drivers()}
+            return any(over.get(s.get("driver")) in ADMIN for s in read().get("sources", []))
         except Exception:   # settings that cannot be read: load() tells
             return False
 
@@ -135,27 +140,28 @@ class Farm:
         self.stop()
         self._read = CONFIG.stat().st_mtime_ns
         try:
-            self._httpd, self._service = serve(read())
-            threading.Thread(target=self._httpd.serve_forever, daemon=True).start()
+            self._server = Server({**read(), "version": self.version})
             self.error = ""
         except Exception as e:   # whatever is wrong in the file is told, not fatal
             self.error = f"{CONFIG.name}: {e}"
 
     def stop(self) -> None:
-        if self._httpd:
-            self._httpd.shutdown()
-            self._httpd.server_close()
-            self._service.close()
-            self._httpd = self._service = None
+        if self._server:
+            self._server.close()
+            self._server = None
 
     def sources(self) -> list[tuple[bool, str]]:
         """Per source whether it answers, and its name with what is wrong."""
         if self.error:
             return [(False, self.error)]
         told = []
-        for s in self._service.status_json()["sources"] if self._service else []:
-            wrong = next((c["error"] for c in s["contracts"].values() if c["error"]), "")
-            told.append((not wrong, (s["name"] or s["driver"]) + (": " + wrong if wrong else "")))
+        for s in self._server.farm.sources() if self._server else []:
+            wrong = ""
+            if s["error"]:
+                wrong = f": {t(s['error'])} ({s['message']})"
+            elif not any(r["updated"] for r in s["reads"].values()):
+                wrong = ": " + t("waiting")
+            told.append((not wrong, (s["name"] or s["make"]) + wrong))
         return told
 
 
@@ -287,8 +293,8 @@ def start_at_login(on: bool) -> None:
 
 # ---- the settings window: a program of its own (this one started with --settings), next to the one at the icon
 def kinds() -> dict:
-    """What a source can be: the drivers the farm service reads, by their name."""
-    return {d["name"]: d for d in drivers() if d["links"][0]["kind"] in ("http", "udp", *ADMIN_LINKS)}
+    """What a source can be: the drivers, by their name."""
+    return {d["name"]: d for d in drivers()}
 
 
 class Source:
@@ -307,10 +313,11 @@ class Source:
         frame.grid()
         self.kind = tk.StringVar(value=next((name for name, d in self.kinds.items() if d["id"] == source.get("driver")), next(iter(self.kinds))))
         self.text = {field: tk.StringVar(value=source.get(field, "")) for field in ("name", "address", "user", "password")}
-        self.reads = {c: tk.BooleanVar(value=c in source.get("contracts", CONTRACTS)) for c in CONTRACTS}
+        wanted = source.get("read", source.get("contracts"))
+        self.reads = {what: tk.BooleanVar(value=wanted is None or what in wanted or before in wanted) for what, before in READS.items()}
         self.entry = {field: ttk.Entry(frame, textvariable=text, width=44, show="•" if field == "password" else "") for field, text in self.text.items()}
         boxes = ttk.Frame(frame)
-        self.box = {c: ttk.Checkbutton(boxes, text=t(c), variable=read, command=self.check) for c, read in self.reads.items()}
+        self.box = {what: ttk.Checkbutton(boxes, text=t(what), variable=read, command=self.check) for what, read in self.reads.items()}
         for box in self.box.values():
             box.pack(side="left", padx=(0, 12))
         self.hint = ttk.Label(frame, foreground="grey", wraplength=330, justify="left")
@@ -337,26 +344,25 @@ class Source:
     def shape(self, chosen: bool = False) -> None:
         """Only what the kind has can be filled in; a kind just chosen is read in full."""
         driver = self.kinds[self.kind.get()]
-        link = driver["links"][0]
-        self.hint["text"] = t(link["kind"], link.get("port"))
+        self.hint["text"] = t(driver["over"], driver["port"])
         for field in ("user", "password"):
-            self.entry[field].state(["!disabled" if link["kind"] == "http" else "disabled"])
-        for c, read in self.reads.items():
-            read.set(c in driver["contracts"] and (chosen or read.get()))
-            self.box[c].state(["!disabled" if c in driver["contracts"] and len(driver["contracts"]) > 1 else "disabled"])
+            self.entry[field].state(["!disabled" if driver["over"] == "http" else "disabled"])
+        for what, read in self.reads.items():
+            read.set(what in driver["reads"] and (chosen or read.get()))
+            self.box[what].state(["!disabled" if what in driver["reads"] and len(driver["reads"]) > 1 else "disabled"])
         self.check()
 
     def check(self) -> None:
         """OK once there is an address, where the kind cannot do without, and something to read."""
-        complete = (self.text["address"].get().strip() or self.kinds[self.kind.get()]["links"][0]["kind"] in ADMIN_LINKS) and any(read.get() for read in self.reads.values())
+        complete = (self.text["address"].get().strip() or self.kinds[self.kind.get()]["over"] in ADMIN) and any(read.get() for read in self.reads.values())
         self.ok.state(["!disabled" if complete else "disabled"])
 
     def done(self) -> None:
         driver = self.kinds[self.kind.get()]
         told = {field: text.get().strip() for field, text in self.text.items() if self.entry[field].instate(["!disabled"])}
-        reads = [c for c in driver["contracts"] if self.reads[c].get()]
+        reads = [what for what in driver["reads"] if self.reads[what].get()]
         new = {"name": told["name"], "driver": driver["id"], "address": told["address"], "user": told.get("user"), "password": told.get("password"),
-               "contracts": reads if reads != driver["contracts"] else None}   # all of them: as the file has it without
+               "read": reads if reads != driver["reads"] else None, "contracts": None}   # all of them: as the file has it without
         # what the file held besides (written by hand) stays
         self.source = {k: v for k, v in new.items() if v} | {k: v for k, v in self.was.items() if k not in new}
         self.top.destroy()
@@ -469,10 +475,10 @@ def settings() -> None:
 
 # ---- the icon and its menu
 class App:
-    def __init__(self, farm: Farm, first_run: bool):
+    def __init__(self, service: Service, first_run: bool):
         import pystray
         from PIL import Image
-        self.farm, self.version, self.sources = farm, installed_version(), None
+        self.service, self.version, self.sources = service, service.version, None
         self.stop, self.asked = threading.Event(), threading.Event()   # asked: for an update, in the menu
         self.login = starts_at_login()
         if first_run or self.login:   # also after a restart as an administrator: as a task then
@@ -508,14 +514,14 @@ class App:
 
     def run(self) -> None:
         self.icon.run(self.work)
-        self.farm.stop()
+        self.service.stop()
 
     def work(self, icon) -> None:
         icon.visible = True
         check = time.monotonic()   # for an update: now, then once a day
         while not self.stop.is_set():
             try:
-                if self.farm.changed() and not self.load():
+                if self.service.changed() and not self.load():
                     return self.quit()
                 self.show(icon)
                 if self.version and (self.asked.is_set() or time.monotonic() >= check):
@@ -529,13 +535,13 @@ class App:
     def load(self) -> bool:
         """Starts the service on the settings as they are now; False when this program started
         again as an administrator instead, for a source that takes one."""
-        if self.farm.wants_administrator() and not administrator() and start_as_administrator():
+        if self.service.wants_administrator() and not administrator() and start_as_administrator():
             return False
-        self.farm.load()   # refused: the source says itself what it lacks
+        self.service.load()   # refused: the source says itself what it lacks
         return True
 
     def show(self, icon) -> None:
-        sources = self.farm.sources()
+        sources = self.service.sources()
         if sources == self.sources:
             return
         self.sources = sources
@@ -576,7 +582,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.handlers.RotatingFileHandler(DATA / "farm.log", maxBytes=1_000_000, backupCount=1, encoding="utf-8")])
     sys.excepthook = lambda *error: logging.critical("stopped", exc_info=error)
-    app = App(Farm(), bool(first))
+    app = App(Service(installed_version()), bool(first))
     logging.info("started: version %s%s", app.version or "not installed", ", as administrator" if administrator() else "")
     app.run()
     logging.info("stopped")

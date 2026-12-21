@@ -12,7 +12,7 @@ Two ways, by what the user gives:
 - **No user name, the farm's licence key as password** (what most farms have): every request
   carries the header `licensekey: <key>`, no login request. The header name must go out exactly
   so, in lower case: a real server answers `500 "Object reference not set to an instance of an
-  object."` to `Licensekey` (what Python's urllib makes of it; `agrigate.session` sends the
+  object."` to `Licensekey` (what Python's urllib makes of it; `agrigate.links` sends the
   driver's headers as written).
 - **A user name and password** of the server's web pages: `POST /t4capi/login/secure`,
   `data.accessToken.token` as `Authorization: Bearer`, with the user's `userid`, `herdid`, language
@@ -26,7 +26,7 @@ as written). An error comes as HTTP 200 with `ServerEror.Code` other than 200: t
 
 | Call | For |
 |---|---|
-| `GET /t4capi/astronaut/overviews` | The robots: `Id`, `Name`, `BarnName` (group), `RobotStatus` (raw), `LastProcessTime` (last visit); `AniUserNumber`, the last cow's number, is for identity (below) |
+| `GET /t4capi/astronaut/overviews` | The robots: `Id`, `Name`, `BarnName` (group), `RobotStatus` (raw), `LastProcessTime` (last visit); `AniUserNumber`, the last cow's number, tells who is at the robot (below) |
 | `GET /t4capi/alarms/astronaut/{id}` | Its alarms: `creationDate`, `indicationId` (code), `description` (text) |
 | `GET /t4capi/astronaut/{id}/detail` | Its figures: the first of `AstronautKpis` (`TotalMilkProduced`, `NumberOfMilking`) and `FailedMilkingKpi.TotalFailedMilkingCount` |
 
@@ -37,14 +37,14 @@ as written). An error comes as HTTP 200 with `ServerEror.Code` other than 200: t
 | `GET /t4capi/astronaut/overviews` | Per robot (one place, `milkingRobot`): `AniUserNumber` (the cow's number) at `LastProcessTime` |
 
 The server says only which cow a robot dealt with last, not when she leaves or what the robot
-did. A new number or time is `identified`, at the session's time: `LastProcessTime` is the farm's
+did. A new number or time is `identified`, at the time of the read: `LastProcessTime` is the farm's
 own time without a zone. What a robot had at the first read is only noted, as it may be hours
-old. Read it every few seconds (`farm.py --follow` asks every 10 s). Not checked yet: whether
+old. Read it every few seconds (the core asks every 10 s). Not checked yet: whether
 "processed" is the moment the cow is identified or the end of her visit, how soon the server
 has it, and what `VisitResult` (1, 2, ...) means:
 
 ```bash
-python farm.py t4c 10.4.1.1:6969 --follow --record t4c-live.json   # while cows come in
+agrigate follow t4c://10.4.1.1 --record t4c-live.json   # while cows come in
 ```
 
 On a farm whose robot can be reached itself, the `astronaut` driver tells it as it happens, with
@@ -70,12 +70,12 @@ Ten requests and one more per 150 animals:
 
 "Keep open" is a pregnancy check result in T4C; when a heat is entered afterwards, T4C sets the
 animal's status back to open (7, open cycling), while the `do-not-breeds` event stays. The driver
-gives the date of the last such event; the herd API (`core/cow_c.h`) counts it when it is after the
+gives the date of the last such event; the core counts it when it is after the
 animal's last calving and last insemination, and then says `doNotBreed` for an animal that is not
 pregnant. `reproductionRaw` keeps T4C's own status.
 
 The `integrationglobal` lists are the ICAR Animal Data Exchange format (read with
-`core/session/Icar.h`, as the `fullsense` driver reads its server's); without dates they give the
+`core/src/Icar.h`, as the `fullsense` driver reads its server's); without dates they give the
 whole history (on the server checked: 983 inseminations since 2013 in 0.8 s). Their times are a
 day's start on the farm, given in UTC (`2025-11-24T23:00:00Z` = 25 November in the Netherlands): the
 driver takes a UTC time from noon on as the next day.
@@ -106,6 +106,6 @@ To see what a server says:
 
 ```bash
 cd python
-python farm.py t4c 10.4.1.1:6969 --cow                              # asks the licence key
-python farm.py t4c <address> --user <name> --record answers.json     # logins and keys left out
+agrigate show t4c://10.4.1.1                                 # asks the licence key
+agrigate show t4c://<user>@<address> --record answers.json   # logins and keys left out
 ```

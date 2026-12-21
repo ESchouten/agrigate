@@ -158,8 +158,7 @@ internal expect val waitingDispatcher: CoroutineDispatcher
 
 /** The manure robot driver in this build: {"id", "links": how its robots are reached, ...}. */
 internal val cleanDriver: JsonObject? by lazy {
-  Json.parseToJsonElement(nativeDriversJson()).jsonArray.map { it.jsonObject }
-    .firstOrNull { d -> d["contracts"]?.jsonArray.orEmpty().any { it.jsonPrimitive.content == "clean" } }
+  Json.parseToJsonElement(nativeDriversJson()).jsonArray.firstOrNull()?.jsonObject
 }
 
 /** One connection's worth of robot logic in the core. Commands run one at a time.

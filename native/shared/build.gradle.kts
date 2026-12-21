@@ -6,7 +6,7 @@ plugins {
 }
 
 val hasAndroid = findProject(":androidApp") != null   // settings.gradle.kts: an Android SDK is there
-// The drivers (drivers/<name>/src), built with the C APIs in core/
+// The drivers (drivers/<name>/src), built with the core
 val driversDir = rootDir.resolve("../drivers")
 val driverSources = fileTree(driversDir) { include("*/src/*") }
 val apiDir = rootDir.resolve("../core")
@@ -127,10 +127,10 @@ iosTargets.forEach { (target, sdkAndTriple) ->
     outputs.dir(out)
     doFirst { out.mkdirs() }
     workingDir(out)
-    val srcs = (driverSources.files + apiDir.resolve("session").listFiles()!!).filter { it.extension == "cpp" }.sorted().joinToString(" ") { "'$it'" }
+    val srcs = (driverSources.files + listOf("src", "session").flatMap { apiDir.resolve(it).listFiles()!!.toList() }).filter { it.extension == "cpp" }.sorted().joinToString(" ") { "'$it'" }
     commandLine(
       "sh", "-c",
-      "rm -f *.o libcore.a && xcrun --sdk $sdk clang++ -std=c++17 -O2 -target $triple -I'$apiDir' -I'$apiDir/session' " +
+      "rm -f *.o libcore.a && xcrun --sdk $sdk clang++ -std=c++17 -O2 -target $triple -I'$apiDir' -I'$apiDir/src' -I'$apiDir/session' " +
         "-I'$driversDir/discovery/src' -c $srcs && xcrun ar rcs libcore.a *.o",
     )
   }

@@ -4,7 +4,7 @@ The animals here are made up. Run: python3 drivers/t4c/tests/test_t4c_cow.py"""
 import os, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
-from farm_test import FakeFarm, Session, SessionError, drivers, run
+from farm_test import FakeFarm, Farm, ms, run
 
 KEY = "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE"
 
@@ -64,24 +64,27 @@ def server() -> FakeFarm:
     return farm
 
 
-def herd(farm, key=KEY):
-    with Session("t4c", farm.address, "", key) as f:
-        return {a["number"]: a for a in f.cow()["animals"]}, f.notes
+def source(server, key=KEY, read=("animals",)):
+    return {"driver": "t4c", "address": server.address, "password": key, "read": list(read)}
 
 
-def test_the_driver_knows_a_herd():
-    assert next(d for d in drivers() if d["id"] == "t4c")["contracts"] == ["milk", "cow", "identity"]
+def herd(server):
+    """(the animals by number, what the read had to leave out)"""
+    with Farm([source(server)]) as farm:
+        read = farm.sources()[0]["reads"]["animals"]
+        assert read["error"] is None, read
+        return {a["number"]: a for a in farm.animals()}, read["message"]
 
 
 def test_the_herd():
-    animals, notes = herd(server())
-    assert notes == "" and list(animals) == ["15", "41", "3055"]
+    animals, left_out = herd(server())
+    assert left_out is None and list(animals) == ["15", "41", "3055"]
     cow = animals["15"]
     assert (cow["name"], cow["lifeNumber"], cow["responder"], cow["birthDate"], cow["group"]) == ("DINA 1", "NL 100000001", "1000015", "2019-01-12", "Melkvee 1")
     assert (cow["production"], cow["reproduction"], cow["reproductionRaw"], cow["lactation"], cow["daysInMilk"]) == ("milking", "pregnant", "Pregnant", 6, 162)
-    assert (cow["pregnantDays"], cow["calvingDate"], cow["expectedCalving"], cow["workNumber"]) == (67, "2026-06-14", "2027-06-24", "")
+    assert (cow["pregnantDays"], cow["calvingDate"], cow["expectedCalving"], cow["workNumber"]) == (67, "2026-06-14", "2027-06-24", None)
     assert (cow["daysSinceInsemination"], cow["daysSinceHeat"], cow["inseminationsThisLactation"]) == (67, 88, 2)
-    assert (cow["dryOffDate"], cow["doNotBreedDate"]) == ("2026-04-20", "")
+    assert (cow["dryOffDate"], cow["doNotBreedDate"], cow["at"], cow["source"]) == ("2026-04-20", None, None, "t4c")
 
 
 def test_events_in_date_order_on_the_farms_day():
@@ -97,10 +100,10 @@ def test_events_in_date_order_on_the_farms_day():
 def test_open_and_young_stock():
     animals = herd(server())[0]
     two, young = animals["41"], animals["3055"]
-    assert two["reproduction"] == "inseminated" and two["expectedCalving"] == "" and two["pregnantDays"] is None
+    assert two["reproduction"] == "inseminated" and two["expectedCalving"] is None and two["pregnantDays"] is None
     assert two["inseminations"][0]["type"] == "bull" and two["pregnancyChecks"] == [{"date": "2026-01-02", "result": "notPregnant"}]
-    assert (young["production"], young["reproduction"], young["daysInMilk"], young["responder"]) == ("young", "open", None, "")
-    assert (two["heats"], two["dryOffDate"], two["daysSinceHeat"]) == ([], "", None)
+    assert (young["production"], young["reproduction"], young["daysInMilk"], young["responder"]) == ("young", "open", None, None)
+    assert (two["heats"], two["dryOffDate"], two["daysSinceHeat"]) == ([], None, None)
 
 
 def test_do_not_breed_stays_after_a_heat():
@@ -109,14 +112,14 @@ def test_do_not_breed_stays_after_a_heat():
     farm.routes["GET /t4capi/integrationglobal/do-not-breeds?ucnNumber=12345"] = answer([
         {"Animal": icar("NL 100000002"), "EventDateTime": "2026-11-19T23:00:00Z"},    # after her insemination of 17 November
         {"Animal": icar("NL 100000001"), "EventDateTime": "2025-12-01T23:00:00Z"}])
-    animals, notes = herd(farm)
+    animals = herd(farm)[0]
     two = animals["41"]
     assert (two["reproduction"], two["reproductionRaw"], two["doNotBreedDate"]) == ("doNotBreed", "Inseminated", "2026-11-20")
-    assert animals["15"]["reproduction"] == "pregnant" and animals["15"]["doNotBreedDate"] == ""
+    assert animals["15"]["reproduction"] == "pregnant" and animals["15"]["doNotBreedDate"] is None
     farm.routes["GET /t4capi/integrationglobal/do-not-breeds?ucnNumber=12345"] = answer([
         {"Animal": icar("NL 100000002"), "EventDateTime": "2026-11-10T23:00:00Z"}])   # inseminated again since
     two = herd(farm)[0]["41"]
-    assert (two["reproduction"], two["doNotBreedDate"]) == ("inseminated", "")
+    assert (two["reproduction"], two["doNotBreedDate"]) == ("inseminated", None)
 
 
 def test_licence_key_instead_of_a_login():
@@ -127,90 +130,51 @@ def test_licence_key_instead_of_a_login():
 
 
 def test_robots_as_a_real_server_answers():
-    with Session("t4c", server().address, "", KEY) as f:
-        robot = f.milk()["robots"][0]
-    assert (robot["id"], robot["name"], robot["group"], robot["raw"], robot["lastVisit"]) == ("101", "Melkrobot 1", "Melkveestal", "0", "2026-11-23T13:24:59")
-    assert (robot["milkKg"], robot["milkings"], robot["failedMilkings"]) == (790, 103, 1)
+    with Farm([source(server(), read=["machines"])]) as farm:
+        robot, = farm.machines()
+    assert (robot["id"], robot["name"], robot["group"], robot["stateRaw"]) == ("101", "Melkrobot 1", "Melkveestal", "0")
+    assert robot["milking"] == {"kg": 790, "count": 103, "failed": 1}
 
 
-def test_a_wrong_key_ends_the_read():
-    try:
-        herd(server(), key="wrong")
-    except SessionError as e:
-        assert e.result == 3 and "HTTP 500" in str(e)
-    else:
-        assert False
-
-
-def test_no_key_and_no_user():
-    try:
-        herd(server(), key="")
-    except SessionError as e:
-        assert e.result == 2
-    else:
-        assert False
+def test_a_wrong_key_and_none():
+    for key, error, message in (("wrong", "unexpected", "HTTP 500"), ("", "loginRejected", "no licence key")):
+        with Farm([source(server(), key=key)]) as farm:
+            s, = farm.sources()
+            assert s["error"] == error and message in s["message"], s
 
 
 def test_a_missing_event_list_is_left_out():
     farm = server()
     farm.routes["GET /t4capi/integrationglobal/gestations?ucnNumber=12345"] = (500, "")
-    animals, notes = herd(farm)
-    assert animals["15"]["expectedCalving"] == "" and len(animals["15"]["inseminations"]) == 2 and "gestations" in notes
+    animals, left_out = herd(farm)
+    assert animals["15"]["expectedCalving"] is None and len(animals["15"]["inseminations"]) == 2 and "gestations" in left_out
+
+
+def test_a_read_that_fails_keeps_the_herd():
+    t4c = server()
+    with Farm([source(t4c)]) as farm:
+        t4c.routes["GET /t4capi/v2/herds"] = (500, "")   # halfway: the animals were there already, their events were not
+        assert farm.refresh()[0]["error"] == "unexpected"
+        assert len(farm.animals()) == 3 and len(farm.animal("15")["inseminations"]) == 2
 
 
 def test_the_last_cow_at_each_robot():
-    farm = server()
-    robots = farm.routes["GET /t4capi/astronaut/overviews"]["Data"]
-    with Session("t4c", farm.address, "", KEY) as f:
-        place, = f.identity()["places"]
-        assert (place["name"], place["kind"], place["animal"]) == ("Melkrobot 1", "milkingRobot", None)   # 119 may be hours old: only noted
-        f.identity()
-        assert f.events(0)["events"] == []
+    t4c = server()
+    robots = t4c.routes["GET /t4capi/astronaut/overviews"]["Data"]
+    with Farm([source(t4c, read=["presence"])]) as farm:
+        robot, = farm.machines()
+        assert (robot["name"], robot["kind"], robot["identifies"], robot["animal"]) == ("Melkrobot 1", "milkingRobot", True, None)   # 119 may be hours old: only noted
+        farm.refresh()
+        assert farm.events()["events"] == []
         robots[0].update(LastProcessTime="2026-11-23T13:31:02", AniUserNumber=15, VisitResult=1)
         before = time.time() * 1000
-        place, = f.identity()["places"]
-        assert place["animal"]["number"] == "15" and place["animal"]["since"] >= before - 1
-        f.identity()
+        farm.refresh()
+        animal = farm.machine("101")["animal"]
+        assert animal["number"] == "15" and ms(animal["since"]) >= before - 1
+        farm.refresh()
         robots[0].update(LastProcessTime="2026-11-23T13:40:00", AniUserNumber=41, VisitResult=2)
-        f.identity()
-        assert [(e["kind"], e["animal"]["number"]) for e in f.events(0)["events"]] == [("identified", "15"), ("identified", "41")]
-
-
-def test_the_farm_service_on_this_server_and_a_robot():
-    """The whole row once: a robot's datagram and the server's herd, out of the service's HTTP API."""
-    import json, socket, struct, threading, time, urllib.request
-    from agrigate.farm_server import serve
-    robot = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    robot.bind(("127.0.0.1", 0))
-    robot.settimeout(5)
-    httpd, service = serve({"listen": "127.0.0.1:0", "sources": [
-        {"name": "Robot 1", "driver": "astronaut", "address": "127.0.0.1:%d" % robot.getsockname()[1]},
-        {"driver": "t4c", "address": server().address, "password": KEY}]})
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-
-    def get(path):
-        with urllib.request.urlopen("http://127.0.0.1:%d%s" % (httpd.server_port, path), timeout=10) as r:
-            return json.loads(r.read())
-    try:
-        deadline = time.time() + 10
-        while not get("/api/cow/animals")["animals"]:   # the first read of the herd
-            assert time.time() < deadline
-            time.sleep(0.05)
-        _, client = robot.recvfrom(100)   # its registration
-        name = "DINA 1".encode("utf-16-le") + b"\0\0"
-        robot.sendto(struct.pack("<IHHHHII", 0xD156, 0x116, 3, 1, 8 + len(name), 1000015, 15) + name, client)
-        event, = get("/api/identity/events?after=0&wait=5")["events"]
-        assert event["place"]["name"] == "Robot 1" and event["place"]["kind"] == "milkingRobot"
-        assert (event["animal"]["number"], event["animal"]["lifeNumber"], event["animal"]["reproduction"]) == ("15", "NL 100000001", "pregnant")
-        place = next(p for p in get("/api/identity/places")["places"] if p["name"] == "Robot 1")
-        assert place["connected"] and place["animal"]["name"] == "DINA 1"
-        assert next(a for a in get("/api/cow/animals")["animals"] if a["number"] == "15")["at"]["place"] == "Robot 1"
-        assert get("/api/milk/robots")["robots"][0]["name"] == "Melkrobot 1"
-        assert all(c["error"] == "" for s in get("/api/status")["sources"] for c in s["contracts"].values())
-    finally:
-        httpd.shutdown()
-        service.close()
-        robot.close()
+        farm.refresh()
+        assert [(e["kind"], e["animal"]["number"]) for e in farm.events()["events"]] == [("identified", "15"), ("identified", "41")]
 
 
 if __name__ == "__main__":

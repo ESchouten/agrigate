@@ -1,8 +1,8 @@
-"""ctypes binding to the C APIs (core/session_c.h and the contracts on it), built from the
-drivers, and a manure robot's session on it (core/clean_c.h).
+"""ctypes binding to the core's C APIs: the farm (core/agrigate.h, used by agrigate.farm) and a session
+with a manure robot (core/session_c.h, core/clean_c.h).
 
-The drivers hold all logic (screens, route steps, safety rules, what a server's answers mean);
-this module only moves bytes. The same code runs on the M5Stack and in the apps.
+The core and its drivers hold all logic; Python only moves bytes. The same code runs on the M5Stack
+and in the apps.
 
 The library is $AGRIGATE_CORE_LIB, or the one next to this file, which is built on first
 use and after a change (needs a C++17 compiler). Or build it yourself:  python -m agrigate.build_core
@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 
 # results: session_c.h, then clean_c.h
-OK, UNREACHABLE, LOGIN_REJECTED, UNEXPECTED, UNSUPPORTED = range(5)
+OK, UNREACHABLE, LOGIN_REJECTED, UNEXPECTED = range(4)
 BUSY, NO_CONFIRMATION, CANCELLED = 10, 11, 12
 IN_PROGRESS = 100
 
@@ -46,34 +46,49 @@ def lib():
     global _lib
     if _lib is None:
         L = ctypes.CDLL(str(library_path()))
-        S, out, i32 = ctypes.c_void_p, [ctypes.c_char_p, ctypes.c_int32], ctypes.c_int32
-        L.session_open.restype = S
-        L.session_open.argtypes = [ctypes.c_char_p] * 4
-        L.session_tick.argtypes = [S, ctypes.c_int64]
-        L.session_response.argtypes = [S, i32, ctypes.c_char_p, i32]
-        L.session_incoming.argtypes = [S, ctypes.c_char_p, i32, ctypes.c_int64]
-        L.session_wait.argtypes = [S, i32]
-        L.session_setup.argtypes = [S, ctypes.c_char_p, ctypes.c_char_p]
-        L.session_drivers_json.argtypes = out
-        L.identity_events_json.argtypes = [S, ctypes.c_int64] + out
-        L.clean_start_route.argtypes = [S, ctypes.c_char, i32]
-        L.clean_input.argtypes = [S, ctypes.c_char_p, i32]
-        L.clean_set_language.argtypes = L.clean_remember.argtypes = [S, ctypes.c_char_p]
-        for name in ("clean_set_planning", "clean_answer_stop"):
-            getattr(L, name).argtypes = [S, i32]
-        for name in ("session_close", "session_stop", "session_result", "session_link_down", "milk_read", "cow_read",
-                     "identity_read", "clean_connect", "clean_stop_route", "clean_read_routes", "clean_finish",
-                     "clean_cancel", "clean_release"):
-            getattr(L, name).argtypes = [S]
-        for name in ("session_request_json", "session_stream_json", "session_last_error", "session_outgoing", "milk_json", "cow_json",
-                     "identity_json", "clean_status_json", "clean_routes_json", "clean_next_step", "clean_memory"):
-            getattr(L, name).argtypes = [S] + out
+        S, text, i32, i64 = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32, ctypes.c_int64
+
+        def declare(names: str, *args, gives=None):
+            for name in names.split():
+                getattr(L, name).argtypes, getattr(L, name).restype = args, gives
+
+        # agrigate.h; a text it gives is the caller's to free, so it comes as a pointer
+        declare("agrigate_open", text, ctypes.POINTER(S), gives=S)
+        declare("agrigate_stop agrigate_close agrigate_free", S)
+        declare("agrigate_call", S, text, text, text, ctypes.POINTER(i32), gives=S)
+        declare("agrigate_next", S, i32, i64, i32, gives=S)
+        declare("agrigate_answer", S, i32, i64, i32, text, i32)
+        declare("agrigate_opened", S, i32, i64)
+        declare("agrigate_received", S, i32, i64, text, i32)
+        declare("agrigate_closed", S, i32, i64, text)
+        # session_c.h and clean_c.h
+        declare("session_open", text, text, gives=S)
+        declare("session_close session_link_down clean_release clean_cancel", S)
+        declare("session_result clean_connect clean_stop_route clean_read_routes clean_finish", S, gives=i32)
+        declare("session_incoming", S, text, i32)
+        declare("session_wait", S, i32)
+        declare("clean_start_route", S, ctypes.c_char, i32, gives=i32)
+        declare("clean_set_planning clean_answer_stop", S, i32, gives=i32)
+        declare("clean_input", S, text, i32, gives=i32)
+        declare("clean_set_language clean_remember", S, text)
+        declare("session_drivers_json", text, i32, gives=i32)
+        declare("session_outgoing session_last_error clean_status_json clean_routes_json clean_next_step clean_memory", S, text, i32, gives=i32)
         _lib = L
     return _lib
 
 
+def taken(pointer) -> str | None:
+    """A text of agrigate.h, given back to it once copied; None for NULL."""
+    if not pointer:
+        return None
+    try:
+        return ctypes.string_at(pointer).decode(errors="replace")
+    finally:
+        lib().agrigate_free(pointer)
+
+
 def text(fn, *args) -> str:
-    """What a C call that copies text into (buf, size) gives: asked for its length, then read."""
+    """What a call of session_c.h that copies text into (buf, size) gives: asked for its length, then read."""
     n = fn(*args, None, 0)
     buf = ctypes.create_string_buffer(n + 1)
     fn(*args, buf, n + 1)
@@ -81,7 +96,7 @@ def text(fn, *args) -> str:
 
 
 def drivers() -> list[dict]:
-    """The drivers in this build: [{"id", "name", "contracts", "setup", "links"}, ...] (core/session_c.h)."""
+    """The drivers for manure robots: [{"id", "name", "links"}, ...] (core/session_c.h)."""
     return json.loads(text(lib().session_drivers_json))
 
 
@@ -96,7 +111,7 @@ class CoreSession:
     def __init__(self, write, pin: str | None = None, memory: str = "", language: str = "en", driver: str = "discovery"):
         L = lib()
         self._write = write
-        self._s = L.session_open(driver.encode(), b"", b"", (pin or "").encode())
+        self._s = L.session_open(driver.encode(), (pin or "").encode())
         if not self._s:
             raise ValueError(f"no driver '{driver}'")
         L.clean_set_language(self._s, language.encode())   # of last_error(): "nl" or "en"
@@ -126,7 +141,7 @@ class CoreSession:
     # bytes in / link state
     def feed(self, data: bytes) -> None:
         if self._s:   # a robot may still say something while the session closes
-            lib().session_incoming(self._s, data, len(data), 0)
+            lib().session_incoming(self._s, data, len(data))
 
     def link_down(self) -> None:
         if self._s:

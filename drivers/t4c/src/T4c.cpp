@@ -1,183 +1,191 @@
 // The T4C farm management server: its milking robots and its herd, read only.
 // Checked against a real server (T4C 4.22, two Astronauts, 92 animals, 2026-11-23); see ../API.md.
+#include "HttpSource.h"
 #include "Icar.h"
 
 namespace agrigate {
 namespace {
 
-// Two ways in. With a user name: the login of the server's own pages (a token as Bearer).
-// Without one, the password is the farm's licence key, which a T4C server takes on every request
-// in the header "licensekey" (exactly so: in lower case) without a login of its own.
-void login(Session& s) {
-  if (s.user.empty()) {
-    if (s.password.empty()) return s.fail(SESSION_LOGIN_REJECTED, "no user name and no licence key");
-    s.headers["licensekey"] = s.password;
-    return;
-  }
-  s.post("/t4capi/login/secure", "{\"userName\":" + quote(s.user) + ",\"password\":" + quote(s.password) + "}", [&s](const Json& answer) {
-    const Json& user = answer["data"];
-    const std::string& token = user["accessToken"]["token"].str();
-    if (token.empty()) return s.fail(SESSION_LOGIN_REJECTED, answer["serverEror"]["message"].str());
-    s.headers["Authorization"] = "Bearer " + token;
-    // who is asking, as the server's own pages send it along
-    static const char* const kWho[][2] = {{"userid", "userId"}, {"herdid", "defaultHerdId"}, {"languageid", "languageId"},
-                                          {"languagecode", "languageCode"}, {"countryid", "countryId"}, {"cultureid", "cultureId"}};
-    for (const auto& w : kWho)
-      if (!user[w[1]].str().empty()) s.headers[w[0]] = user[w[1]].str();
-  });
-}
-
-// An answer whose envelope reports an error (HTTP 200 with "serverEror": a real server spells it
-// so) ends the read: the server refused, for example a licence key it does not know.
-bool refused(Session& s, const Json& answer, const char* what) {
-  const Json& e = answer["serverEror"];
-  const double code = e["code"].num(200);
-  if (e.isNull() || code == 200) return false;
-  s.fail(code == 401 || code == 403 ? SESSION_LOGIN_REJECTED : SESSION_UNEXPECTED, std::string(what) + ": " + e["message"].str());
-  return true;
-}
-
-void readMilk(Session& s) {
-  s.get("/t4capi/astronaut/overviews", [&s](const Json& answer) {
-    if (refused(s, answer, "robots")) return;
-    for (const Json& o : answer["data"].items) {
-      milk::Robot r;
-      r.id = o["id"].str();
-      r.name = o["name"].str();
-      r.group = o["barnName"].str();
-      r.raw = o["robotStatus"].str();   // a number whose meaning is not known yet: the state stays "unknown"
-      r.lastVisit = o["lastProcessTime"].str();
-      s.milk.robots.push_back(r);
-    }
-    for (size_t i = 0; i < s.milk.robots.size(); i++) {
-      const std::string id = s.milk.robots[i].id;
-      s.get("/t4capi/alarms/astronaut/" + id, [&s, i](const Json& answer) {
-        for (const Json& a : answer["data"].items) {
-          milk::Alarm alarm;
-          alarm.time = a["creationDate"].str();
-          alarm.code = a["indicationId"].str();
-          alarm.text = a["description"].str();
-          s.milk.robots[i].alarms.push_back(alarm);
-        }
-      }, true);
-      s.get("/t4capi/astronaut/" + id + "/detail", [&s, i](const Json& answer) {
-        const Json& detail = answer["data"];
-        const Json& kpi = detail["astronautKpis"].at(0);
-        milk::Robot& r = s.milk.robots[i];
-        r.milkKg = kpi["totalMilkProduced"].num();
-        r.milkings = kpi["numberOfMilking"].num();
-        r.failedMilkings = detail["failedMilkingKpi"]["totalFailedMilkingCount"].num();
-      }, true);
-    }
-  });
-}
-
-// ---- identity: the last cow each robot dealt with (astronaut/overviews: AniUserNumber at
-// LastProcessTime, the farm's own time without a zone). A new one is reported when it is seen, at
-// the session's time; what a robot had at the first read is only noted (it may be hours old).
-void readIdentity(Session& s) {
-  s.get("/t4capi/astronaut/overviews", [&s](const Json& answer) {
-    if (refused(s, answer, "robots")) return;
-    for (const Json& o : answer["data"].items) {
-      identity::Place& p = s.identity.place(o["id"].str(), identity::kind::MilkingRobot);
-      p.name = o["name"].str();
-      const std::string number = o["aniUserNumber"].str(), seen = number + " " + o["lastProcessTime"].str();
-      const bool first = p.seen.empty();
-      if (seen == p.seen) continue;
-      p.seen = seen;
-      if (!first && !number.empty() && number != "0") s.identity.identified(p, {number, "", ""}, s.now);
-    }
-  });
-}
-
-// ---- the herd: Animals/active, their status (one request per 150 animals), the farm's number,
-// the sires and the lists of events in the ICAR format (Icar.h) the server also offers
-
 // T4C's ReproductionStatusId (GET /t4capi/reproductionstatustypes on a real server)
-const char* reproduction(double id) {
+Reproduction reproduction(double id) {
   switch ((int)id) {
-    case 1: case 2: case 7: return cow::reproduction::Open;   // open, never inseminated, open (cycling)
-    case 3: return cow::reproduction::Inseminated;
-    case 4: case 6: case 8: case 9: return cow::reproduction::Pregnant;   // pregnant, auto, "pregnant ?", probably
-    case 5: return cow::reproduction::DoNotBreed;
-    default: return cow::reproduction::Unknown;
+    case 1: case 2: case 7: return Reproduction::Open;   // open, never inseminated, open (cycling)
+    case 3: return Reproduction::Inseminated;
+    case 4: case 6: case 8: case 9: return Reproduction::Pregnant;   // pregnant, auto, "pregnant ?", probably
+    case 5: return Reproduction::DoNotBreed;
+    default: return Reproduction::Unknown;
   }
 }
 
-const char* production(const std::string& p) {
-  if (p == "In Lactation") return cow::production::Milking;
-  if (p == "Dry Off") return cow::production::Dry;
-  if (p == "Young Stock") return cow::production::Young;
-  return cow::production::Unknown;
+Production production(const std::string& p) {
+  if (p == "In Lactation") return Production::Milking;
+  if (p == "Dry Off") return Production::Dry;
+  if (p == "Young Stock") return Production::Young;
+  return Production::Unknown;
 }
 
-void readCow(Session& s) {
-  auto h = std::make_shared<icar::Herd>();
-  s.get("/t4capi/Animals/active", [&s, h](const Json& answer) {
-    if (refused(s, answer, "animals")) return;
-    for (const Json& a : answer["data"].items) {
-      cow::Animal x;
-      x.id = a["id"].str();
-      x.number = a["userNumber"].str();
-      x.name = a["name"].str();
-      x.lifeNumber = a["lifeNumber"].str();
-      x.responder = a["responderNumber"].str();
-      x.birthDate = cow::day(a["birthDate"].str());
-      x.group = a["location"].str();
-      h->byId[x.lifeNumber] = s.cow.animals.size();   // the ICAR lists name an animal by its life number
-      s.cow.animals.push_back(x);
+class T4c : public HttpSource {
+ public:
+  using HttpSource::HttpSource;
+
+ private:
+  // Two ways in. With a user name: the login of the server's own pages (a token as Bearer).
+  // Without one, the password is the farm's licence key, which a T4C server takes on every request
+  // in the header "licensekey" (exactly so: in lower case) without a login of its own.
+  void login() override {
+    if (settings.user.empty()) {
+      if (settings.password.empty()) return fail(Fault::LoginRejected, "no user name and no licence key");
+      headers["licensekey"] = settings.password;
+      return;
     }
-    for (size_t from = 0; from < s.cow.animals.size(); from += 150) {   // as the server's own pages ask
-      std::string q;
-      for (size_t i = from; i < s.cow.animals.size() && i < from + 150; i++) q += (q.empty() ? "?" : "&") + std::string("animalIds=") + s.cow.animals[i].id;
-      s.get("/t4capi/Animal/status" + q, [&s](const Json& answer) {
-        for (const Json& st : answer["data"].items)
-          for (cow::Animal& x : s.cow.animals) {
-            if (x.id != st["animalId"].str()) continue;
-            x.reproduction = reproduction(st["reproductionStatusId"].num(0));
-            x.reproductionRaw = st["reproductionStatus"].str();
-            x.production = production(st["productionStatus"].str());
-            x.lactation = st["lactationNumber"].num();
-            x.daysInMilk = x.production == std::string(cow::production::Young) ? -1 : st["daysInLactation"].num();
-            const double preg = st["pregnancyDays"].num();
-            x.pregnantDays = x.reproduction == std::string(cow::reproduction::Pregnant) && preg > 0 ? preg : -1;
-            x.daysSinceInsemination = st["daysSinceInsemination"].num();
-            x.daysSinceHeat = st["daysSinceHeat"].num();
-            x.inseminationsThisLactation = st["numberOfInseminations"].num();
-          }
-      });
-    }
-    s.get("/t4capi/v2/herds", [&s, h](const Json& answer) {
-      std::string ucn;
-      for (const Json& row : answer["data"].items)
-        if (ucn.empty()) ucn = row["ucnNumber"].str();
-      if (ucn.empty()) return s.fail(SESSION_UNEXPECTED, "herds: no UCN number for the events");
-      s.get("/t4capi/v2/sires", [h](const Json& answer) {
-        for (const Json& sire : answer["data"].items) {
-          if (!sire["sireCode"].str().empty()) h->sireByCode[sire["sireCode"].str()] = sire["sireName"].str();
-          if (!sire["lifeNumber"].str().empty()) h->sireByLife[sire["lifeNumber"].str()] = sire["sireName"].str();
-        }
-      }, true);
-      const std::string path = "/t4capi/integrationglobal/", farm = "?ucnNumber=" + ucn;
-      icar::readEvents(s, h, path, farm);
-      s.get(path + "gestations" + farm, [&s, h](const Json& answer) {   // T4C's own list
-        for (const Json& e : answer["data"].items)
-          if (cow::Animal* x = h->animal(s, e["animal"]))
-            if (x->reproduction == std::string(cow::reproduction::Pregnant)) x->expectedCalving = cow::day(e["expectedCalvingDate"].str());
-      }, true);
+    post("/t4capi/login/secure", Json::object({{"userName", settings.user}, {"password", settings.password}}), [this](const Json& answer) {
+      const Json& user = answer["data"];
+      const std::string& token = user["accessToken"]["token"].str();
+      if (token.empty()) return fail(Fault::LoginRejected, answer["serverEror"]["message"].str());
+      headers["Authorization"] = "Bearer " + token;
+      // who is asking, as the server's own pages send it along
+      static const char* const kWho[][2] = {{"userid", "userId"}, {"herdid", "defaultHerdId"}, {"languageid", "languageId"},
+                                            {"languagecode", "languageCode"}, {"countryid", "countryId"}, {"cultureid", "cultureId"}};
+      for (const auto& w : kWho)
+        if (!user[w[1]].str().empty()) headers[w[0]] = user[w[1]].str();
     });
-  });
-}
+  }
+
+  // An answer whose envelope reports an error (HTTP 200 with "serverEror": a real server spells it
+  // so) ends the read: the server refused, for example a licence key it does not know.
+  bool refused(const Json& answer, const char* what) {
+    const Json& e = answer["serverEror"];
+    const double code = e["code"].num(200);
+    if (e.isNull() || code == 200) return false;
+    fail(code == 401 || code == 403 ? Fault::LoginRejected : Fault::Unexpected, std::string(what) + ": " + e["message"].str());
+    return true;
+  }
+
+  // ---- the milking robots. The server's times are the farm's own, without a zone.
+  void readMachines() override {
+    get("/t4capi/astronaut/overviews", [this](const Json& answer) {
+      if (refused(answer, "robots")) return;
+      for (const Json& o : answer["data"].items) {
+        Machine m;
+        m.id = o["id"].str();
+        m.name = o["name"].str();
+        m.kind = Kind::MilkingRobot;
+        m.group = o["barnName"].str();
+        m.stateRaw = o["robotStatus"].str();   // a number whose meaning is not known yet: the state stays "unknown"
+        m.lastVisit = timeMs(o["lastProcessTime"].str(), true);
+        found.machines.push_back(std::move(m));
+      }
+      for (size_t i = 0; i < found.machines.size(); i++) {
+        const std::string id = found.machines[i].id;
+        get("/t4capi/alarms/astronaut/" + id, [this, i](const Json& answer) {
+          for (const Json& a : answer["data"].items)
+            found.machines[i].alarms.push_back({timeMs(a["creationDate"].str(), true), Severity::Unknown, a["indicationId"].str(), a["description"].str()});
+        }, true);
+        get("/t4capi/astronaut/" + id + "/detail", [this, i](const Json& answer) {
+          const Json& detail = answer["data"];
+          const Json& kpi = detail["astronautKpis"].at(0);
+          found.machines[i].milking = Milking{kpi["totalMilkProduced"].number(), kpi["numberOfMilking"].number(),
+                                              detail["failedMilkingKpi"]["totalFailedMilkingCount"].number()};
+        }, true);
+      }
+    });
+  }
+
+  // ---- presence: the last cow each robot dealt with (astronaut/overviews: AniUserNumber at
+  // LastProcessTime). A new one is told when it is seen, at the time of the read; what a robot had at
+  // the first read is only noted (it may be hours old).
+  void readPresence() override {
+    get("/t4capi/astronaut/overviews", [this](const Json& answer) {
+      if (refused(answer, "robots")) return;
+      for (const Json& o : answer["data"].items) {
+        Place& p = places.at(o["id"].str(), Kind::MilkingRobot);
+        p.name = o["name"].str();
+        const std::string number = o["aniUserNumber"].str(), now_ = number + " " + o["lastProcessTime"].str();
+        std::string& last = last_[p.id];
+        const bool first = last.empty(), same = last == now_;
+        last = now_;
+        if (!first && !same && !number.empty() && number != "0") places.identified(p, {number, "", ""}, now);
+      }
+    });
+  }
+
+  // ---- the herd: Animals/active, their status (one request per 150 animals), the farm's number,
+  // the sires and the lists of events in the ICAR format (Icar.h) the server also offers
+  void readAnimals() override {
+    herd_ = std::make_unique<icar::Herd>(found.animals);
+    get("/t4capi/Animals/active", [this](const Json& answer) {
+      if (refused(answer, "animals")) return;
+      for (const Json& a : answer["data"].items) {
+        Animal x;
+        x.id = a["id"].str();
+        x.number = a["userNumber"].str();
+        x.name = a["name"].str();
+        x.lifeNumber = a["lifeNumber"].str();
+        x.responder = a["responderNumber"].str();
+        x.birthDate = day(a["birthDate"].str());
+        x.group = a["location"].str();
+        herd_->add(x.lifeNumber, x);   // the ICAR lists name an animal by its life number
+      }
+      for (size_t from = 0; from < found.animals.size(); from += 150) {   // as the server's own pages ask
+        std::string q;
+        for (size_t i = from; i < found.animals.size() && i < from + 150; i++) q += (q.empty() ? "?" : "&") + std::string("animalIds=") + found.animals[i].id;
+        get("/t4capi/Animal/status" + q, [this](const Json& answer) { readStatus(answer["data"]); });
+      }
+      get("/t4capi/v2/herds", [this](const Json& answer) {
+        std::string ucn;
+        for (const Json& row : answer["data"].items)
+          if (ucn.empty()) ucn = row["ucnNumber"].str();
+        if (ucn.empty()) return fail(Fault::Unexpected, "herds: no UCN number for the events");
+        readEvents("?ucnNumber=" + ucn);
+      });
+    });
+  }
+
+  void readStatus(const Json& statuses) {
+    std::map<std::string, Animal*> byId;
+    for (Animal& a : found.animals) byId[a.id] = &a;
+    for (const Json& st : statuses.items) {
+      const auto it = byId.find(st["animalId"].str());
+      if (it == byId.end()) continue;
+      Animal& x = *it->second;
+      x.reproduction = reproduction(st["reproductionStatusId"].num(0));
+      x.reproductionRaw = st["reproductionStatus"].str();
+      x.production = production(st["productionStatus"].str());
+      x.lactation = st["lactationNumber"].number();
+      if (x.production != Production::Young) x.daysInMilk = st["daysInLactation"].number();
+      const double pregnant = st["pregnancyDays"].num(0);
+      if (x.reproduction == Reproduction::Pregnant && pregnant > 0) x.pregnantDays = pregnant;
+      x.daysSinceInsemination = st["daysSinceInsemination"].number();
+      x.daysSinceHeat = st["daysSinceHeat"].number();
+      x.inseminationsThisLactation = st["numberOfInseminations"].number();
+    }
+  }
+
+  void readEvents(const std::string& farm) {
+    get("/t4capi/v2/sires", [this](const Json& answer) {
+      for (const Json& sire : answer["data"].items) {
+        if (!sire["sireCode"].str().empty()) herd_->sireByCode[sire["sireCode"].str()] = sire["sireName"].str();
+        if (!sire["lifeNumber"].str().empty()) herd_->sireByLife[sire["lifeNumber"].str()] = sire["sireName"].str();
+      }
+    }, true);
+    const std::string path = "/t4capi/integrationglobal/";
+    for (const auto& list : icar::kEvents) {
+      const icar::Read event = list.second;
+      get(path + list.first + farm, [this, event](const Json& answer) { icar::read(*herd_, answer, event); }, true);
+    }
+    get(path + "gestations" + farm, [this](const Json& answer) {   // T4C's own list
+      for (const Json& e : answer["data"].items)
+        if (Animal* x = herd_->animal(e["animal"]))
+          if (x->reproduction == Reproduction::Pregnant) x->expectedCalving = day(e["expectedCalvingDate"].str());
+    }, true);
+  }
+
+  std::map<std::string, std::string> last_;   // per robot: its last cow and when, as last read
+  std::unique_ptr<icar::Herd> herd_;          // the herd being read
+};
 
 }  // namespace
 
-extern const Driver t4c = [] {
-  Driver d{"t4c", "T4C", {{"http", "http", 6969}}};
-  d.login = login;
-  d.milk = readMilk;
-  d.cow = readCow;
-  d.identity = readIdentity;
-  return d;
-}();
+extern const Driver t4c{"t4c", "T4C", {Machines, Animals, Presence}, "http", 6969, false, make<T4c>};
 
 }  // namespace agrigate

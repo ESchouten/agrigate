@@ -6,10 +6,10 @@ only asks, with `GET`, after one login, and listens (and once writes, to make it
 never uses the server's `/device/` calls (how the robots themselves report to the server) and never
 writes to the ICAR lists.
 
-The server has two APIs and live messages (see Identity), all behind the same login. The APIs: its
+The server has two APIs and live messages (see [Which cow is in a robot](#which-cow-is-in-a-robot)), all behind the same login. The APIs: its
 own (`/api`, the robots as they are now) and the ICAR Animal Data Exchange lists (`/ICAR`, the herd
 and the milkings, with filters). The ICAR lists are read with the same code as T4C's
-(`core/session/Icar.h`). The times of `/api` are UTC without saying so
+(`core/src/Icar.h`). The times of `/api` are UTC without saying so
 ("2026-11-22T14:30:00.067605"); the driver adds the "Z". ICAR's have it.
 
 ## The login and the setup
@@ -20,11 +20,11 @@ and the milkings, with filters). The ICAR lists are read with the same code as T
 
 Agrigate reads with a user of its own: of the type "Programma" in the FULLSENSE program's user
 management (Gebruikersbeheer), named `Agrigate`, with a password of its own. Never a farmer's login
-or another program's user. The driver makes it (`session_setup`), logged in once as the farm's
+or another program's user. The driver makes it (`agrigate setup`), logged in once as the farm's
 administrator, whose password is not kept:
 
 ```bash
-cd python && python farm.py fullsense <address> --user <administrator> --setup Agrigate
+agrigate setup fullsense://<administrator>@<address> Agrigate
 ```
 
 | Call | For |
@@ -68,7 +68,7 @@ when the user may not read ICAR (HTTP 403 for a user of the type "Gebruiker"), t
 | Paused | `paused` |
 | Offline | `offline` |
 
-## Identity
+## Which cow is in a robot
 
 The server tells by itself which cow is in a robot and when she is let go, so the driver listens:
 no questions every few seconds, and a program that follows (a camera) knows at the moment itself.
@@ -166,6 +166,6 @@ To record what a server says, best while a robot milks (logins and passwords are
 file; it holds the farm's own animals, so share it only with whom the farmer agrees to):
 
 ```bash
-cd python && python farm.py fullsense <address> --user Agrigate --record answers.json
-cd python && python farm.py fullsense <address> --user Agrigate --follow --record answers.json   # and keep listening to the robots (Ctrl+C stops)
+agrigate show fullsense://Agrigate@<address> --record answers.json
+agrigate follow fullsense://Agrigate@<address> --record answers.json   # and keep listening to the robots (Ctrl+C stops)
 ```

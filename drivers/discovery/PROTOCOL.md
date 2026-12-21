@@ -1,8 +1,8 @@
 # Lely Discovery driver: protocol and behaviour
 
 The driver is `src/` (C++17). The M5Stack uses it directly, the apps (JNI and Kotlin/Native) and
-Python (ctypes) through the contract `core/clean_c.h` on a session, which `src/Discovery.cpp`
-serves. Links: "ble-serial", "bt-serial". Tested against the simulated robot (`tests/fake_robot.py`) with
+Python (ctypes) through `core/clean_c.h` on a session, which `src/Discovery.cpp` serves. Reached
+over "ble-serial" or "bt-serial". Tested against the simulated robot (`tests/fake_robot.py`) with
 `tests/test_core.py` (the driver directly) and `tests/test_api.py` (through Python). Everything below
 was checked on a real Discovery (November 2026), unless stated otherwise.
 

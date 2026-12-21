@@ -1,11 +1,10 @@
-/* Clean: manure robots, the same for every driver that serves "clean", on a session of
- * session_c.h (the robot's PIN is the session's password).
+/* What a manure robot can do, on a session of session_c.h, the same for every make.
  *
  * A call here starts a command; the robot carries it out as the session goes on (the link's
  * exchange, session_c.h) and it is done when session_result is no longer SESSION_IN_PROGRESS.
  * One command at a time. All logic (screens, steps, safety rules) lives in the driver.
  *
- *   s = session_open("<driver>", address, "", pin)
+ *   s = session_open("<driver>", pin)
  *   clean_remember(s, memory)              what clean_memory gave last time for this robot
  *   clean_connect(s); ...the exchange...   session_result(s) == SESSION_OK
  *   clean_start_route(s, 'A', 0); ...      session_result(s)
@@ -40,8 +39,7 @@ enum {
   CLEAN_CANCELLED = 12,       /* clean_cancel stopped it in time: the robot is back as it was */
 };
 
-/* Start a command. Returns SESSION_OK (started), SESSION_IN_PROGRESS (another one runs) or
- * SESSION_UNSUPPORTED (this session's driver does not serve "clean"). */
+/* Start a command. Returns SESSION_OK (started) or SESSION_IN_PROGRESS (another one runs). */
 SESSION_API int32_t clean_connect(session* s); /* log in and read the robot */
 SESSION_API int32_t clean_start_route(session* s, char letter, int32_t dry_run); /* dry_run: only the checks */
 /* Safety stop: only while a route runs ("driving"). A route button pressed during a route

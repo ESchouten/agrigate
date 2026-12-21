@@ -31,7 +31,7 @@ jobs:
         id: f
         with:
           filters: |
-            firmware: [firmware/**, drivers/**, core/**, python/**, tests/**, native/gradle.properties, .github/workflows/ci.yml]
+            firmware: [api/**, firmware/**, drivers/**, core/**, python/**, tests/**, native/gradle.properties, .github/workflows/ci.yml]
             apps: [native/**, core/**, drivers/**, .github/workflows/ci.yml]
 
   drivers:
@@ -43,9 +43,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install cryptography websockets
-      - name: Every robot driver's own tests (against its simulated robot) and the farm service's, side by side
-        run: ls drivers/*/tests/test_*.py tests/test_farm_*.py | xargs -P 4 -n 1 python
+      - run: pip install -e python cryptography pyyaml jsonschema
+      - name: Every driver's own tests (against its simulated robot or server) and the farm service's, side by side
+        run: |
+          export AGRIGATE_CORE_LIB="$(python python/agrigate/build_core.py)"
+          ls drivers/*/tests/test_*.py tests/test_farm*.py | xargs -P 4 -n 1 python
 
   firmware:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.firmware == 'true') }}

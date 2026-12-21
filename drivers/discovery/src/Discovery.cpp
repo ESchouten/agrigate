@@ -21,6 +21,7 @@
 #include <thread>
 
 #include "DiscoveryRobot.h"
+#include "Json.h"
 #include "Session.h"
 #include "clean_c.h"
 #include "discovery_c.h"
@@ -420,27 +421,18 @@ class SessionRobot : public agrigate::clean::Robot {
   std::thread worker_;
 };
 
-std::vector<agrigate::Link> links() {
-  agrigate::Link ble{"ble-serial"}, classic{"bt-serial"};
-  ble.service = kBle.service;
-  ble.rx = kBle.rx;
-  ble.tx = kBle.tx;
-  classic.service = kSppService;
-  ble.addressPrefix = classic.addressPrefix = kBle.addressPrefix;
-  return {ble, classic};
-}
-
 }  // namespace
 
-namespace agrigate {
+agrigate::clean::Robot* discoveryRobot(const std::string& pin) { return new SessionRobot(pin); }
 
-extern const Driver discovery = [] {
-  Driver d{"discovery", "Discovery", links()};
-  d.clean = [](Session& s) -> clean::Robot* { return new SessionRobot(s.password); };
-  return d;
-}();
-
-}  // namespace agrigate
+std::string discoveryJson() {
+  using agrigate::Json;
+  Json links = Json::array();
+  links.add(Json::object({{"kind", "ble-serial"}, {"service", kBle.service}, {"rx", kBle.rx}, {"tx", kBle.tx},
+                          {"addressPrefix", kBle.addressPrefix}}));
+  links.add(Json::object({{"kind", "bt-serial"}, {"service", kSppService}, {"addressPrefix", kBle.addressPrefix}}));
+  return Json::object({{"id", "discovery"}, {"name", "Discovery"}, {"links", std::move(links)}}).dump();
+}
 
 int32_t discovery_encrypt_pin(const char* pin, uint8_t* out, int32_t size) {
   Bytes b = encryptPin(pin ? pin : "");

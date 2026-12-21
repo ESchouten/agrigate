@@ -1,5 +1,5 @@
-# "clean_jni": every driver (drivers/<name>/src) with the C APIs and their JNI bridge, for the
-# Kotlin apps (Android through the NDK, desktop through :shared:buildCoreJni).
+# "clean_jni": the core and every driver (drivers/<name>/src) with a manure robot's C API and its JNI
+# bridge, for the Kotlin apps (Android through the NDK, desktop through :shared:buildCoreJni).
 cmake_minimum_required(VERSION 3.15)
 project(clean_jni LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-file(GLOB DRIVER_SOURCES ${CMAKE_CURRENT_LIST_DIR}/../drivers/*/src/*.cpp ${CMAKE_CURRENT_LIST_DIR}/session/*.cpp)
+file(GLOB CORE_SOURCES ${CMAKE_CURRENT_LIST_DIR}/src/*.cpp ${CMAKE_CURRENT_LIST_DIR}/session/*.cpp ${CMAKE_CURRENT_LIST_DIR}/../drivers/*/src/*.cpp)
 set(JNI_SOURCES ${CMAKE_CURRENT_LIST_DIR}/jni/clean_jni.cpp)
 if(NOT ANDROID)   # classic Bluetooth serial for the desktop app (Android has its own API)
   if(WIN32)
@@ -48,8 +48,8 @@ if(NOT ANDROID AND (WIN32 OR APPLE))
   endif()
   list(APPEND JNI_SOURCES ${CMAKE_CURRENT_LIST_DIR}/jni/updates_jni.cpp)
 endif()
-add_library(clean_jni SHARED ${DRIVER_SOURCES} ${JNI_SOURCES})
-target_include_directories(clean_jni PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/session ${CMAKE_CURRENT_LIST_DIR}/../drivers/discovery/src)
+add_library(clean_jni SHARED ${CORE_SOURCES} ${JNI_SOURCES})
+target_include_directories(clean_jni PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/src ${CMAKE_CURRENT_LIST_DIR}/session ${CMAKE_CURRENT_LIST_DIR}/../drivers/discovery/src)
 if(NOT ANDROID)
   find_package(JNI REQUIRED)
   target_include_directories(clean_jni PRIVATE ${JNI_INCLUDE_DIRS})

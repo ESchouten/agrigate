@@ -96,6 +96,34 @@ struct Parser {
   }
 };
 
+void write(const Json& j, std::string& o) {
+  bool first = true;
+  switch (j.type) {
+    case Json::Null: o += "null"; break;
+    case Json::Bool:
+    case Json::Number: o += j.text; break;
+    case Json::String: o += quote(j.text); break;
+    case Json::Array:
+      o += '[';
+      for (const Json& i : j.items) {
+        if (!first) o += ',';
+        first = false;
+        write(i, o);
+      }
+      o += ']';
+      break;
+    case Json::Object:
+      o += '{';
+      for (const auto& m : j.members) {
+        if (!first) o += ',';
+        first = false;
+        o += quote(m.first) + ':';
+        write(m.second, o);
+      }
+      o += '}';
+  }
+}
+
 }  // namespace
 
 Json Json::parse(const std::string& text, bool* ok) {
@@ -125,7 +153,29 @@ const Json& Json::at(size_t index) const { return index < items.size() ? items[i
 
 const std::string& Json::str() const { return type == String || type == Number || type == Bool ? text : kEmpty; }
 
-double Json::num(double fallback) const { return type == Number ? strtod(text.c_str(), nullptr) : fallback; }
+std::optional<double> Json::number() const {
+  if (type != Number) return std::nullopt;
+  return strtod(text.c_str(), nullptr);
+}
+
+Json::Json(double n) : type(Number) {
+  char b[32];
+  snprintf(b, sizeof b, "%.10g", n);
+  text = b;
+}
+
+Json Json::object(std::initializer_list<std::pair<const char*, Json>> members) {
+  Json j;
+  j.type = Object;
+  for (const auto& m : members) j.members.emplace_back(m.first, m.second);
+  return j;
+}
+
+std::string Json::dump() const {
+  std::string o;
+  write(*this, o);
+  return o;
+}
 
 void utf8(std::string& o, unsigned c) {
   if (c < 0x80) o += (char)c;
@@ -149,13 +199,6 @@ std::string quote(const std::string& s) {
     }
   }
   return o + "\"";
-}
-
-std::string number(double v) {
-  if (v < 0) return "null";
-  char b[32];
-  snprintf(b, sizeof b, "%.10g", v);
-  return b;
 }
 
 }  // namespace agrigate

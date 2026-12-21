@@ -1,17 +1,13 @@
-"""Offline tests: the VC3 driver through the C API (core/session_c.h, identity_c.h), fed with
-captures from a real farm: the 4-channel FTDI adapter of a DairyPlan computer on root hub 1, with
-an Autoselect 5000 on channel 4. autoselect.pcap: three cows through the gate, nobody milking.
-milking.pcap: while milking, the parlour's recognition (channel 3) and the milking places (1 and 2)
-talking too, and a USB disk on the same hub. And through the Python API, which plays a file back
-or starts USBPcapCMD (here one made up for the test).
-Run: python3 drivers/vc3/tests/test_vc3.py"""
-import json, os, stat, struct, sys, tempfile, time
+"""Offline tests: the VC3 driver on the core (core/agrigate.h), fed with captures from a real farm: the
+4-channel FTDI adapter of a DairyPlan computer on root hub 1, with an Autoselect 5000 on channel 4.
+autoselect.pcap: three cows through the gate, nobody milking. milking.pcap: while milking, the
+parlour's recognition (channel 3) and the milking places (1 and 2) talking too, and a USB disk on
+the same hub. And through the Python API, which plays a file back or starts USBPcapCMD (here one
+made up for the test). Run: python3 drivers/vc3/tests/test_vc3.py"""
+import os, stat, struct, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
-from farm_test import Session, SessionError, run  # noqa: builds the library and points the Python API at it
-from agrigate import session as host
-from agrigate.core import text
-from agrigate.session import OK, UNREACHABLE, _lib
+from farm_test import Bench, Farm, run, until
 
 CAPTURE = os.path.join(os.path.dirname(__file__), "autoselect.pcap")
 MILKING = os.path.join(os.path.dirname(__file__), "milking.pcap")
@@ -34,46 +30,40 @@ def usb(endpoint, said, transfer=3):
     return struct.pack("<HQIHBHHBBI", 27, 0, 0, 9, 1, 1, 5, endpoint, transfer, 2 + len(said)) + b"\x02\x60" + said
 
 
-class Bus:
+class Bus(Bench):
     def __init__(self, capture=CAPTURE):
-        self.L, self.at = _lib(), 0
-        self.s = self.L.session_open(b"vc3", b"", b"", b"")
-        self.left = list(packets(capture))
+        super().__init__({"driver": "vc3"})
+        self.opened(T0)
+        self.at, self.left = 0, list(packets(capture))
 
     def hear(self, until=lambda: False):
         """Hands in the capture's packets, up to the end or until `until()`."""
         while self.left and not until():
             self.at, packet = self.left.pop(0)
-            self.L.session_incoming(self.s, packet, len(packet), T0 + self.at)
+            self.received(T0 + self.at, packet)
         return self
 
     def say(self, endpoint, said, transfer=3):
-        packet = usb(endpoint, said, transfer)
-        self.L.session_incoming(self.s, packet, len(packet), T0 + self.at)
+        self.received(T0 + self.at, usb(endpoint, said, transfer))
         return self
 
-    def read(self, later=0):
-        """(result, the places) now, or so many ms later."""
-        self.L.session_tick(self.s, T0 + self.at + later)
-        assert self.L.identity_read(self.s) == OK
-        return self.L.session_result(self.s), json.loads(text(self.L.identity_json, self.s))["places"]
+    def gates(self, later=0):
+        """(whether it is there, its gates as (id, kind, the last cow's responder)) now, or so many ms later."""
+        machines = self.machines(T0 + self.at + later)
+        return self.source()["online"], [(m["id"], m["kind"], m["animal"] and m["animal"]["responder"]) for m in machines]
 
-    def events(self):
-        return [(e["kind"], e["place"], e["animal"]["responder"], round((e["time"] - T0) / 1000))
-                for e in json.loads(text(self.L.identity_events_json, self.s, 0))["events"]]
+    def cows(self):
+        return [(machine, responder, round((t - T0) / 1000)) for kind, machine, responder, t in self.events() if kind == "identified"]
 
 
 def test_a_gate_is_known_by_its_first_cow():
     bus = Bus()
-    assert bus.read()[0] == UNREACHABLE   # nothing captured yet
-    result, places = bus.hear(until=lambda: bus.at > 100).read()
-    assert result == OK and places == [], places   # the adapter is heard, no cow yet
-    result, places = bus.hear(until=bus.events).read()
-    assert result == OK and [(p["id"], p["kind"], p["animal"]["responder"]) for p in places] == [(GATE, "gate", "245")], places
-    result, places = bus.hear().read()
-    assert result == OK and [(p["id"], p["kind"], p["animal"]["responder"], p["animal"]["number"]) for p in places] == [(GATE, "gate", "55", "")], places
-    assert bus.events() == [("identified", GATE, r, t) for r, t in zip(COWS, (79, 99, 119))], bus.events()
-    assert bus.read(later=11_000)[0] == UNREACHABLE   # the capture stopped
+    assert bus.gates() == (False, [])   # nothing captured yet
+    assert bus.hear(until=lambda: bus.at > 100).gates() == (True, [])   # the adapter is heard, no cow yet
+    assert bus.hear(until=bus.events).gates() == (True, [(GATE, "gate", "245")])
+    assert bus.hear().gates() == (True, [(GATE, "gate", "55")])
+    assert bus.cows() == [(GATE, r, t) for r, t in zip(COWS, (79, 99, 119))], bus.cows()
+    assert not bus.gates(later=11_000)[0]   # the capture stopped
 
 
 def test_while_milking_only_the_gate_tells_cows():
@@ -81,32 +71,34 @@ def test_while_milking_only_the_gate_tells_cows():
     15011459000000000725) and DairyPlan answers each one; the gate's cows are 247 (twice, answered)
     and 9816 (18 digits, not answered)."""
     bus = Bus(MILKING).hear()
-    result, places = bus.read()
-    assert result == OK and [(p["id"], p["kind"], p["animal"]["responder"]) for p in places] == [(GATE, "gate", "247")], places
-    assert bus.events() == [("identified", GATE, r, t) for r, t in (("247", 7), ("9816", 23), ("247", 54))], bus.events()
+    assert bus.gates() == (True, [(GATE, "gate", "247")])
+    assert bus.cows() == [(GATE, r, t) for r, t in (("247", 7), ("9816", 23), ("247", 54))], bus.cows()
 
 
 def test_other_usb_traffic_and_other_telegrams():
     bus = Bus()
     for packet in (b"", b"Q" * 26, bytes(27) + b"\x07" + b"0245\r"):   # too short; not from a device
-        bus.L.session_incoming(bus.s, packet, len(packet), T0)
+        bus.received(T0, packet)
     bus.say(0x81, b"\x070245\r", transfer=1)   # an interrupt transfer
     bus.say(0x82, b"\x070245\r")               # an even endpoint: not the adapter's
-    assert bus.read()[0] == UNREACHABLE and bus.events() == []
+    assert bus.gates() == (False, []) and bus.events() == []
     for said in (b"\x070000\r", b"\x0702451\r", b"\x0715024753\r", b"\x070245Q", b"\x07" + b"0245" * 20 + b"\r", b"\x06000000Q", b"0245\r"):
         bus.say(0x83, said)   # no cow; not a gate's length; the parlour's; cut off; too long; DairyPlan's command; no start
-    assert bus.read() == (OK, []) and bus.events() == []
+    assert bus.gates() == (True, []) and bus.events() == []
     bus.say(0x83, b"QS").say(0x83, b"S\x0702").say(0x83, b"45").say(0x83, b"\rQ")   # a telegram over several packets
-    assert bus.events() == [("identified", "1:2", "245", 0)], bus.events()
+    assert bus.cows() == [("1:2", "245", 0)], bus.cows()
+
+
+def seen(farm):
+    return [(e["machine"]["id"], e["animal"]["responder"]) for e in farm.events()["events"]]
 
 
 def test_python_plays_a_file_back():
-    seen = []
-    with Session("vc3", CAPTURE, on_event=lambda _s, e: seen.append(e["animal"]["responder"])) as bus:
-        wait(lambda: len(seen) == 3)
-        assert seen == COWS, seen
-        places, error = bus.latest("identity")   # what the farm service asks
-        assert not error and [(p["id"], p["kind"]) for p in places["places"]] == [(GATE, "gate")], (places, error)
+    with Farm([{"driver": "vc3", "address": CAPTURE, "name": "Gate"}]) as farm:
+        until(lambda: len(seen(farm)) == 3)
+        assert seen(farm) == [(GATE, r) for r in COWS]
+        gate, = farm.machines()
+        assert (gate["id"], gate["name"], gate["kind"], gate["online"]) == (GATE, "Gate", "gate", True)
 
 
 def test_python_reads_every_root_hub():
@@ -137,32 +129,20 @@ else:
 """)
     os.chmod(f.name, os.stat(f.name).st_mode | stat.S_IEXEC)
     path, os.environ["PATH"] = os.environ["PATH"], folder + os.pathsep + os.environ["PATH"]
-    again, host.STREAM_AGAIN = host.STREAM_AGAIN, (0.3, 1)
     try:
-        seen, started = [], time.time()
-        with Session("vc3", "", on_event=lambda _s, e: seen.append((e["place"], e["animal"]["responder"]))) as bus:
-            wait(lambda: "stopped" in bus.latest("identity")[1])   # the capture that stopped says why, and is started again
-            assert "USBPcapCMD stopped (\\\\.\\USBPcap2): Access is denied." in bus.latest("identity")[1], bus.latest("identity")
-            wait(lambda: len(seen) == 3)
-            assert bus.latest("identity")[1] == ""
-            assert seen == [("2:4", r) for r in COWS], seen
-            assert bus.identity()["places"][0]["kind"] == "gate"
+        started, farm = time.time(), Farm([{"driver": "vc3"}])
+        why = until(lambda: farm.sources()[0]["message"].partition(": ")[2])   # the capture that stopped says why
+        assert why == "USBPcapCMD stopped (\\\\.\\USBPcap2): Access is denied.", why
+        farm.refresh()   # it is started again, at once when that is asked
+        until(lambda: len(seen(farm)) == 3)
+        assert seen(farm) == [("2:4", r) for r in COWS] and farm.sources()[0]["error"] is None
+        farm.close()
         assert time.time() - started < 10   # closing stopped both captures
         os.remove(f.name)
-        try:
-            Session("vc3", "")   # no USBPcap on this computer
-        except SessionError as e:
-            assert e.result == UNREACHABLE and "USBPcap is not installed" in str(e), e
-        else:
-            raise AssertionError("no error")
+        with Farm([{"driver": "vc3"}]) as farm:   # no USBPcap on this computer
+            assert "USBPcap is not installed" in farm.sources()[0]["message"]
     finally:
-        os.environ["PATH"], host.STREAM_AGAIN = path, again
-
-
-def wait(done):
-    deadline = time.time() + 10
-    while not done() and time.time() < deadline:
-        time.sleep(0.05)
+        os.environ["PATH"] = path
 
 
 if __name__ == "__main__":
