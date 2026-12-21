@@ -22,7 +22,8 @@ info:
 
     What can change carries a `tag`, a word for what it says. Ask again with that `tag` and `wait`
     and the answer comes as soon as it says something else, so a screen stays up to date with one
-    request open: `GET /api/machines?tag={tag}&wait=30`.
+    request open: `GET /api/machines?tag={tag}&wait=30`. A program that shows more than one thing waits
+    for all of them in one request, `GET /api?tag={tag}&wait=30`: its `tags` say which to get again.
 
     An answer that is not 200 is `{"error", "message"}`: a word for a program and a text for people.
 
@@ -37,8 +38,11 @@ security:
 paths:
   /api:
     get:
-      summary: What answers here
+      summary: What answers here, and what of it is new
       operationId: about
+      parameters:
+        - { $ref: "#/components/parameters/Tag" }
+        - { $ref: "#/components/parameters/Wait" }
       responses:
         "200": { description: This Agrigate, content: { application/json: { schema: { $ref: "#/components/schemas/About" } } } }
         "401": { $ref: "#/components/responses/Refused" }
@@ -396,7 +400,7 @@ components:
 
     About:
       type: object
-      required: [service, api, name, version, time, lastEvent]
+      required: [service, api, name, version, time, lastEvent, tags, tag]
       properties:
         service: { const: agrigate }
         api: { type: integer, description: The generation of this API }
@@ -404,6 +408,15 @@ components:
         version: { $ref: "#/components/schemas/Text", description: The program's }
         time: { $ref: "#/components/schemas/Time", description: Its clock }
         lastEvent: { type: integer, description: The `seq` of the last event; 0 when there is none yet }
+        tags:
+          type: object
+          description: "What each of these gives as its `tag` now: another one than you have, and there is something new to get"
+          required: [machines, animals, sources]
+          properties:
+            machines: { $ref: "#/components/schemas/Tag" }
+            animals: { $ref: "#/components/schemas/Tag" }
+            sources: { $ref: "#/components/schemas/Tag" }
+        tag: { $ref: "#/components/schemas/Tag" }
 
     MachineKind: { type: string, enum: [unknown, milkingRobot, manureRobot, feedingRobot, feedingStation, gate] }
 

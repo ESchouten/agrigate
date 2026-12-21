@@ -78,6 +78,8 @@ class Farm {
   /** What a source told becomes the farm's events. */
   void collect(Source& source);
 
+  /** What answers here, and the tag of everything it has. */
+  Json about();
   /** The things themselves, as they are now: what a GET without side effects gives. */
   Answer read(const std::string& what, const std::string& key) const;
   Answer events(int64_t after, int64_t waitMs, std::unique_lock<std::mutex>& lock);
@@ -90,6 +92,8 @@ class Farm {
   bool wait(std::unique_lock<std::mutex>& lock, int64_t waitMs, const std::function<bool()>& done);
 
   std::string name_, version_;
+  std::string herdKey_;   // what the herd's tag was made of
+  Json herdTag_;
   std::mutex mu_;
   std::condition_variable news_;   // for who waits: a host for a task, a consumer for an event
   std::vector<std::unique_ptr<Source>> sources_;   // after what a source with a thread of its own wakes

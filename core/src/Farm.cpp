@@ -347,6 +347,15 @@ bool Farm::settled() const {
 
 // ---- the API
 
+Json Farm::about() {
+  std::string key = std::to_string(seq_);   // what an animal's record and place follow from: the herd is too long to go through at every call
+  for (const auto& s : sources_)
+    key += "," + std::to_string(s->report(Animals).updated) + "," + std::to_string(s->report(Machines).updated) + (s->online() ? "+" : "-");
+  if (std::exchange(herdKey_, key) != key) herdTag_ = read("animals", "").body["tag"];
+  return tagged(Json::object({{"service", "agrigate"}, {"api", kApi}, {"name", known(name_)}, {"version", known(version_)}, {"lastEvent", seq_},
+                              {"tags", Json::object({{"machines", read("machines", "").body["tag"]}, {"animals", herdTag_}, {"sources", read("sources", "").body["tag"]}})}}));
+}
+
 Answer Farm::read(const std::string& what, const std::string& key) const {
   const bool list = key.empty();
   if (what == "machines") {
@@ -417,8 +426,16 @@ Answer Farm::call(const std::string& method, const std::string& target, const st
   std::unique_lock<std::mutex> lock(mu_);
   if (what == "machines" && !then.empty()) return command(key, method, then, tag, query.count("wait") ? waitMs : -1, lock);
   if (get && then.empty()) {
-    if (what.empty())
-      return {200, Json::object({{"service", "agrigate"}, {"api", kApi}, {"name", known(name_)}, {"version", known(version_)}, {"time", timeJson(clockMs())}, {"lastEvent", seq_}})};
+    if (what.empty()) {
+      Json a = about();
+      if (!tag.empty())
+        wait(lock, waitMs, [&] {
+          a = about();
+          return stopping_ || a["tag"].str() != tag;
+        });
+      a.set("time", timeJson(clockMs()));
+      return {200, a};
+    }
     if (what == "events" && list) return events(number(query, "after"), waitMs, lock);
     if (what == "drivers" && list) {
       Json all = Json::array();
