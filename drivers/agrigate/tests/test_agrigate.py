@@ -9,7 +9,7 @@ sys.path[:0] = [str(ROOT / p) for p in ("drivers", "drivers/discovery/tests", "t
 from farm_test import FakeFarm, Farm, FarmError, closed_address, run, until
 from fake_robot import FakeRobot
 from test_discovery import ADDRESS, IMAGES, Air, refused
-from test_farm_server import Service
+from test_farm_server import Server, Service
 
 TOKEN = "geheim"
 MACHINE = ("group", "state", "stateRaw", "stateSince", "alarms", "identifies", "animal", "visitSince", "lastVisit", "milking", "cleaning", "can", "running", "online", "updated")
@@ -84,6 +84,22 @@ def test_what_its_machines_are_told():
         for k in keys:
             k.join()
         assert Air.robot.pressed == ["up", "down", "up"]   # in the order they were pressed
+
+
+def test_a_button_on_the_wall():
+    """One machine there: the settings here name it, and its routes."""
+    service, source = barn()
+    with service:
+        with Farm([{**source, "name": "Office", "routes": {"A": "Feed alley"}}]) as farm:
+            assert farm.sources()[0]["name"] == "Office" and "Office" not in [m["name"] for m in farm.machines()]
+    Air.robot, Air.tries, Air.refuse = FakeRobot(), 0, 0
+    alone = {"driver": "discovery", "address": ADDRESS, "password": "4321", "memory": IMAGES, "refreshSeconds": 0, "routes": {"B": "Barn"}}
+    server = Server({"listen": "127.0.0.1:0", "sources": [alone]})
+    with Farm([{"driver": "agrigate", "address": f"http://127.0.0.1:{server.server_port}", "name": "Alley", "routes": {"A": "Feed alley"}}]) as farm:
+        m, = farm.machines()
+        assert m["name"] == "Alley" and [r["name"] for r in m["cleaning"]["routes"]] == ["Feed alley", "Barn", None, None]
+        assert farm.start("Alley", "A")["name"] == "Alley" and farm.machine(ADDRESS)["state"] == "working"
+    server.close()
 
 
 def test_what_is_wrong():

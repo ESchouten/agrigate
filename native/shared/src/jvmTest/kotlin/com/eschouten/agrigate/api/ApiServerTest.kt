@@ -1,0 +1,119 @@
+// A computer that shares its farm, and an app that reaches the robot through it, each on the real core.
+package com.eschouten.agrigate.api
+
+import com.eschouten.agrigate.PIN
+import com.eschouten.agrigate.app.ANOTHER
+import com.eschouten.agrigate.app.Connection
+import com.eschouten.agrigate.app.FarmApp
+import com.eschouten.agrigate.app.LogKind
+import com.eschouten.agrigate.app.MemoryStore
+import com.eschouten.agrigate.app.Problem
+import com.eschouten.agrigate.host.DeviceHost
+import com.eschouten.agrigate.host.Platform
+import com.eschouten.agrigate.robot
+import com.eschouten.agrigate.simulated
+import com.eschouten.agrigate.simulator
+import com.eschouten.agrigate.ui.Shell
+import com.eschouten.agrigate.until
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URI
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+class ApiServerTest {
+  private val page = Files.createTempDirectory("page").toFile().also { File(it, "index.html").writeText("<html>the app</html>") }
+  private val closing = mutableListOf<suspend () -> Unit>()
+  private var time = 0L
+
+  @AfterTest fun close() = runBlocking { closing.reversed().forEach { it() } }
+
+  private suspend fun FarmApp.opened() = also {
+    front(true)
+    until { machines.isNotEmpty() }
+    closing += { close() }
+  }
+
+  /** The app on the computer in the barn, with the robot; the port it serves on. */
+  private suspend fun barn(vararg args: String): Pair<FarmApp, Int> {
+    val app = simulated(simulator(*args)).opened()
+    app.change { it.copy(code = "246810") }
+    val shell = Shell(app)
+    val server = ApiServer(shell, page) { time }
+    closing += { server.stop(); shell.close() }
+    return app to server.start(0)
+  }
+
+  private suspend fun phone(port: Int, code: String = "246810") = simulated(simulator(), Connection("barn", ANOTHER, "127.0.0.1:$port", password = code))
+
+  private fun raw(port: Int, method: String, path: String, code: String? = "246810"): Pair<Int, String> {
+    val c = URI("http://127.0.0.1:$port$path").toURL().openConnection() as HttpURLConnection
+    c.requestMethod = method
+    if (code != null) c.setRequestProperty("Authorization", "Bearer $code")
+    return c.responseCode to (if (c.responseCode < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
+  }
+
+  @Test fun aPhoneStartsARouteThroughTheBarnComputer() = runBlocking {
+    val (barn, port) = barn("--planning", "on")
+    val phone = phone(port).opened()
+    assertEquals("Voergang", phone.state.value.routeTitle("barn", "C"))   // as the barn calls it
+    val o = phone.command("barn", "routes/C/button")
+    assertEquals("Voergang gestart. De tijdsplanning gaat na de route weer aan.", o.message)
+    for (app in listOf(barn, phone)) assertEquals(LogKind.Route, app.state.value.log.single().kind)
+  }
+
+  @Test fun aStopFromThePhone() = runBlocking {
+    val (barn, port) = barn("--mode", "driving")
+    val phone = phone(port).opened()
+    assertEquals("stopped", phone.command("barn", "routes/A/button").done)
+    barn.until { robot.state == MachineState.Assistance }
+    assertEquals("finishRoute", phone.until { machine("barn")?.state == MachineState.Assistance }.machine("barn")!!.cleaning!!.asks)
+  }
+
+  @Test fun aWrongCodeIsRefusedAndManyCloseTheDoor() = runBlocking {
+    val (_, port) = barn()
+    val phone = phone(port, code = "1")
+    assertEquals(Problem.LoginRejected, phone.command("barn", "refresh").problem)
+    phone.close()
+    repeat(9) { assertEquals(401, raw(port, "GET", "/api", "1").first) }   // a phone with an old code locks nobody out
+    repeat(4) { assertEquals(401, raw(port, "GET", "/api", "guess$it").first) }
+    assertEquals(429, raw(port, "GET", "/api").first)   // the right one too, for a minute
+    time += 61_000
+    assertEquals(200, raw(port, "GET", "/api").first)
+    assertEquals(401, raw(port, "GET", "/api", code = null).first)   // the page asks before it knows one
+  }
+
+  @Test fun theSameAddressInABrowserIsTheWebPage() = runBlocking {
+    val (_, port) = barn()
+    assertEquals(200 to "<html>the app</html>", raw(port, "GET", "/", code = null))
+    File(page.parentFile, "outside.txt").writeText("x")
+    assertEquals(404, raw(port, "GET", "/../outside.txt", code = null).first)
+    assertEquals(404, raw(port, "GET", "/api/nothing").first)
+  }
+
+  @Test fun aComputerThatIsNotThere() = runBlocking {
+    val phone = phone(1)
+    val o = phone.refresh()
+    assertEquals(Problem.NotFound, o.problem)
+    assertTrue("127.0.0.1:1" in o.message || o.message.isNotBlank(), o.message)
+    phone.close()
+  }
+
+  @Test fun theQrCodeAddsThatComputer() = runBlocking {
+    val app = FarmApp(DeviceHost(Platform.Desktop, simulator()), MemoryStore())   // before its first setup
+    val shell = Shell(app)
+    assertFalse(shell.openLink("https://example.com"))
+    assertTrue(shell.openLink("agrigate-clean://add?via=agrigate-clean-1a2b.local%3A8080&pin=$PIN"))
+    assertTrue(shell.openLink("agrigate-clean://add?via=agrigate-clean-1a2b.local:8080&pin=1234"))   // scanned again: the new code
+    val s = app.state.value.settings
+    assertTrue(s.onboarded)
+    assertEquals(Triple(ANOTHER, "agrigate-clean-1a2b.local:8080", "1234"), s.connections.single().let { Triple(it.driver, it.address, it.password) })
+    shell.close()
+    app.close()
+  }
+}

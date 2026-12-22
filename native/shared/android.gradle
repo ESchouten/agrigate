@@ -1,6 +1,6 @@
 // Android target of the shared module. Groovy, and only applied when an Android SDK is
 // present, so the rest builds without the Android Gradle plugin. The core's .so comes from
-// the app (androidApp builds core/jni with the NDK).
+// the app (androidApp builds core/ with the NDK).
 apply plugin: 'com.android.kotlin.multiplatform.library'
 
 kotlin {
@@ -11,8 +11,12 @@ kotlin {
   }
   sourceSets {
     androidMain {
-      kotlin.srcDir('src/jniMain/kotlin')   // JNI bridge, stream link; the Bluetooth permissions: androidApp's manifest
-      dependencies { implementation 'io.ktor:ktor-client-cio:3.6.1' }   // the web API's client
+      kotlin.srcDirs('src/deviceMain/kotlin', 'src/jniMain/kotlin')   // as jvmMain; the Bluetooth permissions: androidApp's manifest
+      dependencies {
+        implementation 'com.juul.kable:kable-core:0.45.0'
+        implementation 'io.ktor:ktor-network:3.6.1'
+        implementation 'io.ktor:ktor-client-cio:3.6.1'
+      }
     }
   }
 }

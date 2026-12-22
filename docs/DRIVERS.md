@@ -124,5 +124,4 @@ What a robot of another make should do as well:
 - Nothing is pressed that the display does not confirm; a command that is refused did nothing.
 - A key that is held comes up by itself when whoever holds it is gone.
 
-The apps and the buttons still use this driver by itself (`core/clean_c.h` on `core/session_c.h`,
-`CleanDriver.h`), until they are on the farm's API too.
+The buttons still use this driver by itself (`CleanDriver.h`), until they are on the farm's API too.

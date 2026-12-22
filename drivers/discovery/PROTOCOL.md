@@ -3,8 +3,7 @@
 The driver is `src/` (C++17). `DiscoveryRobot` is the robot: a conversation in steps that waits for
 what the display shows. Around it is the source of the farm (`Discovery.cpp`), which connects when
 there is something to say, hands it the commands of the API (`api/openapi.yaml`) one by one and lets
-the robot go. The buttons use `DiscoveryRobot` directly, the apps still through `core/clean_c.h`
-(`DiscoverySession.cpp`). Tested against the simulated robot (`tests/fake_robot.py`) with
+the robot go. The buttons use `DiscoveryRobot` directly. Tested against the simulated robot (`tests/fake_robot.py`) with
 `tests/test_core.py` (the robot alone) and `tests/test_discovery.py` (as a source of the farm).
 Everything below was checked on a real Discovery (November 2026), unless stated otherwise.
 
@@ -20,7 +19,7 @@ Everything below was checked on a real Discovery (November 2026), unless stated 
 | `answer/yes`, `answer/no` | `answerStop(finish)` | the user's answer to "finish the route?" after a stop |
 | `schedule/on`, `schedule/off` | `setPlanning(on)` | schedule (time planning) on/off |
 | `panel/enter`, `panel/enter/down` … | `press(Key::Enter)`, `holdBegin` · `driveHold` · `holdEnd` | one panel key, tapped or held |
-| (the buttons, the apps) | `enterManual()` / `manualKey(Soft1..3)` / `driveBegin()` · `driveHold(ms)` · `driveEnd()` / `exitManual()` | manual driving, see below; `enterManual()` on "finish the route?" answers Nee first (the user chose to drive the robot back by hand) |
+| (the buttons) | `enterManual()` / `manualKey(Soft1..3)` / `driveBegin()` · `driveHold(ms)` · `driveEnd()` / `exitManual()` | manual driving, see below; `enterManual()` on "finish the route?" answers Nee first (the user chose to drive the robot back by hand) |
 | (the buttons) | `enterCharger()` | onto the charger, see below; `manualKey(Soft1 / Soft3)` = its side, `driveBegin()` = Start |
 | `routes/read` | `readRoutes(out)` | what routes A–D consist of (only reads) |
 | (when it is let go) | `finish()` | leave the robot as it was found: back to the home screen from a safe menu, schedule as at connect (unless `setPlanning` changed it on purpose) |

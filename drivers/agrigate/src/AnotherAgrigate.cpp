@@ -75,8 +75,9 @@ class AnotherAgrigate : public HttpSource {
     tag_ = answer["tag"].str();
     machines.clear();
     std::deque<Place> here;
+    alone_ = answer["machines"].items.size() == 1;
     for (const Json& m : answer["machines"].items) {
-      machines.push_back(machine(m));
+      machines.push_back(called(machine(m)));
       if (!m["identifies"].isTrue()) continue;
       Place p;
       p.id = machines.back().id;
@@ -88,6 +89,16 @@ class AnotherAgrigate : public HttpSource {
       here.push_back(std::move(p));
     }
     places.all = std::move(here);
+  }
+
+  /** With one machine there, a button on its wall say, the settings here name that and its routes. */
+  Machine called(Machine m) const {
+    if (!alone_) return m;
+    if (!settings.name.empty()) m.name = settings.name;
+    if (m.cleaning)
+      for (Route& r : m.cleaning->routes)
+        if (const auto own = settings.routes.find(r.id); own != settings.routes.end() && !own->second.empty()) r.name = own->second;
+    return m;
   }
 
   // ---- what changes there, as it does: two requests that wait for it
@@ -159,12 +170,13 @@ class AnotherAgrigate : public HttpSource {
       if (status == 401) return c->refuse(502, "loginRejected", answer["message"].str());
       const Json& after = answer["machine"];
       for (Machine& m : machines)
-        if (m.id == after["id"].str()) m = machine(after);
+        if (m.id == after["id"].str()) m = called(machine(after));
       c->answered(status, answer);
     });
   }
 
   bool followed_ = false;   // from event last_ on
+  bool alone_ = false;      // there is one machine there
   std::string last_, tag_;
   bool renew_ = false;
   Listening changes_, events_;

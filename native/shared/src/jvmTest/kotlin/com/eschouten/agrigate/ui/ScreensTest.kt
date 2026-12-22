@@ -1,0 +1,270 @@
+// The screens as an app shows them, on the demo farm: what is on them, and what a tap does.
+package com.eschouten.agrigate.ui
+
+import com.eschouten.agrigate.app.ANOTHER
+import com.eschouten.agrigate.app.AppStart
+import com.eschouten.agrigate.app.FarmApp
+import com.eschouten.agrigate.app.MemoryStore
+import com.eschouten.agrigate.app.ROBOT
+import com.eschouten.agrigate.host.DeviceHost
+import com.eschouten.agrigate.host.Platform
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+
+class ScreensTest {
+  private lateinit var shell: Shell
+
+  private fun start(words: String, platform: Platform = Platform.Android, test: suspend () -> Unit) = runBlocking {
+    shell = Shell(AppStart.app(DeviceHost(platform), MemoryStore(), "ui=en delay=5 scan=5 $words"))
+    shell.front(true)
+    test()
+  }
+
+  @AfterTest fun close() = runBlocking {
+    shell.close()
+    shell.app.close()
+    FarmApp.current = null
+  }
+
+  private suspend fun until(seen: Display.() -> Boolean): Display = withTimeout(10_000) { shell.display.first { it.seen() } }
+  private suspend fun page(id: String, seen: Page.() -> Boolean = { true }): Page = until { page?.let { it.id == id && it.seen() } == true }.page!!
+  private suspend fun sheet(seen: RunSheet.() -> Boolean): RunSheet = until { sheet?.seen() == true }.sheet!!
+  private suspend fun panel(seen: PanelView.() -> Boolean): PanelView = until { panel?.seen() == true }.panel!!
+  private suspend inline fun <reified T : Dialog> dialog(): T = until { dialog is T }.dialog as T
+
+  private val Page.rows get() = blocks.filterIsInstance<Rows>().flatMap { it.rows }
+  private val Page.notes get() = blocks.filterIsInstance<Note>()
+  private fun Page.row(testId: String) = rows.first { it.testId == testId }
+  private fun Page.has(testId: String) = rows.any { it.testId == testId }
+  private fun Page.note(testId: String) = notes.firstOrNull { it.testId == testId }
+  private fun Page.fact(id: String) = header!!.facts.first { it.id == id }
+  private fun Page.type(testId: String, text: String) = blocks.filterIsInstance<Field>().first { it.testId == testId }.changed(text)
+  private fun Page.press(testId: String) {
+    val action = (buttons + tools + blocks.filterIsInstance<Press>().map { it.action } + notes.flatMap { it.actions }).first { it.testId == testId }
+    assertTrue(action.enabled, testId)
+    action.tap()
+  }
+  private fun Row.press() = tap!!()
+  private fun RunSheet.press(testId: String) = buttons.first { it.testId == testId }.tap()
+
+  @Test fun theFirstStart() = start("setup=no") {
+    val welcome = until { welcome != null }.welcome!!
+    assertFalse(shell.back())   // nothing before it
+    welcome.start.tap()
+    page("connect-kind") { has("connect-kind-$ROBOT") && has("connect-kind-$ANOTHER") && has("connect-kind-t4c") && !has("connect-kind-vc3") }.row("connect-kind-$ROBOT").press()
+    val found = page("connect-find") { has("found-00:12:FF:51:4D:01") }
+    assertFalse(found.buttons.first { it.testId == "connect-next" }.enabled)   // two: which one?
+    found.row("found-00:12:FF:51:4D:00").press()
+    page("connect-find") { rows.any { it.checked } }.press("connect-next")
+    page("connect-details").type("field-pin", "9999")
+    page("connect-details").press("connect-test")
+    val wrong = page("connect-details") { note("connect-result") != null }.note("connect-result")!!
+    assertEquals(Tone.Error, wrong.tone)
+    assertTrue("rejects" in wrong.text, wrong.text)
+    page("connect-details") { buttons.all { it.enabled } }.type("field-pin", "4321")
+    page("connect-details") { note("connect-result") == null }.press("connect-test")
+    page("connect-details") { note("connect-result")?.tone == Tone.Ok }.press("connect-done")
+    assertEquals("Demo", page("home") { has("route-A") }.header!!.name)
+    assertEquals(0, until { true }.depth)
+  }
+
+  @Test fun backThroughTheFirstStart() = start("setup=no") {
+    until { welcome != null }.welcome!!.start.tap()
+    page("connect-kind") { has("connect-kind-$ROBOT") }.row("connect-kind-$ROBOT").press()
+    page("connect-find").press("connect-skip")
+    val details = until { page?.id == "connect-details" }
+    assertTrue(shell.back())
+    val find = until { page?.id == "connect-find" }
+    assertTrue(find.depth < details.depth && find.key != details.key)
+    assertTrue(shell.back())
+    page("connect-kind")
+    assertTrue(shell.back())
+    until { welcome != null }
+  }
+
+  /** A farm of one robot starts with that robot. */
+  @Test fun homeOfOneRobot() = start("setup=done names=A:Feed+alley routes=ABC") {
+    var home = page("home") { has("route-A") }
+    assertEquals("Not connected yet", home.header!!.pill.text)
+    assertEquals(listOf("route-A", "route-B", "route-C"), home.rows.filter { it.badge != null }.map { it.testId })
+    assertEquals("Feed alley", home.row("route-A").title)
+    home.header.pill.tap!!()
+    home = page("home") { fact("planning").value == "On" && !header!!.pill.busy }
+    assertEquals("Updated just now", home.header!!.pill.text)
+    assertEquals(listOf("21:00", "13.5 V"), listOf(home.fact("next").value, home.fact("battery").value))
+    assertNotNull(home.note("home-widget-tip")).close!!.tap()
+    page("home") { note("home-widget-tip") == null }
+  }
+
+  @Test fun theScheduleIsAskedBeforeItIsSwitched() = start("setup=done") {
+    page("home") { has("route-A") }.header!!.pill.tap!!()
+    page("home") { fact("planning").tap != null }.fact("planning").tap!!()
+    val ask = dialog<Confirm>()
+    assertEquals("Switch the schedule off?", ask.title)
+    ask.confirmed()
+    val after = until { toast != null }
+    assertNull(after.dialog)
+    assertEquals("Schedule is OFF", after.toast!!.text)
+    page("home") { fact("planning").value == "Off" }
+  }
+
+  @Test fun aDryRunAndThenForReal() = start("setup=done delay=60") {   // slow enough to see it happen
+    page("home") { has("route-B") }.row("route-B").press()
+    sheet { slide != null }.dry!!.tap()
+    assertNull(sheet { progress != null }.close)   // it stays until the robot is done
+    var done = sheet { result != null }
+    assertEquals("Dry run succeeded", done.result!!.title)
+    done.press("run-for-real")
+    sheet { slide != null }.slide!!.tap()
+    val progress = sheet { progress?.done?.contains("Route B chosen") == true }.progress!!
+    assertTrue(progress.value > 0.5f && progress.headline.endsWith("..."))
+    done = sheet { result != null }
+    assertEquals("Route started" to true, done.result!!.title to done.result!!.ok)
+    done.press("run-done")
+    until { sheet == null }
+    assertTrue(page("home").row("route-B").subtitle.startsWith("Last started"))
+  }
+
+  /** A route's button during a route stops it, and only a person's answer drives on. */
+  @Test fun aStopAsksWhetherToFinish() = start("setup=done mode=driving") {
+    page("home") { has("route-A") }.row("route-A").press()
+    sheet { slide != null }.slide!!.tap()
+    val asked = sheet { result != null }
+    assertEquals(listOf("choice-yes", "choice-no", "choice-later"), asked.buttons.map { it.testId })
+    asked.press("choice-later")
+    page("home") { note("machine-asks") != null }.press("choice-no")   // it is on the page too
+    assertEquals("Route cancelled. The schedule stays off.", until { toast != null }.toast!!.text)
+    page("home") { note("machine-asks") == null }
+  }
+
+  @Test fun aBusyRobotAndAWrongPin() = start("setup=done mode=menu") {
+    page("home") { has("route-A") }.row("route-A").press()
+    sheet { slide != null }.dry!!.tap()
+    val busy = sheet { result != null }
+    assertEquals(Tone.Warn to "Robot is busy", busy.result!!.tone to busy.result!!.title)
+    assertEquals(listOf("run-close"), busy.buttons.map { it.testId })
+    busy.press("run-close")
+    shell.app.change { it.with(it.connection("robot")!!.copy(password = "1")) }
+    page("home") { has("route-A") }.row("route-A").press()
+    sheet { slide != null }.dry!!.tap()
+    sheet { result?.title == "Wrong PIN" }.press("run-change-pin")
+    dialog<TextDialog>().saved("4321")
+    sheet { slide != null }   // ready to try again
+    until { shell.app.state.value.settings.connection("robot")!!.password == "4321" }
+  }
+
+  @Test fun thePanel() = start("setup=done planning=off") {
+    page("home") { has("screen-panel") }.row("screen-panel").press()
+    val closed = panel { connect != null }
+    assertTrue(closed.dimmed && closed.keys.flatten().none { it.enabled })
+    closed.connect!!.tap()
+    var live = panel { disconnect != null }
+    assertEquals("NextRun: 21:00:00", live.lines[1])
+    for ((key, shows) in listOf("key-enter" to "MANUAL ROUTE", "key-enter" to "SAFETY WARNING", "key-soft1" to "MANUAL CONTROL")) {
+      live.keys.flatten().first { it.testId == key }.run { hold(true); hold(false) }
+      live = panel { lines.first().startsWith(shows) }
+    }
+    assertEquals(listOf("Left motor", "Direction", "Right motor"), live.cells.map { it.label })
+    shell.front(false)   // away: the robot is let go, and taken again when it is back
+    panel { disconnect == null }
+    shell.front(true)
+    panel { disconnect != null }
+    shell.back()
+    page("home")
+  }
+
+  @Test fun theSettingsAndTheLogbook() = start("setup=done") {
+    page("home") { has("route-A") }.press("home-settings")
+    page("settings").row("row-logbook").press()
+    assertNotNull(page("logbook").blocks.single() as? Empty)
+    shell.back()
+    page("settings").row("row-language").press()
+    dialog<Choices>().choices.first { it.testId == "language-nl" }.tap()
+    page("settings") { title == "Instellingen" }.row("row-connection-robot").press()
+    page("connection") { has("row-route-D") }.row("row-route-D").switch!!(false)
+    page("connection") { row("row-route-D").on == false }.row("row-route-A").press()
+    dialog<TextDialog>().saved(" Voergang ")
+    page("connection") { row("row-route-A").title == "Voergang" }.row("row-read-routes").press()
+    page("connection") { "deelroutes 2 3" in row("row-route-B").subtitle }
+    shell.back()
+    shell.back()
+    assertEquals(listOf("Voergang", "Route B", "Route C"), page("home") { !has("route-D") }.rows.filter { it.badge != null }.map { it.title })
+    shell.app.command("robot", "schedule/off")
+    page("home").press("home-settings")
+    page("settings").row("row-logbook").press()
+    page("logbook") { rows.isNotEmpty() }.press("logbook-clear")
+    dialog<Confirm>().confirmed()
+    page("logbook") { rows.isEmpty() }
+  }
+
+  @Test fun aSecondRobotAndTheFirstRemoved() = start("setup=done") {
+    page("home") { has("route-A") }.press("home-settings")
+    page("settings").row("row-add").press()
+    page("connect-kind") { has("connect-kind-$ROBOT") }.row("connect-kind-$ROBOT").press()
+    page("connect-find") { rows.singleOrNull()?.checked == true }.press("connect-next")   // the one that is there already is left out, the other chosen
+    page("connect-details").type("field-name", "Barn 2")
+    page("connect-details").type("field-pin", "4321")
+    page("connect-details").press("connect-later")
+    val home = page("home") { rows.count { it.testId.startsWith("machine-") } == 2 }
+    assertEquals(listOf("Demo", "Barn 2"), home.rows.filter { it.testId.startsWith("machine-") }.map { it.title })
+    home.row("machine-robot").press()
+    page("machine") { has("route-A") }
+    shell.back()
+    home.press("home-settings")
+    page("settings").row("row-connection-robot").press()
+    page("connection").press("connection-remove")
+    dialog<Confirm>().confirmed()
+    page("settings") { !has("row-connection-robot") }
+    shell.back()
+    assertEquals("Barn 2", page("home") { has("route-A") }.header!!.name)
+  }
+
+  @Test fun theFarmWithAHerd() = start("setup=done farm=on") {
+    val home = page("home") { has("row-animals") && has("machine-server/101") }
+    assertEquals(listOf("4", "20", "1"), home.header!!.facts.map { it.value })   // machines, animals, one alarm
+    assertEquals("Milking · 104 Bertha 12 · 4 min ago", home.row("machine-server/101").subtitle)
+    assertEquals(Tone.Error, home.row("machine-server/103").tone)
+    home.row("machine-server/101").press()
+    val robot = page("machine") { has("animal-104") }
+    assertEquals(listOf("158", "1812.4 kg", "3"), robot.header!!.facts.map { it.value })
+    robot.row("animal-104").press()
+    val bertha = page("animal")
+    assertEquals("104 Bertha 12", bertha.title)
+    assertEquals("Robot 1", bertha.row("row-at").title)
+    shell.back()
+    shell.back()
+    page("home").row("row-animals").press()
+    page("animals") { rows.size == 20 }.type("field-search", "kla")
+    assertEquals("117 Klaartje", page("animals") { rows.size == 1 }.rows.single().title)
+    shell.back()
+    page("home").row("row-animals").press()
+    page("animals") { rows.size == 20 }   // the search is over
+  }
+
+  /** The web page has only its computer's farm, and that computer's access code. */
+  @Test fun theWebPage() = start("setup=done", Platform.Web) {
+    val home = page("home") { has("route-A") }
+    assertNull(home.note("home-widget-tip"))
+    home.press("home-settings")
+    val settings = page("settings")
+    assertTrue(settings.has("row-code") && !settings.has("row-add"))
+  }
+
+  @Test fun aComputerThatShares() = start("setup=done", Platform.Desktop) {
+    page("home") { has("route-A") }.press("home-settings")
+    page("settings").row("row-api").switch!!(true)
+    val code = page("settings") { row("row-api").on == true }.row("row-api-code").subtitle
+    assertEquals(6, code.length)
+    shell.served(Served("http://barn.local:8080", listOf(BooleanArray(1))))
+    val shared = page("settings") { blocks.any { it is Qr } }
+    assertTrue(shared.blocks.filterIsInstance<Rows>().any { "http://barn.local:8080" in it.footer })
+  }
+}

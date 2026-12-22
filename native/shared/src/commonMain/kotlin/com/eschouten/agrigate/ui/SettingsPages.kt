@@ -1,0 +1,165 @@
+// The settings, one connection's own, and the logbook.
+package com.eschouten.agrigate.ui
+
+import com.eschouten.agrigate.AppVersion
+import com.eschouten.agrigate.api.Machine
+import com.eschouten.agrigate.app.AppSettings
+import com.eschouten.agrigate.app.Connection
+import com.eschouten.agrigate.app.FarmState
+import com.eschouten.agrigate.app.LogEntry
+import com.eschouten.agrigate.app.LogKind
+import com.eschouten.agrigate.host.Platform
+import com.eschouten.agrigate.texts.appLanguages
+import com.eschouten.agrigate.texts.tr
+
+internal fun Shell.settingsPage(s: FarmState, u: Ui, now: Long): Page {
+  val settings = s.settings
+  val blocks = buildList {
+    if (platform == Platform.Web) add(Rows(tr.connection, listOf(Row("code", tr.accessCode, dots(settings.code).ifEmpty { tr.noCode }, glyph = Glyph.Lock) { askCode(s) })))
+    else add(Rows(tr.connections, settings.connections.map { c ->
+      val driver = s.driver(c.driver)
+      val source = s.sources.firstOrNull { it.id == c.id }
+      Row("connection-${c.id}", c.name.ifEmpty { driver.name }, source?.message ?: where(s, c), glyph = kindOf(driver).first, tone = if (source?.error != null) Tone.Error else null) { open(Screen.OfConnection(c.id)) }
+    } + Row("add", tr.add, tr.addHelp, glyph = Glyph.Add) { connect() }))
+    add(Rows(tr.activity, listOf(
+      Row("logbook", tr.logbook, s.log.firstOrNull()?.let { tr.lastEvent(it.title, Fmt.whenText(it.at, now)) } ?: tr.nothingStarted, glyph = Glyph.Logbook) { open(Screen.Logbook) },
+    )))
+    if (platform.hasWidgets) add(Rows(tr.widgets, listOf(Row("widgets", tr.routesOnHome, if (platform == Platform.Ios) tr.widgetHelpIos(APP_NAME) else tr.widgetHelpAndroid(APP_NAME), glyph = Glyph.Widgets))))
+    if (platform == Platform.Desktop) {
+      add(Rows(tr.webApi, listOf(
+        Row("api", tr.webApi, if (settings.serving) tr.on else tr.off, glyph = Glyph.Phone, on = settings.serving, switch = { on -> serve(on) }),
+        Row("api-port", tr.apiPort, "${settings.port}", glyph = Glyph.Dialpad) { askPort(s) }, Row("api-code", tr.accessCode, settings.code.ifEmpty { tr.noCode }, glyph = Glyph.Lock) { askCode(s) },
+      ), footer = when {
+        !settings.serving -> tr.apiHelp
+        u.served.error != null -> tr.apiFailed(u.served.error)
+        else -> u.served.address.ifEmpty { null }?.let { tr.apiFooter(it) }.orEmpty()
+      }))
+      if (settings.serving) u.served.qr?.let { add(Qr(it)) }
+    }
+    add(Rows(tr.language, listOf(Row("language", tr.language, languageName(settings.language), glyph = Glyph.Translate) {
+      ask(Choices(tr.language, (listOf("") + appLanguages).map { code -> Choice(languageName(code), "language-${code.ifEmpty { "phone" }}", code == settings.language) { change { it.copy(language = code) } } }))
+    })))
+    add(Rows(tr.about, listOf(
+      Row("about", APP_NAME, "${tr.version(AppVersion.NAME)}\n${tr.disclaimer}"),
+      Row("reset", tr.resetSetup, tr.resetSetupSub, glyph = Glyph.Restart) {
+        ask(Confirm(Glyph.Restart, tr.resetSetupQ, tr.resetSetupBody, tr.resetSetup, tr.cancel) {
+          home()
+          change { it.copy(onboarded = false) }
+        })
+      },
+    )))
+  }
+  return Page("settings", tr.settings, blocks)
+}
+
+private fun languageName(code: String) = when (code) {
+  "nl" -> "Nederlands"
+  "en" -> "English"
+  else -> tr.languagePhone
+}
+
+private fun dots(secret: String) = "•".repeat(secret.length.coerceAtMost(12))
+
+/** How it is reached. */
+private fun Shell.where(s: FarmState, c: Connection): String = when {
+  s.driver(c.driver).over != "bluetooth" -> c.address.ifEmpty { tr.searchedAutomatically }
+  c.address.isEmpty() -> tr.searchedAutomatically
+  else -> listOfNotNull(c.device?.name?.ifEmpty { null }, c.address.takeIf { platform != Platform.Ios }).joinToString(" · ").ifEmpty { tr.bluetooth }
+}
+
+private fun Shell.serve(on: Boolean) = change { it.copy(serving = on, code = it.code.ifEmpty { AppSettings.newCode() }) }
+
+private fun Shell.askText(title: String, value: String, kind: Field.Kind = Field.Kind.Text, hint: String = "", help: String = "", saved: (String) -> Unit) =
+  ask(TextDialog(title, Field("dialog", title, value, kind, hint, help), tr.save, tr.cancel) { saved(it.trim()) })
+
+private fun Shell.askPort(s: FarmState) = askText(tr.apiPort, "${s.settings.port}", Field.Kind.Pin, "8080", tr.apiPortHelp) { text ->
+  text.toIntOrNull()?.takeIf { it in 1024..65535 }?.let { port -> change { it.copy(port = port) } } ?: say(tr.apiPortHelp)
+}
+
+internal fun Shell.askCode(s: FarmState) = askText(tr.accessCode, s.settings.code, Field.Kind.Password, help = if (platform == Platform.Desktop) "" else tr.codeHelp) { text ->
+  change { it.copy(code = text.ifEmpty { if (platform == Platform.Desktop) AppSettings.newCode() else "" }) }
+}
+
+/** What lets the app in; [then] once it is saved. */
+internal fun Shell.askPassword(c: Connection, then: () -> Unit = {}) {
+  val driver = app.state.value.driver(c.driver)
+  askText(passwordLabel(driver), c.password, passwordKind(driver)) { text ->
+    edit(c.id) { it.copy(password = text) }
+    then()
+  }
+}
+
+private fun Shell.edit(id: String, change: (Connection) -> Connection) = change { s -> s.connection(id)?.let { s.with(change(it)) } ?: s }
+
+internal fun Shell.connectionPage(s: FarmState, c: Connection): Page {
+  val driver = s.driver(c.driver)
+  val near = driver.over == "bluetooth"
+  val source = s.sources.firstOrNull { it.id == c.id }
+  val machine = s.machines.filter { m -> m.sources.any { it.source == c.id } }.singleOrNull()
+  val busy = s.machines.any { m -> s.busy(m) && m.sources.any { it.source == c.id } }
+  val name = c.name.ifEmpty { driver.name }
+  val blocks = buildList {
+    source?.message?.let { add(Note(if (source.error == "loginRejected") Glyph.Lock else Glyph.Error, it, Tone.Error, testId = "connection-error")) }
+    add(Rows(kindOf(driver).second, listOfNotNull(
+      Row("name", tr.name, name, glyph = Glyph.Badge) { askText(tr.name, c.name, hint = tr.exampleBarn) { text -> edit(c.id) { it.copy(name = text) } } },
+      if (near) Row("device", tr.bluetooth, where(s, c), glyph = Glyph.Bluetooth, enabled = !busy) { chooseDevice(c) }
+      else Row("address", tr.address, where(s, c), glyph = Glyph.Server) { askText(tr.address, c.address, Field.Kind.Address, addressHint(driver), addressHelp(driver)) { text -> edit(c.id) { it.copy(address = text) } } },
+      if (driver.login.startsWith("user")) Row("user", tr.user, c.user.ifEmpty { "–" }, glyph = Glyph.Phone) { askText(tr.user, c.user) { text -> edit(c.id) { it.copy(user = text) } } } else null,
+      if (driver.login != "none") Row("password", passwordLabel(driver), dots(c.password).ifEmpty { if (near) tr.noPin else tr.noCode }, glyph = Glyph.Lock) { askPassword(c) } else null,
+      Row("test", tr.testConnection, if (near) tr.testConnectionSub else tr.readAgain, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { if (machine?.can("refresh") == true) tell(c.id, "refresh") else refresh(loud = true) },
+    )))
+    machine?.cleaning?.let { add(routes(s, c, machine, busy)) }
+    add(Press(Action(tr.remove, "connection-remove", primary = false, enabled = !busy, glyph = Glyph.Delete, danger = true) {
+      ask(Confirm(Glyph.Delete, tr.removeQ(name), tr.removeBody, tr.remove, tr.cancel) {
+        back()
+        change { it.copy(connections = it.connections.filter { other -> other.id != c.id }) }
+      })
+    }))
+  }
+  return Page("connection", name, blocks)
+}
+
+private fun Shell.routes(s: FarmState, c: Connection, m: Machine, busy: Boolean): Rows {
+  val ref = s.ref(m)
+  return Rows(tr.routes, m.cleaning?.routes.orEmpty().map { r ->
+    val named = s.routeTitle(ref, r.id) != tr.routeLetter(r.id)
+    Row(
+      "route-${r.id}", s.routeTitle(ref, r.id),
+      listOfNotNull(if (named) tr.routeTapToChange(r.id) else tr.tapToName, r.runs?.let { if (it.isBlank()) tr.routeEmpty else tr.routeParts(it) }).joinToString(" · "),
+      badge = r.id, muted = r.id in c.hidden, on = r.id !in c.hidden, switch = { on -> edit(c.id) { it.copy(hidden = if (on) it.hidden - r.id else it.hidden + r.id) } },
+    ) { askText(tr.routeNameTitle(r.id), c.routes[r.id].orEmpty(), hint = tr.routeNameHint) { text -> edit(c.id) { it.copy(routes = if (text.isEmpty()) it.routes - r.id else it.routes + (r.id to text)) } } }
+  } + listOfNotNull(
+    if (m.can("routes")) Row("read-routes", tr.readRoutes, tr.readRoutesSub, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { tell(ref, "routes/read") } else null,
+  ), footer = tr.routesHelp)
+}
+
+// ---- the logbook ----
+
+internal fun Shell.logPage(s: FarmState, now: Long): Page = Page(
+  "logbook", tr.logbook,
+  if (s.log.isEmpty()) listOf(Empty(Glyph.Logbook, tr.logbookEmpty, tr.logbookEmptyHelp, "logbook-empty"))
+  // newest first, so a day's are together
+  else s.log.groupBy { Fmt.dayTitle(it.at, now) }.map { (day, entries) -> Rows(day, entries.map { logRow(s, it) }) },
+  tools = if (s.log.isEmpty()) emptyList() else listOf(Action(tr.clearLogbook, "logbook-clear", glyph = Glyph.Delete) {
+    ask(Confirm(Glyph.Delete, tr.clearLogbookQ, tr.clearLogbookBody, tr.clear, tr.cancel) { app.clearLog() })
+  }),
+)
+
+private fun logRow(s: FarmState, e: LogEntry): Row {
+  val (glyph, tone, label) = when (e.kind) {
+    LogKind.Route -> Triple(Glyph.Check, Tone.Ok, tr.started)
+    LogKind.DryRun -> Triple(Glyph.Science, Tone.Neutral, tr.dryRun)
+    LogKind.Schedule -> Triple(Glyph.Schedule, Tone.Neutral, tr.planningShort)
+    LogKind.Failed -> Triple(Glyph.Error, Tone.Error, tr.failed)
+    LogKind.Stopped -> Triple(Glyph.Stop, Tone.Neutral, tr.stoppedShort)
+  }
+  val robot = if (s.machines.count { it.cleaning != null } < 2) null else e.machine?.let { s.machine(it) }?.let { machineName(s, it) }
+  return Row(
+    "log-${e.at}", e.title,
+    listOfNotNull(
+      label, robot, e.detail.ifEmpty { null }, tr.viaWidget.takeIf { e.widget },
+      Fmt.seconds(e.ms).takeIf { e.ms > 0 && (e.kind == LogKind.Route || e.kind == LogKind.DryRun || e.kind == LogKind.Schedule) },   // a stop waits for a person's answer
+    ).joinToString(" · "),
+    Fmt.hhmm(e.at), glyph, tone, badge = e.route, muted = e.kind != LogKind.Route,
+  )
+}

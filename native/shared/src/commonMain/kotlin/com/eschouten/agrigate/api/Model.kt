@@ -1,0 +1,156 @@
+// What the API says (api/openapi.yaml), as Kotlin: its names, and null for what is not known. Every
+// field has a default and a word that is new reads as Unknown, so an answer of a later generation reads too.
+package com.eschouten.agrigate.api
+
+import kotlin.time.Instant
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; encodeDefaults = true }
+
+/** A moment of the API ("2026-12-21T18:30:05.250Z") in milliseconds since 1970. */
+fun moment(time: String?): Long? = time?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
+
+@Serializable
+data class About(
+  val service: String = "", val api: Int = 0, val name: String? = null, val version: String? = null,
+  val lastEvent: Long = 0, val tags: Tags = Tags(), val tag: String = "",
+)
+
+@Serializable
+data class Tags(val machines: String = "", val animals: String = "", val sources: String = "")
+
+@Serializable
+enum class MachineKind {
+  @SerialName("unknown") Unknown,
+  @SerialName("milkingRobot") MilkingRobot,
+  @SerialName("manureRobot") ManureRobot,
+  @SerialName("feedingRobot") FeedingRobot,
+  @SerialName("feedingStation") FeedingStation,
+  @SerialName("gate") Gate,
+}
+
+@Serializable
+enum class MachineState {
+  @SerialName("unknown") Unknown,
+  @SerialName("idle") Idle,
+  @SerialName("working") Working,
+  @SerialName("cleaning") Cleaning,
+  @SerialName("paused") Paused,
+  @SerialName("assistance") Assistance,
+  @SerialName("alarm") Alarm,
+  @SerialName("emergency") Emergency,
+  @SerialName("offline") Offline,
+}
+
+@Serializable
+data class Machine(
+  val id: String = "", val name: String = "", val kind: MachineKind = MachineKind.Unknown, val group: String? = null,
+  val online: Boolean = false, val updated: String? = null,
+  val state: MachineState = MachineState.Unknown, val stateRaw: String? = null, val stateSince: String? = null,
+  val alarms: List<Alarm> = emptyList(),
+  val identifies: Boolean = false, val animal: Animal? = null, val visitSince: String? = null, val lastVisit: String? = null,
+  val milking: Milking? = null, val cleaning: Cleaning? = null,
+  val can: List<String> = emptyList(), val running: Running? = null, val sources: List<KnownBy> = emptyList(),
+) {
+  fun can(what: String) = what in can
+}
+
+@Serializable data class KnownBy(val source: String = "", val id: String = "")
+@Serializable data class Milking(val kg: Double? = null, val count: Double? = null, val failed: Double? = null)
+@Serializable data class Running(val what: String = "", val steps: List<String> = emptyList(), val progress: Double? = null, val cancellable: Boolean = false)
+@Serializable data class Alarm(val time: String? = null, val severity: String = "", val code: String? = null, val text: String? = null)
+
+/** Of a manure robot; [asks]: "finishRoute" when it waits for a person's answer. */
+@Serializable
+data class Cleaning(
+  val schedule: Boolean? = null, val nextRun: String? = null, val route: String? = null, val activity: String? = null,
+  val batteryVolt: Double? = null, val asks: String? = null, val routes: List<Route> = emptyList(),
+)
+
+/** [runs]: what it consists of on the robot ("1 2 3"), once that was read. */
+@Serializable data class Route(val id: String = "", val name: String? = null, val runs: String? = null)
+
+/** An animal as a machine read her ([since]), or as the herd knows her (the lists, [at], [source]). */
+@Serializable
+data class Animal(
+  val id: String? = null, val number: String? = null, val name: String? = null, val lifeNumber: String? = null,
+  val workNumber: String? = null, val responder: String? = null, val birthDate: String? = null, val group: String? = null,
+  val production: String = "unknown", val reproduction: String = "unknown", val reproductionRaw: String? = null,
+  val lactation: Double? = null, val daysInMilk: Double? = null, val calvingDate: String? = null,
+  val pregnantDays: Double? = null, val expectedCalving: String? = null, val dryOffDate: String? = null,
+  val daysSinceInsemination: Double? = null, val daysSinceHeat: Double? = null, val inseminationsThisLactation: Double? = null,
+  val doNotBreedDate: String? = null,
+  val since: String? = null,
+  val inseminations: List<Insemination> = emptyList(), val pregnancyChecks: List<PregnancyCheck> = emptyList(), val heats: List<Heat> = emptyList(),
+  val at: Place? = null, val source: String? = null,
+) {
+  /** What stands for her in a path of the API, and in the app. */
+  val key: String get() = number ?: responder ?: lifeNumber ?: ""
+}
+
+@Serializable data class Insemination(val date: String? = null, val type: String = "unknown", val sireName: String? = null, val sireCode: String? = null)
+@Serializable data class PregnancyCheck(val date: String? = null, val result: String = "unknown")
+@Serializable data class Heat(val date: String? = null, val method: String = "unknown")
+@Serializable data class Place(val id: String = "", val name: String = "", val kind: MachineKind = MachineKind.Unknown, val since: String? = null)
+
+@Serializable
+enum class EventKind {
+  @SerialName("unknown") Unknown,
+  @SerialName("identified") Identified,
+  @SerialName("visitStarted") VisitStarted,
+  @SerialName("visitEnded") VisitEnded,
+  @SerialName("refused") Refused,
+  @SerialName("state") State,
+  @SerialName("alarm") Alarm,
+}
+
+@Serializable
+data class Event(
+  val seq: Long = 0, val time: String? = null, val kind: EventKind = EventKind.Unknown, val machine: Place = Place(),
+  val animal: Animal? = null, val state: MachineState? = null, val alarm: Alarm? = null,
+)
+
+/** Where it comes from; [error]: unreachable, loginRejected, unexpected; [message]: for people. */
+@Serializable
+data class Source(
+  val id: String = "", val name: String? = null, val driver: String = "", val make: String = "", val address: String? = null,
+  val online: Boolean = false, val error: String? = null, val message: String? = null, val reads: Map<String, Read> = emptyMap(),
+) {
+  /** That [what] was read from it, since the farm is open. */
+  fun read(what: String) = reads[what]?.updated != null
+}
+
+@Serializable data class Read(val updated: String? = null, val error: String? = null, val message: String? = null)
+
+/** A kind of source. [login]: none, pin, token, user, userOrKey. [address]: required or optional. */
+@Serializable
+data class Driver(
+  val id: String = "", val name: String = "", val reads: List<String> = emptyList(), val over: String = "", val port: Int? = null,
+  val address: String = "", val login: String = "none", val bluetooth: Bluetooth? = null,
+)
+
+/** How a machine is known and spoken to over Bluetooth. */
+@Serializable
+data class Bluetooth(val prefix: String = "", val ble: Ble = Ble(), val classic: Classic = Classic()) {
+  @Serializable data class Ble(val service: String = "", val rx: String = "", val tx: String = "")
+  @Serializable data class Classic(val service: String = "")
+}
+
+@Serializable
+data class Panel(
+  val connected: Boolean = false, val progress: Double? = null, val screen: String? = null, val highlighted: String? = null,
+  val language: String? = null, val keys: List<String> = emptyList(), val manual: Manual? = null, val charger: Charger? = null, val tag: String = "",
+) {
+  @Serializable data class Manual(val left: Boolean? = null, val right: Boolean? = null, val forward: Boolean? = null)
+  @Serializable data class Charger(val left: Boolean = false, val right: Boolean = false, val volt: Double? = null, val amp: Double? = null)
+}
+
+@Serializable data class Machines(val machines: List<Machine> = emptyList(), val tag: String = "")
+@Serializable data class Animals(val animals: List<Animal> = emptyList(), val tag: String = "")
+@Serializable data class Events(val events: List<Event> = emptyList(), val last: Long = 0)
+@Serializable data class Sources(val sources: List<Source> = emptyList(), val tag: String = "")
+@Serializable data class Drivers(val drivers: List<Driver> = emptyList())
+@Serializable data class Done(val done: String? = null, val machine: Machine = Machine())
+@Serializable data class Refused(val error: String = "", val message: String = "")
