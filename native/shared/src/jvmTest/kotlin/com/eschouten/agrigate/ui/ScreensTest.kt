@@ -317,6 +317,27 @@ class ScreensTest {
     page("settings") { blocks.filterIsInstance<Rows>().any { "Only programs on this computer" in it.footer } }
   }
 
+  @Test fun theFarmInHomeAssistant() = start("setup=done", Platform.Desktop) {
+    page("home") { has("route-A") }.press("home-settings")
+    fun Page.footer() = blocks.filterIsInstance<Rows>().first { it.title == "Home Assistant" }.footer
+    val off = page("settings")
+    assertFalse(off.has("row-ha-user"))
+    off.row("row-ha").flip!!(true)   // where is it?
+    dialog<TextDialog>().saved("homeassistant.local")
+    assertEquals("homeassistant.local", page("settings") { row("row-ha").on == true }.row("row-ha-address").subtitle)
+    val id = shell.app.state.value.settings.homeAssistant.id
+    shell.linked(Linked(1))
+    page("settings") { "1 machine" in footer() }
+    shell.linked(Linked(error = "no answer"))
+    page("settings") { footer() == "no answer" }.row("row-ha").flip!!(false)
+    page("settings") { row("row-ha").on == false }.row("row-ha").flip!!(true)   // it knows by now, and stays the same farm there
+    page("settings") { row("row-ha").on == true }
+    assertEquals(id, shell.app.state.value.settings.homeAssistant.id)
+    page("settings").row("row-ha-address").press()
+    dialog<TextDialog>().saved("")
+    page("settings") { row("row-ha").on == false }
+  }
+
   /** The parlour's own computer, with a gate that is played back and a herd's file that is not there. */
   private class Parlour(override var administrator: Boolean) : Computer {
     override fun reaches(over: String) = over == "file" || over == "usbpcap"

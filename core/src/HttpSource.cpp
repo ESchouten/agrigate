@@ -1,5 +1,8 @@
 #include "HttpSource.h"
 
+#include <cctype>
+#include <cstring>
+
 namespace agrigate {
 namespace {
 
@@ -10,9 +13,10 @@ constexpr int kTimeoutMs = 15000;
 HttpSource::HttpSource(const Driver& d, const Settings& s) : Source(d, s) {
   base_ = s.address.find("://") == std::string::npos ? "http://" + s.address : s.address;
   while (!base_.empty() && base_.back() == '/') base_.pop_back();
-  const std::string host = base_.substr(base_.find("://") + 3);
-  const size_t v6 = host.find(']');
-  if (host.find(':', v6 == std::string::npos ? 0 : v6) == std::string::npos) base_ += ":" + std::to_string(d.port);
+  for (size_t space; (space = base_.find(' ')) != std::string::npos;) base_.replace(space, 1, "%20");
+  const size_t host = base_.find("://") + 3, end = std::min(base_.find('/', host), base_.size());
+  const size_t v6 = base_.find(']', host), port = base_.find(':', v6 < end ? v6 : host);
+  if (d.port && port >= end) base_.insert(end, ":" + std::to_string(d.port));   // 0: the scheme's own
 }
 
 void HttpSource::start(What w) {
@@ -46,6 +50,16 @@ void HttpSource::proceed() {
   }
   read_();
   if (reading() && queue_.empty()) done(leftOut_);   // nothing had to be asked
+}
+
+std::string HttpSource::escape(const std::string& text, const char* keep) {
+  static const char* const hex = "0123456789ABCDEF";
+  std::string o;
+  for (unsigned char c : text) {
+    if (isalnum(c) || strchr("-._~", c) || strchr(keep, c)) o += (char)c;
+    else (o += '%') += {hex[c >> 4], hex[c & 15]};
+  }
+  return o;
 }
 
 Json HttpSource::headersJson() const {
@@ -87,7 +101,7 @@ void HttpSource::answered(int status, const std::string& body) {
   if (json) {
     r.then(answer);
   } else {
-    const std::string why = good ? what + ": not JSON" : http;
+    const std::string why = (good ? what + ": not JSON" : http) + r.hint;
     // a 401 here is the second one: the server does not take the login it was just given
     if (!r.optional) return fail(status == 401 ? Fault::LoginRejected : Fault::Unexpected, why);
     leftOut_ += (leftOut_.empty() ? "" : "; ") + why;

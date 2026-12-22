@@ -31,6 +31,7 @@ extends:
 | Reached over | Extends | It writes |
 |---|---|---|
 | HTTP, asked | `HttpSource` ([core/src/HttpSource.h](../core/src/HttpSource.h)) | `login()`, and `readMachines()`, `readAnimals()`, `readPresence()` for what the server knows |
+| HTTP, with the herd in the ICAR ADE standard | `IcarSource` ([core/src/IcarSource.h](../core/src/IcarSource.h)) | `login()`, and what the server has of its own. When that is nothing, the [`icar`](../drivers/icar/API.md) driver reads it already |
 | a line on which it tells by itself (UDP, USB traffic) | `LineSource` ([core/src/Source.h](../core/src/Source.h)) | `line()`: what to open; `incoming()`: what a message means; `tick()`: what to send now, if anything |
 | a file a program on the computer keeps | `FileSource` | `read()`: the whole file |
 | a machine that is only spoken to when there is something to say (a robot over Bluetooth) | `Source` itself | `line()` while there is something to say, `command()`: see [Machines that take commands](#machines-that-take-commands) |

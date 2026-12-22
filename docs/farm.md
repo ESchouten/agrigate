@@ -27,6 +27,48 @@ GEA's.
 over its settings, its port (8099) and its access code. The addresses of its API did change:
 [the old ones and the new](farm/API.md).
 
+## In Home Assistant
+
+The farm's machines can show up in [Home Assistant](https://www.home-assistant.io) by themselves, next to the solar
+panels, fans and lights that are there already: to look at, to keep a history of, and to make alerts with.
+
+1. Home Assistant needs its [MQTT integration](https://www.home-assistant.io/integrations/mqtt/) with a broker, usually
+   the Mosquitto app (add-on) of Home Assistant itself. Make a user for Agrigate there.
+2. On the computer that is always on: **Settings > Home Assistant**, with the broker's address (`:port` when that is not
+   1883) and that user. Without a screen: `homeAssistant` in [the settings](#without-a-screen).
+3. Every machine is now a device under **Settings > Devices & services > MQTT**.
+
+| | What there is of it |
+|---|---|
+| A milking robot | State, attention (with its alarms), the last animal, since when the visit lasts, milk, milkings, failed milkings, and what happens with an animal |
+| A gate, a feeding station | The last animal, and what happens with an animal |
+| A manure robot | State, attention, schedule, next run, route, battery |
+| Agrigate itself | Whether every connection answers |
+
+What a make does not tell stays *unknown* ([what each gives](api.md#what-each-driver-gives)). It can only be read there:
+nothing in Home Assistant makes a machine drive.
+
+It is all called as in the app, in its language. The attributes have the words of [the API](api.md), which are the same in
+every language: `word` of the state, and of what happens with an animal the `kind` (`identified`, `visitStarted`,
+`visitEnded`, `refused`), the `time` and her herd record as `animal`. An alert when a robot refuses a cow that is in milk
+for less than 100 days:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.robot_1_animal
+    not_from: unavailable
+conditions:
+  - "{{ trigger.to_state.attributes.kind == 'refused' }}"
+  - "{{ (trigger.to_state.attributes.animal.daysInMilk or 999) < 100 }}"
+actions:
+  - action: notify.notify
+    data:
+      message: "Robot 1 refused cow {{ trigger.to_state.attributes.animal.number }}"
+```
+
+Another program can read the same from the broker: `agrigate/<farm>/machines/<id>` is a machine as the API gives it. Switched off in the app, the machines leave Home Assistant again.
+
 ## Without a screen
 
 On Linux the app also does this without its screens, for a server or a Raspberry Pi. [Install it](app.md#install)
@@ -51,6 +93,8 @@ It then answers at port 8080, with the web page as well. `farm.json` holds what 
   "same": {"astronaut": "t4c.101", "astronaut-2": "t4c.102"}
 }
 ```
+
+For [Home Assistant](#in-home-assistant) add `"homeAssistant": {"address": "homeassistant.local", "user": "<user>", "password": "<password>"}`.
 
 `token` is a word of your own choosing that every request has to carry; without one only the computer it
 runs on can connect. Whoever has it can also tell a manure robot in these settings to drive.
@@ -105,6 +149,7 @@ WantedBy=multi-user.target
 | [`fullsense`](../drivers/fullsense/API.md) | A Fullwood FULLSENSE server | A user of its own there, made once with `agrigate setup` |
 | [`vc3`](../drivers/vc3/API.md) | A GEA selection gate: which cow passes, as it happens (experimental) | DairyPlan C21's own computer, as an administrator; no address |
 | [`dairyplan`](../drivers/dairyplan/API.md) | The herd in GEA DairyPlan C21 (experimental) | DairyPlan's own computer, as an administrator; no address |
+| [`icar`](../drivers/icar/API.md) | Any server with the ICAR ADE standard: the herd, the milking robots' figures (experimental) | Its address, with `/locations/<scheme>/<id>` when it has several farms; a token as the `password`, a `user` with a password, or nothing |
 | `agrigate` | Everything another Agrigate knows, and its commands: [the app](app.md#from-everywhere-on-the-farm) on a computer, [the buttons](buttons.md) | Its address with the port, and its access code |
 
 What each of them tells is in [the API](api.md#what-each-driver-gives). A new kind is

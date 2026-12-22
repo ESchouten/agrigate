@@ -176,6 +176,7 @@ with Farm([{"driver": "discovery", "password": "<the robot's PIN>", "name": "Bar
 | `astronaut` | | as it happens: number, name, responder, visits and refusals | |
 | `vc3` | | as it happens, by responder; a gate is known by its first cow | |
 | `dairyplan` | | | number, name, group, responder, reproduction, number of inseminations |
+| `icar` | the milking robots that milked since it was started, and their figures of the last 24 hours; no state or alarms | | what the server has of the standard; no group; day counts counted by the driver |
 
 The makes behind the drivers are on the [front page](../README.md#what-it-can-read-and-control). A new make
 is a new driver ([drivers.md](drivers.md)); this API stays the same.

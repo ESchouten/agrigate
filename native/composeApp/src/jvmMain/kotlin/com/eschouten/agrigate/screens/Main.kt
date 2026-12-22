@@ -37,6 +37,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.isTraySupported
 import androidx.compose.ui.window.rememberWindowState
 import com.eschouten.agrigate.AppVersion
+import com.eschouten.agrigate.api.homeAssistant
 import com.eschouten.agrigate.api.share
 import com.eschouten.agrigate.app.AgrigateFarm
 import com.eschouten.agrigate.app.AppStart
@@ -94,6 +95,7 @@ fun main(args: Array<String>) {
   if (!settings.alwaysOn) showing.value = true
   log("started: ${AppVersion.NAME}" + if (ThisComputer.windows && ThisComputer.administrator) ", as an administrator" else "")
   CoroutineScope(Dispatchers.IO).launch { shell.share() }   // Settings > Web page and API
+  CoroutineScope(Dispatchers.IO).launch { shell.homeAssistant() }   // Settings > Home Assistant
   if (Desktop.isDesktopSupported()) Desktop.getDesktop().addAppEventListener(AppReopenedListener { showing.value = true })   // a click in the Mac's Dock
   val icon = appIcon()
   val wide = settings.connections.size > 1   // room for two screens; one robot is fine as on a phone

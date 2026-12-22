@@ -27,7 +27,8 @@ inline Json timeJson(int64_t ms) { return ms < 10 * 365 * kDayMs ? Json() : Json
 
 /** The farm's day of an event, "2025-11-25": from "2025-11-24T23:00:00Z" (a day's start in the farm's
  *  time zone, given in UTC) or "2025-11-25T00:00:00". A UTC time from noon on is taken as the next day:
- *  a farm's midnight lies within 12 hours of UTC. "" for anything else. */
+ *  a farm's midnight lies within 12 hours of UTC. Not one that is no time zone's midnight ("15:12:08"):
+ *  that is a moment. "" for anything else. */
 std::string day(const std::string& when);
 
 }  // namespace agrigate

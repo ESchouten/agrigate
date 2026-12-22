@@ -14,16 +14,6 @@ constexpr int kCommandMs = 330000;   // a robot's first connection takes minutes
 constexpr int64_t kPauseMs = 2000, kLongerMs = 15000;
 constexpr int kOldest = 3;           // the first generation with machines, animals and events
 
-std::string escape(const std::string& text) {   // the path of a command too: its slashes stay
-  static const char* const hex = "0123456789ABCDEF";
-  std::string o;
-  for (unsigned char c : text) {
-    if (isalnum(c) || strchr("-._/", c)) o += (char)c;
-    else (o += '%') += {hex[c >> 4], hex[c & 15]};
-  }
-  return o;
-}
-
 class AnotherAgrigate : public HttpSource {
  public:
   using HttpSource::HttpSource;
@@ -159,7 +149,7 @@ class AnotherAgrigate : public HttpSource {
   static bool isKey(const Command& c) { return c.what.rfind("panel/", 0) == 0 && c.what != "panel/open" && c.what != "panel/close"; }
 
   void pass(const std::shared_ptr<Command>& c, int timeoutMs) {
-    std::string path = "/api/machines/" + escape(c->machine) + "/" + escape(c->what);
+    std::string path = "/api/machines/" + escape(c->machine) + "/" + escape(c->what, "/");
     if (c->method == "GET") path += "?wait=" + std::to_string(c->waitMs / 1000) + "&tag=" + escape(c->tag);
     aside(request(c->method, path, "", timeoutMs), [this, c](int status, const std::string& body) {
       if (!keys_.empty() && keys_.front() == c) {

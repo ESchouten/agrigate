@@ -171,13 +171,9 @@ class T4c : public HttpSource {
     const std::string path = "/t4capi/integrationglobal/";
     for (const auto& list : icar::kEvents) {
       const icar::Read event = list.second;
-      get(path + list.first + farm, [this, event](const Json& answer) { icar::read(*herd_, answer, event); }, true);
+      get(path + list.first + farm, [this, event](const Json& answer) { icar::readAll(*herd_, answer, event); }, true);
     }
-    get(path + "gestations" + farm, [this](const Json& answer) {   // T4C's own list
-      for (const Json& e : answer["data"].items())
-        if (Animal* x = herd_->animal(e["animal"]))
-          if (x->reproduction == Reproduction::Pregnant) x->expectedCalving = day(e["expectedCalvingDate"].str());
-    }, true);
+    get(path + "gestations" + farm, [this](const Json& answer) { icar::readAll(*herd_, answer, icar::gestation); }, true);   // T4C's own list
   }
 
   std::map<std::string, std::string> last_;   // per robot: its last cow and when, as last read

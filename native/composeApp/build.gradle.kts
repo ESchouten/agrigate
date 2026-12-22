@@ -50,8 +50,8 @@ compose.desktop {
     nativeDistributions {
       packageName = "Agrigate"
       linux { packageName = "agrigate" }
-      // beyond what is found by itself: the web API (api/ApiServer), updates (app/DesktopUpdates)
-      modules("jdk.httpserver", "java.net.http", "jdk.crypto.ec")
+      // beyond what is found by itself: the web API (api/ApiServer), updates (app/DesktopUpdates), MQTT (api/HomeAssistant)
+      modules("jdk.httpserver", "java.net.http", "jdk.crypto.ec", "jdk.unsupported")
       // the app icon (from the iOS/Android icon), per system
       macOS {
         iconFile.set(project.file("icons/icon.icns"))

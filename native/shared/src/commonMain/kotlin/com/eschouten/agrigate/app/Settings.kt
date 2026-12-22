@@ -47,6 +47,23 @@ data class Connection(
   val memory: JsonObject? = null,
 )
 
+/** On a computer: the farm's machines are shown in Home Assistant, by way of its MQTT broker. */
+@Serializable
+data class Broker(
+  val on: Boolean = false,
+  val address: String = "",
+  val user: String = "",
+  @Transient val password: String = "",   // kept as a secret
+  /** What this farm is called there. It never changes: Home Assistant knows the machines by it. */
+  val id: String = "",
+) {
+  companion object {
+    fun newId() = "agrigate-" + hex()
+  }
+}
+
+private fun hex() = Random.nextInt(0x10000).toString(16).padStart(4, '0')
+
 @Serializable
 data class AppSettings(
   val connections: List<Connection> = emptyList(),
@@ -62,6 +79,7 @@ data class AppSettings(
   val serving: Boolean = false,
   val port: Int = 8080,
   @Transient val code: String = "",
+  val homeAssistant: Broker = Broker(),
 ) {
   fun connection(id: String) = connections.firstOrNull { it.id == id }
 
@@ -69,7 +87,7 @@ data class AppSettings(
   fun serve(on: Boolean) = if (on == serving) this else copy(serving = on, code = code.ifEmpty { newCode() })
 
   /** For another connection: "t4c-1a2b", never that of one that was removed. */
-  fun newId(driver: String) = generateSequence { "$driver-" + Random.nextInt(0x10000).toString(16).padStart(4, '0') }.first { connection(it) == null }
+  fun newId(driver: String) = generateSequence { "$driver-" + hex() }.first { connection(it) == null }
 
   fun with(c: Connection) = copy(connections = if (connection(c.id) == null) connections + c else connections.map { if (it.id == c.id) c else it })
 
@@ -107,12 +125,14 @@ data class AppSettings(
     for (c in connections) if (before.connection(c.id)?.password.orEmpty() != c.password) store.putSecret(secret(c.id), c.password.ifEmpty { null })
     for (c in before.connections) if (connection(c.id) == null) store.putSecret(secret(c.id), null)
     if (code != before.code) store.putSecret(CODE, code.ifEmpty { null })
+    if (homeAssistant.password != before.homeAssistant.password) store.putSecret(HOME_ASSISTANT, homeAssistant.password.ifEmpty { null })
     store.putString(KEY, json.encodeToString(this))
   }
 
   companion object {
     private const val KEY = "settings"
     private const val CODE = "code"
+    private const val HOME_ASSISTANT = "homeAssistant"
     private fun secret(id: String) = "pin.$id"
 
     /** An access code to begin with: short enough to type on a phone. */
@@ -121,7 +141,10 @@ data class AppSettings(
     fun load(store: Store): AppSettings {
       val saved = store.getString(KEY)?.let { runCatching { json.decodeFromString<AppSettings>(it) }.getOrNull() }
         ?: return before(store)?.also { it.save(store) } ?: AppSettings()
-      return saved.copy(connections = saved.connections.map { it.copy(password = store.getSecret(secret(it.id)).orEmpty()) }, code = store.getSecret(CODE).orEmpty())
+      return saved.copy(
+        connections = saved.connections.map { it.copy(password = store.getSecret(secret(it.id)).orEmpty()) }, code = store.getSecret(CODE).orEmpty(),
+        homeAssistant = saved.homeAssistant.copy(password = store.getSecret(HOME_ASSISTANT).orEmpty()),
+      )
     }
 
     /** What Agrigate Clean kept (up to 1.6), a list of robots and flags of their own. */
