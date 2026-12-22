@@ -6,7 +6,7 @@
 //                      with AGRIGATE_DEMO="setup=done api=on")
 import { chromium } from 'playwright'
 
-const base = 'http://localhost:8080', code = '4321', robot = '/api/machines/00:12:FF:51:4D:00'
+const base = 'http://localhost:8080', code = '4321', robot = '/api/machines/robot'
 let failed = false
 function say(ok, name, detail = '') {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ': ' + detail}`)
