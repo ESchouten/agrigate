@@ -16,7 +16,7 @@ struct BtRobot {
 
 /** Arduino asks this before setup(): Bluetooth starts with its classic side only for a robot that needs it, or
  *  when none is chosen yet. Without it there is 20 KB more for the wifi. */
-bool btClassicInUse();
+extern "C" bool btClassicInUse();
 
 namespace bt {
 /** Bluetooth on. A search or a connection does that too, but a device with its wifi on has no room for it

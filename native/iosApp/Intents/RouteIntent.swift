@@ -40,8 +40,8 @@ struct RouteIntent: AppIntent {
 }
 
 /// The bar widget's schedule switch: switch the schedule `on`, the opposite of what the widget
-/// showed. The work is the shared WidgetBridge.setPlanning, the same as the Android widget.
-struct PlanningIntent: AppIntent {
+/// showed. The work is the shared WidgetBridge.setSchedule, the same as the Android widget.
+struct ScheduleIntent: AppIntent {
   static var title: LocalizedStringResource = "Switch the schedule"
   static var isDiscoverable = false
 
@@ -59,10 +59,10 @@ struct PlanningIntent: AppIntent {
   }
 
   func perform() async throws -> some IntentResult {
-    let o = try await WidgetBridge.shared.setPlanning(host: IosKt.device, store: IosKt.sharedStore(), robotUid: robot.isEmpty ? nil : robot, on: on) {
+    let o = try await WidgetBridge.shared.setSchedule(host: IosKt.device, store: IosKt.sharedStore(), robotUid: robot.isEmpty ? nil : robot, on: on) {
       WidgetCenter.shared.reloadAllTimelines()
     }
-    if let n = WidgetBridge.shared.planningNotice(out: o) { await notifyFailure(n) }
+    if let n = WidgetBridge.shared.scheduleNotice(out: o) { await notifyFailure(n) }
     return .result()
   }
 }

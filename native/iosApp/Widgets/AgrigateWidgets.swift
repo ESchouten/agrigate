@@ -6,7 +6,7 @@ import Shared
 import SwiftUI
 import WidgetKit
 
-// The app's look (Option 1, Erik 2026-11-12): white or dark card, a soft tile per route.
+// The app's look: white or dark card, a soft tile per route.
 // Colours and the route badge: the app's Theme.swift.
 private let widgetBg = Color(light: 0xFFFFFF, dark: 0x1E1C1C)
 private let tileBg = Color(light: 0xF6F4F3, dark: 0x2C2928)
@@ -98,7 +98,7 @@ struct BarView: View {
         Spacer(minLength: 8)
         // the schedule known: a chip with a switch, a tap switches it to the other state
         if let on = entry.bar.scheduleOn?.boolValue {
-          Button(intent: PlanningIntent(on: !on, robot: entry.bar.robotUid ?? "")) {
+          Button(intent: ScheduleIntent(on: !on, robot: entry.bar.robotUid ?? "")) {
             HStack(spacing: 6) {
               status
               ScheduleSwitch(on: on)
@@ -107,7 +107,7 @@ struct BarView: View {
             .background(Capsule().fill(tileBg))
           }
           .buttonStyle(.plain)
-          .accessibilityLabel(TextsKt.tr.widgetSwitchPlanning(on: !on))
+          .accessibilityLabel(TextsKt.tr.widgetSwitchSchedule(on: !on))
         } else {
           status
         }

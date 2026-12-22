@@ -75,7 +75,7 @@ TEXTS = {   # English, Dutch
     "add": ("Add…", "Toevoegen…"),
     "change": ("Change…", "Wijzigen…"),
     "remove": ("Remove", "Weghalen"),
-    "token": ("Access code for other computers", "Toegangscode voor andere computers"),
+    "code": ("Access code for other computers", "Toegangscode voor andere computers"),
     "local": ("Without one only programs on this computer get an answer.", "Zonder code krijgen alleen programma's op deze computer antwoord."),
     "new": ("Make one", "Maak er een"),
     "save": ("Save", "Opslaan"),
@@ -412,7 +412,7 @@ class Settings:
         self.on_one = [ttk.Button(buttons, text=t(text), command=command) for text, command in (("change", self.change), ("remove", self.remove))]
         for button in self.on_one:
             button.pack(side="left", padx=(6, 0))
-        ttk.Label(frame, text=t("token")).grid(sticky="w", pady=(18, 3))
+        ttk.Label(frame, text=t("code")).grid(sticky="w", pady=(18, 3))
         ttk.Entry(frame, textvariable=self.token).grid(row=4, column=0, sticky="ew")
         ttk.Button(frame, text=t("new"), command=lambda: self.token.set(secrets.token_urlsafe(24))).grid(row=4, column=1, sticky="e", padx=(6, 0))
         ttk.Label(frame, text=t("local"), foreground="grey").grid(columnspan=2, sticky="w", pady=3)

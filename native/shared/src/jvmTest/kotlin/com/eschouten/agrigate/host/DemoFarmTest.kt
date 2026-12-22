@@ -24,13 +24,13 @@ class DemoFarmTest {
     FarmApp.current = null
   }
 
-  /** The commands, how each ended and what the robot shows then; and the steps it took, but the last ones may have been too quick to see. */
+  /** The commands, how each ended and what the robot shows then; and the steps of the last one. */
   private suspend fun told(app: FarmApp, commands: List<String>): Pair<List<String>, String> {
     app.front(true)
     app.until { machine("robot") != null }
     var steps = ""
     val following = CoroutineScope(Dispatchers.Default).launch {
-      app.state.collect { s -> s.machine("robot")?.running?.let { r -> steps = maxOf(steps, r.steps.filter { it != "syncing" }.joinToString(" "), compareBy { it.length }) } }
+      app.state.collect { s -> s.machine("robot")?.running?.let { steps = it.steps.joinToString(" ") } }
     }
     val said = commands.map { what ->
       val o = app.command("robot", what)
@@ -42,16 +42,16 @@ class DemoFarmTest {
     return said to steps
   }
 
-  private fun same(mode: String, planning: String, vararg commands: String, steps: String = "") = runBlocking {
-    val demo = told(AppStart.app(DeviceHost(Platform.Desktop), MemoryStore(), "setup=done ui=nl delay=30 mode=$mode planning=$planning"), commands.toList())
-    val real = told(simulated(simulator("--mode", mode, "--planning", planning)), commands.toList())
+  private fun same(mode: String, schedule: String, vararg commands: String, steps: String = "") = runBlocking {
+    val demo = told(AppStart.app(DeviceHost(Platform.Desktop), MemoryStore(), "setup=done ui=nl delay=30 mode=$mode schedule=$schedule"), commands.toList())
+    val real = told(simulated(simulator("--mode", mode, "--schedule", schedule)), commands.toList())
     assertEquals(real.first, demo.first)
-    if (steps.isNotEmpty()) for ((_, seen) in listOf(demo, real)) assertTrue(steps.startsWith(seen) && "menu" in seen, seen)
+    if (steps.isNotEmpty()) assertEquals(listOf(steps, steps), listOf(demo.second, real.second))
   }
 
-  @Test fun aRouteWithTheSchedule() = same("home", "on", "routes/C/start", steps = "linked loggedIn ready scheduleOff menu selected startPressed answered")
-  @Test fun aRouteWithoutTheSchedule() = same("home", "off", "routes/B/start", steps = "linked loggedIn ready menu selected startPressed answered")
-  @Test fun aDryRun() = same("home", "on", "routes/A/check", steps = "linked loggedIn ready scheduleOff menu selected scheduleOn restored")
+  @Test fun aRouteWithTheSchedule() = same("home", "on", "routes/C/start", steps = "connect logIn read scheduleOff menu select start answer")
+  @Test fun aRouteWithoutTheSchedule() = same("home", "off", "routes/B/start", steps = "connect logIn read menu select start answer")
+  @Test fun aDryRun() = same("home", "on", "routes/A/check", steps = "connect logIn read scheduleOff menu select home scheduleOn")
   @Test fun theSchedule() = same("home", "on", "schedule/off", "schedule/on")
   @Test fun aStopAndGoingOn() = same("driving", "off", "refresh", "routes/A/start", "routes/A/button", "answer/yes")
   @Test fun aStopAndTheEnd() = same("driving", "off", "stop", "answer/no")

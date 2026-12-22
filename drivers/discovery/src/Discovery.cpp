@@ -178,6 +178,8 @@ class Discovery : public Source {
         }
       }
     }
+    if (!robot_ && !wanted()) hangUp();   // what the connection was being made for was called off
+    if (robot_ && phase_ == Phase::Greeting && !wanted()) robot_->cancel();
     if (robot_ && phase_ == Phase::Ready) {
       if (!open()) {
         leave();
@@ -367,15 +369,18 @@ class Discovery : public Source {
 
   void cancel(Command& c) {
     if (tasks_.empty() || tasks_.front().quiet) return c.refuse(409, "busy", tr("Er is niets om te annuleren.", "There is nothing to cancel."));
-    if (phase_ == Phase::Acting && !(tasks_.front().cancellable && seen_.cancellable)) return c.refuse(409, "busy", tr("Het is te laat om te annuleren.", "It is too late to cancel."));
-    callOff(0);
-    if (tasks_.empty() && robot_ && phase_ == Phase::Greeting) robot_->cancel();
-    else if (tasks_.empty() && !robot_) hangUp();
+    if (!callOff(0)) return c.refuse(409, "busy", tr("Het is te laat om te annuleren.", "It is too late to cancel."));
     c.done("cancelling");
   }
-  void callOff(size_t i) {
-    if (i == 0 && phase_ == Phase::Acting) return robot_->cancel();
+  /** False when it is too late for that. */
+  bool callOff(size_t i) {
+    if (i == 0 && phase_ == Phase::Acting) {
+      if (!tasks_[0].cancellable || !seen_.cancellable) return false;
+      robot_->cancel();
+      return true;
+    }
     end(i, Result::Cancelled, "", tr("Geannuleerd.", "Cancelled."));
+    return true;
   }
 
   // ---- the panel
@@ -389,6 +394,8 @@ class Discovery : public Source {
     if (what == "close") {
       letGo();
       lookedAt_ = 0;
+      for (size_t i = tasks_.size(); i-- > 0;)
+        if (std::exchange(tasks_[i].opens, false)) callOff(i);
       return c->done("closed");
     }
     const size_t slash = what.find('/');

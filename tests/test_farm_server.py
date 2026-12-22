@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "drivers"), str(ROOT / "drivers" / "t4c" / "tests")]
-from farm_test import Farm, FarmError, ms, run, until
+from farm_test import Farm, FarmError, run, until
 from test_t4c_cow import KEY, server as t4c_server
 from agrigate.server import Server
 

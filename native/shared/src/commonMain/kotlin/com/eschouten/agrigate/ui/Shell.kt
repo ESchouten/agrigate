@@ -3,6 +3,7 @@
 package com.eschouten.agrigate.ui
 
 import com.eschouten.agrigate.app.ANOTHER
+import com.eschouten.agrigate.app.AppSettings
 import com.eschouten.agrigate.app.Connection
 import com.eschouten.agrigate.app.FarmApp
 import com.eschouten.agrigate.app.FarmState
@@ -185,7 +186,7 @@ class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = 
 
   // ---- what a tap has a machine do ----
 
-  internal fun change(change: (com.eschouten.agrigate.app.AppSettings) -> com.eschouten.agrigate.app.AppSettings): Job = scope.launch { app.change(change) }
+  internal fun change(change: (AppSettings) -> AppSettings): Job = scope.launch { app.change(change) }
 
   /** Says how it went; [quiet]: only when it did not go well. */
   internal fun tell(ref: String, what: String, quiet: Boolean = false): Job = scope.launch {

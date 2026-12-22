@@ -18,10 +18,12 @@ import com.eschouten.agrigate.app.Problem
 import com.eschouten.agrigate.app.ROBOT
 import com.eschouten.agrigate.app.problem
 import com.eschouten.agrigate.app.said
+import com.eschouten.agrigate.host.Device
 import com.eschouten.agrigate.host.Found
 import com.eschouten.agrigate.host.Platform
 import com.eschouten.agrigate.texts.tr
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.update
@@ -82,7 +84,7 @@ internal fun Shell.connectBack(): Boolean {
 /** One thing at a time, called off when it goes back. */
 private fun Shell.work(work: suspend () -> Unit) {
   if (ui.value.connect?.busy != false) return
-  val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+  val job = scope.launch(start = CoroutineStart.LAZY) {
     work()
     connecting { copy(work = null) }
   }
@@ -133,7 +135,7 @@ private fun Shell.attempt() = work {
       else -> trial.refresh().also { if (it.ok) said = trial.using(null) { farm -> tr.foundThere(trial.state.value.machines.size, farm.animals().size) } }
     }
     val learned = trial.state.value.settings.connection(draft.id) ?: draft
-    if (draft.driver == ROBOT && outcome.ok) said = when (trial.state.value.machine(draft.id)?.cleaning?.schedule) { true -> tr.readyPlanningOn; false -> tr.readyPlanningOff; null -> tr.ready }
+    if (draft.driver == ROBOT && outcome.ok) said = when (trial.state.value.machine(draft.id)?.cleaning?.schedule) { true -> tr.readyScheduleOn; false -> tr.readyScheduleOff; null -> tr.ready }
     connecting { copy(draft = learned, outcome = outcome, said = said) }
   } finally {
     following.cancel()
@@ -204,7 +206,7 @@ private fun Shell.findPage(c: Connecting): Page {
       ) { draft { if (address == f.address) this else copy(address = f.address, device = f.device, memory = null) } }
     }, cards = true))
     if (!c.busy && c.searched && c.found.isEmpty() && c.trouble == null) add(Note(Glyph.BluetoothSearching, tr.btScanHelp, testId = "scan-empty"))
-    if (ios) add(Field("robot-name", tr.robotNameOptional, c.draft.device?.name.orEmpty(), help = tr.iphoneNameHelp) { text -> draft { copy(device = (device ?: com.eschouten.agrigate.host.Device()).copy(name = text)) } })
+    if (ios) add(Field("robot-name", tr.robotNameOptional, c.draft.device?.name.orEmpty(), help = tr.iphoneNameHelp) { text -> draft { copy(device = (device ?: Device()).copy(name = text)) } })
     add(Press(Action(tr.searchAgain, "scan-again", primary = false, enabled = !c.busy, glyph = Glyph.Refresh) { search() }))
   }
   val chosen = c.draft.address.isNotEmpty()
@@ -227,7 +229,7 @@ private fun Shell.detailsPage(s: FarmState, c: Connecting): Page {
     if (!web && !near) add(Field("address", tr.address, c.draft.address, Field.Kind.Address, addressHint(driver), addressHelp(driver)) { text -> draft { copy(address = text) } })
     if (driver.login.startsWith("user")) add(Field("user", tr.user, c.draft.user, help = if (driver.login == "userOrKey") tr.userOrKeyHelp else "") { text -> draft { copy(user = text) } })
     if (driver.login != "none") add(Field(if (near) "pin" else "password", passwordLabel(driver), c.draft.password, passwordKind(driver), help = when { near -> tr.btPinHelp; web -> tr.codeHelp; driver.login == "token" -> tr.tokenHelp; else -> "" }) { text -> draft { copy(password = text) } })
-    if (c.busy) add(if (near) underway(c.seen, null, null, "") else Underway(tr.connecting + "...", 0.5f, emptyList()))
+    if (c.busy) add(if (near) underway(c.seen) else Underway(tr.connecting + "...", 0.5f, emptyList()))
     c.outcome?.let { o ->
       add(if (o.ok) Note(Glyph.Check, c.said.ifEmpty { tr.ready }, Tone.Ok, tr.connectedWith(c.draft.device?.name.orEmpty()), "connect-result")
       else Note(if (o.problem == Problem.LoginRejected) Glyph.Lock else Glyph.Error, when {

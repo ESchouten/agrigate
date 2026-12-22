@@ -1,11 +1,11 @@
 """Offline tests of the core (core/src/Farm.cpp): what several sources know, put together into one farm.
 Run: python3 tests/test_farm.py"""
-import json, struct, sys
+import ctypes, json, struct, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "drivers"), str(ROOT / "drivers" / "dairyplan" / "tests")]
-from farm_test import Bench, Farm, ms, run
+from farm_test import Bench, lib, run, taken
 from test_dairyplan import dpdairy
 
 T0 = 1_795_430_000_000   # ms
@@ -132,8 +132,6 @@ def test_a_source_that_does_not_answer_is_left_alone_for_a_while():
 
 def test_what_is_not_there():
     farm = Bench(ROBOT)
-    import ctypes
-    from farm_test import lib, taken
     for method, path, status in (("GET", "/api/machine", 404), ("GET", "/api/machines/x", 404), ("DELETE", "/api/machines", 404), ("GET", "/", 404), ("GET", "", 404),
                                  ("GET", "/api/machines/a/b/c", 404), ("POST", "/api/sources/astronaut/setup", 400), ("POST", "/api/sources/x/setup", 404)):
         got = ctypes.c_int32()

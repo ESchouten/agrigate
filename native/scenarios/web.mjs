@@ -74,7 +74,7 @@ await step('page: the first start asks for the access code', async () => {
   await page.keyboard.type(code)
   await tap('connect-test')
   await tap('connect-done')
-  await there('fact-planning', 'On')
+  await there('fact-schedule', 'On')
 })
 await step('page: a dry run, by the app on the computer', async () => {
   await tap('route-A')
@@ -87,7 +87,7 @@ await step('page: a dry run, by the app on the computer', async () => {
 await step('page: opened again, it knows its code', async () => {
   await page.setViewportSize({ width: 390, height: 1200 })
   await page.reload()
-  await there('fact-planning')
+  await there('fact-schedule')
 })
 await step('page: a key of the panel, for as long as a finger is on it', async () => {
   await tap('screen-panel')

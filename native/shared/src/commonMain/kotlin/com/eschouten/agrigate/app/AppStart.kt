@@ -7,7 +7,7 @@
 //   farm=on        and a farm server, with milking robots and a herd
 //   ui=nl|en       the app's language         names=A:Voergang,B:Stal+2   (+ is a space)
 //   routes=ABC     the routes it shows        api=on   a computer: serve the page and the API
-//   the robot:     planning=on|off  mode=home|menu|manual|driving|question|abort  lang=nl|en
+//   the robot:     schedule=on|off  mode=home|menu|manual|driving|question|abort  lang=nl|en
 //                  delay=<ms per step>  scan=<ms>
 package com.eschouten.agrigate.app
 
@@ -33,7 +33,7 @@ object AppStart {
         Connection(
           "robot", ROBOT, robot.address, password = DemoHost.PIN, name = robot.device.name, device = robot.device,
           routes = words["names"]?.split(',')?.associate { it.substringBefore(':') to it.substringAfter(':').replace('+', ' ') }.orEmpty(),
-          hidden = words["routes"]?.let { shown -> listOf("A", "B", "C", "D").filter { it !in shown }.toSet() }.orEmpty(),
+          hidden = words["routes"]?.let { shown -> ROUTES.filter { it !in shown }.toSet() }.orEmpty(),
         ).takeIf { words["setup"] == "done" },
         Connection("server", "t4c", "10.4.1.1", name = "T4C").takeIf { words["farm"] == "on" },
       ),

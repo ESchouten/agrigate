@@ -12,7 +12,6 @@ import com.eschouten.agrigate.simulated
 import com.eschouten.agrigate.simulator
 import com.eschouten.agrigate.texts.tr
 import com.eschouten.agrigate.texts.useLanguage
-import com.eschouten.agrigate.ui.Fmt
 import com.eschouten.agrigate.until
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -23,7 +22,6 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.datetime.TimeZone
 
 class WidgetBridgeTest {
   private val store = MemoryStore()
@@ -44,11 +42,11 @@ class WidgetBridgeTest {
   }
 
   @Test fun theScheduleSwitch() = runBlocking {
-    val host = DeviceHost(Platform.Android, simulator("--planning", "on"))
+    val host = DeviceHost(Platform.Android, simulator("--schedule", "on"))
     setUp(host)
     assertEquals(null, WidgetBridge.bar(store, "robot").scheduleOn)   // not known yet: no switch
     val lines = mutableListOf<String>()
-    assertTrue(WidgetBridge.setPlanning(host, store, "robot", false) { lines += WidgetBridge.bar(store, "robot").status }.ok)
+    assertTrue(WidgetBridge.setSchedule(host, store, "robot", false) { lines += WidgetBridge.bar(store, "robot").status }.ok)
     assertEquals("Schedule off: connecting...", lines.first())   // while it runs
     val bar = WidgetBridge.bar(store, "robot")
     assertEquals(false to "Schedule off", bar.scheduleOn to bar.status)   // what the robot showed after
@@ -63,15 +61,15 @@ class WidgetBridgeTest {
     store.putString("w.busy.robot", "${System.currentTimeMillis()}")
     store.putString("w.status.robot", "08:00  Schedule off: connecting...")
     assertEquals("Schedule off: connecting...", WidgetBridge.bar(store, "robot").status)
-    val o = WidgetBridge.setPlanning(host, store, "robot", false) {}
+    val o = WidgetBridge.setSchedule(host, store, "robot", false) {}
     assertFalse(o.ok)
-    assertEquals(null, WidgetBridge.planningNotice(o))
+    assertEquals(null, WidgetBridge.scheduleNotice(o))
     assertEquals(true, WidgetBridge.bar(store, "robot").scheduleOn)
   }
 
-  /** The robot switches the schedule back on after the route: the widget keeps showing it on (Erik 2026-11-14). */
+  /** The robot switches the schedule back on after the route: the widget keeps showing it on. */
   @Test fun aRouteFromTheWidget() = runBlocking {
-    val host = DeviceHost(Platform.Android, simulator("--planning", "on"))
+    val host = DeviceHost(Platform.Android, simulator("--schedule", "on"))
     setUp(host)
     var redrawn = 0
     val o = WidgetBridge.tap(host, store, "robot", "c") { redrawn++ }
@@ -93,9 +91,9 @@ class WidgetBridgeTest {
       val robot = simulator("--mode", mode)
       val host = DeviceHost(Platform.Android, robot)
       setUp(host)
-      val o = WidgetBridge.setPlanning(host, store, null, false) {}
+      val o = WidgetBridge.setSchedule(host, store, null, false) {}
       assertEquals(Problem.Busy, o.problem, mode)
-      assertEquals(WidgetNotice(tr.planningChangeFailed, o.message), WidgetBridge.planningNotice(o))
+      assertEquals(WidgetNotice(tr.scheduleChangeFailed, o.message), WidgetBridge.scheduleNotice(o))
       assertTrue(robot.saw().pressed.isEmpty())
     }
   }
@@ -127,24 +125,12 @@ class WidgetBridgeTest {
   }
 
   @Test fun theNextRunIsDroppedOnceItHasPassed() {
-    val zone = Fmt.zone
-    Fmt.zone = TimeZone.UTC
-    try {
-      val seen = 1_794_471_120_000L   // 2026-11-12 08:12 UTC
-      val nine = seen + (12 * 60 + 48) * 60_000L   // 21:00 the same day
-      known(""","planning":true,"next":"21:00","seen":$seen""")
-      var bar = WidgetBridge.bar(store, "r1", nine - 60_000)
-      assertEquals("Schedule on · next 21:00" to nine, bar.status to bar.changesAt)   // the widgets redraw then
-      bar = WidgetBridge.bar(store, "r1", nine)
-      assertEquals("Schedule on" to null, bar.status to bar.changesAt)
-      // a time earlier in the day than when it was seen is the next day's run
-      assertEquals(seen + (22 * 60 + 48) * 60_000L, WidgetBridge.nextRunAt(seen, "07:00"))
-      assertEquals(nine, WidgetBridge.nextRunAt(seen, "21:00:00"))
-      assertEquals(null, WidgetBridge.nextRunAt(0, "21:00"))
-      assertEquals(null, WidgetBridge.nextRunAt(seen, ""))
-    } finally {
-      Fmt.zone = zone
-    }
+    val nine = 1_794_517_200_000L
+    known(""","planning":true,"next":"21:00","nextAt":$nine""")
+    var bar = WidgetBridge.bar(store, "r1", nine - 60_000)
+    assertEquals("Schedule on · next 21:00" to nine, bar.status to bar.changesAt)   // the widgets redraw then
+    bar = WidgetBridge.bar(store, "r1", nine)
+    assertEquals("Schedule on" to null, bar.status to bar.changesAt)
   }
 
   @Test fun aNoticeOnlyWhenAStartFailed() {

@@ -149,7 +149,7 @@ private fun logRow(s: FarmState, e: LogEntry): Row {
   val (glyph, tone, label) = when (e.kind) {
     LogKind.Route -> Triple(Glyph.Check, Tone.Ok, tr.started)
     LogKind.DryRun -> Triple(Glyph.Science, Tone.Neutral, tr.dryRun)
-    LogKind.Schedule -> Triple(Glyph.Schedule, Tone.Neutral, tr.planningShort)
+    LogKind.Schedule -> Triple(Glyph.Schedule, Tone.Neutral, tr.schedule)
     LogKind.Failed -> Triple(Glyph.Error, Tone.Error, tr.failed)
     LogKind.Stopped -> Triple(Glyph.Stop, Tone.Neutral, tr.stoppedShort)
   }

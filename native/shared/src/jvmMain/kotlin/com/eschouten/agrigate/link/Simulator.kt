@@ -1,7 +1,7 @@
 // The simulated robot (drivers/discovery/tests/fake_robot_server.py) in place of Bluetooth: the whole app with
 // the real core, without a robot. For the tests, and to try the desktop app:
 //   AGRIGATE_SIMULATOR=../drivers/discovery/tests/fake_robot_server.py ./gradlew :composeApp:run
-//   AGRIGATE_SIMULATOR_ARGS="--planning off"   (optional)
+//   AGRIGATE_SIMULATOR_ARGS="--schedule off"   (optional)
 // The tests get the script in SIMULATOR_SCRIPT (build.gradle.kts). Its PIN is 4321.
 package com.eschouten.agrigate.link
 

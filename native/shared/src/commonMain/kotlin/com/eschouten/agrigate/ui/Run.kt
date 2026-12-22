@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 
 /** [seen]: what the robot did so far; it stays when the command is over. */
 internal data class Run(
-  val ref: String, val route: String, val running: Boolean = false, val dry: Boolean = false, val scheduleBefore: Boolean? = null,
+  val ref: String, val route: String, val running: Boolean = false, val dry: Boolean = false,
   val seen: Running? = null, val cancelling: Boolean = false, val outcome: Outcome? = null,
 )
 
@@ -47,10 +47,11 @@ private fun Shell.runs(change: (Run) -> Run) = ui.update { it.copy(run = it.run?
 
 private fun Shell.start(dry: Boolean) {
   val run = ui.value.run?.takeIf { !it.running } ?: return
-  runs { Run(it.ref, it.route, running = true, dry = dry, scheduleBefore = app.state.value.machine(it.ref)?.cleaning?.schedule) }
+  runs { Run(it.ref, it.route, running = true, dry = dry) }
   scope.launch {
-    val following = launch { app.state.collect { s -> s.machine(run.ref)?.running?.takeIf { it.what.startsWith("routes/") }?.let { seen -> runs { it.copy(seen = seen) } } } }
-    val outcome = app.command(run.ref, "routes/${run.route}/" + if (dry) "check" else "button")
+    val what = "routes/${run.route}/" + if (dry) "check" else "button"
+    val following = launch { app.state.collect { s -> s.machine(run.ref)?.running?.takeIf { it.what == what }?.let { seen -> runs { it.copy(seen = seen) } } } }
+    val outcome = app.command(run.ref, what)
     following.cancel()
     runs { it.copy(running = false, outcome = outcome) }
   }
@@ -85,13 +86,13 @@ internal fun Shell.runSheet(s: FarmState, run: Run?): RunSheet? {
   val outcome = run.outcome
   return when {
     run.running -> sheet.copy(
-      progress = underway(run.seen, run.dry, run.scheduleBefore, title).let { if (run.cancelling) it.copy(headline = tr.cancelling) else it }, keepOpen = tr.keepAppOpen,
+      progress = underway(run.seen, title).let { if (run.cancelling) it.copy(headline = tr.cancelling) else it }, keepOpen = tr.keepAppOpen,
       buttons = if (run.cancelling || run.seen?.cancellable != false) listOf(Action(tr.cancel, "run-cancel", primary = false, enabled = !run.cancelling) { cancelRun() }) else emptyList(),
     )
     outcome != null -> ended(sheet, s, run, machine, outcome, title)
     else -> sheet.copy(
       facts = listOf(
-        Row("schedule", when (machine?.cleaning?.schedule) { true -> tr.sheetPlanningOn; false -> tr.sheetPlanningOff; null -> tr.sheetPlanningUnknown }, glyph = Glyph.Schedule),
+        Row("schedule", when (machine?.cleaning?.schedule) { true -> tr.sheetScheduleOn; false -> tr.sheetScheduleOff; null -> tr.sheetScheduleUnknown }, glyph = Glyph.Schedule),
         Row("safe", tr.sheetSafe, glyph = Glyph.Shield),
       ),
       slide = Action(tr.slideToStart, "run-slide") { start(false) }, dry = Action(tr.dryRunFirst, "run-dry", primary = false, glyph = Glyph.Science) { start(true) },
@@ -123,10 +124,10 @@ private fun Shell.ended(sheet: RunSheet, s: FarmState, run: Run, machine: Machin
   }
   val connection = s.connection(run.ref)
   val near = connection == null || connection.driver == ROBOT
-  val steps = run.seen?.steps.orEmpty().filter { it != "syncing" }
-  fun result(glyph: Glyph, title: String, body: String, tone: Tone = Tone.Error, details: Boolean = steps.isNotEmpty()) = RunSheet.Result(
-    glyph, tone, title, body, false, if (details) tr.details else "", if (details) steps.map { label(it, sheet.title) } else emptyList(),
-    if (details) tr.stoppedAt(next(run.seen, run.dry, run.scheduleBefore)) else "", if (details && body != o.message) o.message else "",
+  val seen = run.seen ?: Running(steps = listOf("connect"))
+  fun result(glyph: Glyph, title: String, body: String, tone: Tone = Tone.Error, details: Boolean = seen.done > 0) = RunSheet.Result(
+    glyph, tone, title, body, false, if (details) tr.details else "", if (details) did(seen, sheet.title) else emptyList(),
+    if (details) tr.stoppedAt(doing(seen)) else "", if (details && body != o.message) o.message else "",
   )
   val retry = Action(tr.tryAgain, "run-try-again", tap = again)
   return when (o.problem) {
@@ -142,41 +143,14 @@ private fun Shell.ended(sheet: RunSheet, s: FarmState, run: Run, machine: Machin
   }
 }
 
-// ---- the steps, by the driver's words (drivers/discovery/PROTOCOL.md) ----
+// ---- its steps
 
-/** [dry]: null when it only reads. */
-internal fun underway(seen: Running?, dry: Boolean?, schedule: Boolean?, title: String): Underway {
-  val done = seen?.steps.orEmpty().filter { it != "syncing" }
-  val total = when { dry == null -> 3; dry -> if (schedule != false) 8 else 6; else -> if (schedule != false) 8 else 7 }
-  val part = (seen?.progress ?: 0.0) / 100   // of a step that takes long
-  return Underway(next(seen, dry, schedule) + "...", ((done.size + 0.5 + part) / (total + 1)).coerceIn(0.05, 0.98).toFloat(), done.map { label(it, title) })
+/** How far a command is; [seen]: null while it is not known. [title]: of its route. */
+internal fun underway(seen: Running?, title: String = ""): Underway {
+  val now = seen ?: Running(steps = listOf("connect"))
+  val done = now.done + (now.progress ?: 50.0) / 100   // it is somewhere in the next one
+  return Underway(doing(now) + "...", (done / maxOf(now.steps.size, 1)).coerceIn(0.05, 0.98).toFloat(), did(now, title))
 }
 
-private fun label(step: String, title: String) = when (step) {
-  "linked" -> tr.stepLinked
-  "loggedIn" -> tr.stepGranted
-  "ready" -> tr.stepScreenReady
-  "scheduleOff" -> tr.stepPlanningOff
-  "scheduleOn" -> tr.stepPlanningOn
-  "menu" -> tr.stepMenu
-  "selected" -> tr.stepSelected(title)
-  "startPressed" -> tr.stepStartPressed
-  "answered" -> tr.stepAnswered
-  "restored" -> tr.stepRestored
-  else -> step
-}
-
-/** What it is doing now. */
-private fun next(seen: Running?, dry: Boolean?, schedule: Boolean?): String = when (seen?.steps?.lastOrNull()) {
-  null -> tr.connecting
-  "linked" -> tr.nextCheckPin
-  "loggedIn" -> tr.nextWaitPanel
-  "syncing" -> tr.syncing(seen.progress?.toInt() ?: 0)
-  "ready" -> if (dry == null) tr.nextReadStatus else if (schedule == true) tr.nextPlanningOff else tr.nextOpenMenu
-  "scheduleOff" -> tr.nextOpenMenu
-  "scheduleOn" -> if (dry == true) tr.nextRestore else tr.nextOpenMenu
-  "menu" -> tr.nextChooseRoute
-  "selected" -> if (dry == true) tr.nextRestore else tr.nextPressStart
-  "startPressed" -> tr.nextAnswer
-  else -> tr.nextFinish
-}
+private fun doing(r: Running) = r.progress?.let { tr.syncing(it.toInt()) } ?: tr.doing(r.step)
+private fun did(r: Running, title: String) = r.steps.take(r.done).map { tr.did(it, title) }

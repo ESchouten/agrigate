@@ -121,7 +121,7 @@ final class ScenarioTests: XCTestCase {
     connectFirst(pin: "4321")
     tap("connect-done")
     waitFor("home")
-    waitText("fact-planning", tr.on)
+    waitText("fact-schedule", tr.on)
   }
 
   func test_first_start_wrong_pin() {
@@ -134,7 +134,7 @@ final class ScenarioTests: XCTestCase {
     launch("setup=done")
     waitText("home-pill", tr.notConnectedYet)
     tap("home-pill")
-    waitText("fact-planning", tr.on)
+    waitText("fact-schedule", tr.on)
     waitText("fact-next", "21:00")
     waitText("fact-battery", "13.5 V")
   }
@@ -181,17 +181,17 @@ final class ScenarioTests: XCTestCase {
     XCTAssertFalse(el("run-try-again").exists)
   }
 
-  func test_planning_toggle() {
+  func test_schedule_toggle() {
     launch("setup=done")
     tap("home-pill")
-    waitText("fact-planning", tr.on)
-    tap("fact-planning")
+    waitText("fact-schedule", tr.on)
+    tap("fact-schedule")
     app.alerts.buttons[tr.switchOff].firstMatch.tap()
-    waitText("fact-planning", tr.off)
+    waitText("fact-schedule", tr.off)
   }
 
   func test_panel_keys() {
-    launch("setup=done planning=off")   // with its schedule on the robot ignores Enter
+    launch("setup=done schedule=off")   // with its schedule on the robot ignores Enter
     tapInList("screen-panel")
     tap("panel-connect")
     waitFor("panel-disconnect")
@@ -216,7 +216,7 @@ final class ScenarioTests: XCTestCase {
     tap("panel-disconnect")
     waitFor("panel-connect")
     back()
-    waitText("fact-planning", "On")
+    waitText("fact-schedule", "On")
   }
 
   func test_settings_language() {
@@ -322,7 +322,7 @@ final class ScenarioTests: XCTestCase {
     app.terminate()
     launch("setup=done names=A:Voergang,B:Stal+2", lang: lang)
     tap("home-pill")
-    waitText("fact-planning", tr.on)
+    waitText("fact-schedule", tr.on)
     waitEnabled("route-A")   // it is done reading
     waitEnabled("home-pill")
     shot("05-home", lang)

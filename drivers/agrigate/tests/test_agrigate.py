@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
 sys.path[:0] = [str(ROOT / p) for p in ("drivers", "drivers/discovery/tests", "tests")]
-from farm_test import Bench, FakeFarm, Farm, FarmError, closed_address, run, until
+from farm_test import Bench, FakeFarm, Farm, closed_address, run, until
 from fake_robot import FakeRobot
 from test_discovery import ADDRESS, KNOWN, Air, refused
 from test_farm_server import Server, Service

@@ -14,7 +14,7 @@ from agrigate.build_core import LIBNAME, build
 if not os.environ.get("AGRIGATE_CORE_LIB"):
     os.environ["AGRIGATE_CORE_LIB"] = str(build(Path(tempfile.mkdtemp()) / LIBNAME))
 
-from agrigate import Farm, FarmError, drivers  # noqa: for the tests
+from agrigate import Farm, FarmError, drivers  # noqa: F401 (for the tests)
 from agrigate import farm as _farm
 from agrigate.core import lib, taken
 from check import check

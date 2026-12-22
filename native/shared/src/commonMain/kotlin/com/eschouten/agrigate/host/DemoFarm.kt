@@ -13,6 +13,7 @@ import com.eschouten.agrigate.api.Cleaning
 import com.eschouten.agrigate.api.Done
 import com.eschouten.agrigate.api.Driver
 import com.eschouten.agrigate.api.Drivers
+import com.eschouten.agrigate.api.Ended
 import com.eschouten.agrigate.api.Event
 import com.eschouten.agrigate.api.EventKind
 import com.eschouten.agrigate.api.Events
@@ -40,6 +41,7 @@ import com.eschouten.agrigate.app.ANOTHER
 import com.eschouten.agrigate.app.AppSettings
 import com.eschouten.agrigate.app.Connection
 import com.eschouten.agrigate.app.ROBOT
+import com.eschouten.agrigate.app.ROUTES
 import com.eschouten.agrigate.texts.tr
 import io.ktor.http.Url
 import kotlin.time.Clock
@@ -138,7 +140,6 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
           if (c.address.isEmpty()) learned(c.copy(address = DemoHost.FOUND.first().address, device = DemoHost.FOUND.first().device))
           val what = parts.drop(2).joinToString("/")
           if (what == "panel" && method == "GET") {
-            c.robot().open(allowed(c))
             ok(news(tag, wait, { c.robot().panel() }) { it.tag })
           } else if (method != "POST") {
             throw FarmError("notFound", "nothing at $method $path")
@@ -211,7 +212,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
   private val english = (words["lang"] ?: tr.code) == "en"
   private val language = if (english) "en" else "nl"
   private val pause = words["delay"]?.toLongOrNull() ?: 250L
-  private var planning = words["planning"] != "off"
+  private var schedule = words["schedule"] != "off"
   private var mode = words["mode"] ?: "home"   // home, menu, main, safety, manual, charger, driving, question, abort
   private var resume = false                   // the schedule comes back on after the route, or driving by hand
   private var route = 0
@@ -227,51 +228,54 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
 
   val seen = MutableStateFlow(Seen())
   private val running = MutableStateFlow<Running?>(null)
-
+  private var last: Ended? = null
 
   fun machine(c: Connection): Machine {
     val s = seen.value
     return Machine(
       machineId(c), c.name.ifEmpty { machineId(c) }, MachineKind.ManureRobot, online = s.at != null, updated = s.at,
       state = when (s.screen) { "" -> MachineState.Unknown; "driving" -> MachineState.Working; "abort" -> MachineState.Assistance; else -> MachineState.Idle },
-      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"), running = running.value, sources = listOf(KnownBy(c.id, machineId(c))),
+      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"), running = running.value, lastCommand = last, sources = listOf(KnownBy(c.id, machineId(c))),
       cleaning = Cleaning(
-        s.schedule, if (s.at == null) null else "21:00", if (s.screen == "driving") "1" else null, if (s.screen == "driving") "WANDVOLG_DST" else null,
-        if (s.at == null) null else 13.5, if (s.screen == "abort") "finishRoute" else null, if (s.at == null) null else language,
-        RUNS.mapIndexed { i, runs -> ("ABCD"[i].toString()).let { Route(it, c.routes[it], if (s.runs) runs.filter(Char::isDigit).toList().joinToString(" ") else null) } },
+        s.schedule, "21:00".takeIf { s.at != null }, route = "1".takeIf { s.screen == "driving" }, activity = "WANDVOLG_DST".takeIf { s.screen == "driving" },
+        batteryVolt = 13.5.takeIf { s.at != null }, asks = "finishRoute".takeIf { s.screen == "abort" }, language = language.takeIf { s.at != null },
+        routes = ROUTES.zip(RUNS) { id, runs -> Route(id, c.routes[id], if (s.runs) runs.filter(Char::isDigit).toList().joinToString(" ") else null) },
       ),
     )
   }
 
   private fun look() {
-    val shows = if (mode == "home") planning else if (mode == "driving" && resume) true else seen.value.schedule
+    val shows = if (mode == "home") schedule else if (mode == "driving" && resume) true else seen.value.schedule
     seen.update { it.copy(at = ago(0.seconds), schedule = shows, screen = mode) }
   }
 
   // ---- the API
-
-  private suspend fun step(name: String) {
-    delay(pause)
-    if (cancelled) throw FarmError("cancelled", tr.cancelledBody)
-    running.update { it?.copy(steps = it.steps + name) }
-  }
 
   suspend fun run(what: String, allowed: Boolean): String {
     if (what == "cancel") {
       cancelled = true
       return "cancelling"
     }
-    if (what.startsWith("panel/")) return key(what.split('/')[1], what.split('/').getOrNull(2))
+    if (what == "panel/close") {
+      cancelled = true
+      open = false
+      if (byHand()) backToRoutes()
+      return "closed"
+    }
+    if (what.startsWith("panel/") && what != "panel/open") return key(what.split('/')[1], what.split('/').getOrNull(2))
     return one.withLock {
       cancelled = false
-      running.value = Running(what, cancellable = !what.startsWith("answer") && what != "stop")
       try {
-        step("linked")
-        if (!allowed) throw FarmError("loginRejected", tr.pinRefused)
-        step("loggedIn")
-        step("ready")
+        val steps = if (open) emptyList() else listOf("connect", "logIn", "read")
+        running.value = Running(what, steps + plan(what), cancellable = !what.startsWith("answer") && what != "stop")
+        for (step in steps) take(step, allowed)
         look()
-        act(what)
+        val done = act(what)
+        last = Ended(what, done, at = ago(0.seconds))
+        done
+      } catch (e: FarmError) {
+        last = Ended(what, error = e.error, message = e.message, at = ago(0.seconds))
+        throw e
       } finally {
         look()
         running.value = null
@@ -279,85 +283,95 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
     }
   }
 
-  private suspend fun act(what: String): String {
+  private suspend fun take(step: String, allowed: Boolean = true) {
+    delay(pause)
+    if (cancelled) throw FarmError("cancelled", tr.cancelledBody)
+    if (step == "logIn" && !allowed) throw FarmError("loginRejected", tr.pinRefused)
+    running.update { it?.copy(done = it.done + 1, cancellable = it.cancellable && it.steps.getOrNull(it.done + 1) != "start") }
+  }
+
+  private fun byHand() = mode == "manual" || mode == "charger"
+
+  /** What [what] takes, once it is connected. */
+  private fun plan(what: String): List<String> {
     val parts = what.split('/')
-    fun busyUnless(right: Boolean) { if (!right) throw FarmError("busy", tr.robotBusyNothingPressed) }
+    val menu = if (schedule) listOf("scheduleOff", "menu") else listOf("menu")
+    val back = if (schedule) listOf("home", "scheduleOn") else listOf("home")
+    return when {
+      stops(what) -> if (mode == "driving") listOf("stop") else emptyList()
+      what == "schedule/on" || what == "schedule/off" -> if (schedule == (parts[1] == "on")) emptyList() else listOf(if (schedule) "scheduleOff" else "scheduleOn")
+      parts[0] == "answer" -> listOf("answer")
+      what == "manual/off" -> if (!byHand()) emptyList() else if (resume) listOf("home", "scheduleOn") else listOf("home")
+      parts[0] == "manual" -> (if (byHand()) emptyList() else (if (mode == "abort") listOf("answer", "menu") else menu) + "manual") + (if (parts[1] == "charger") listOf("charger") else emptyList())
+      what == "routes/read" -> menu + back
+      parts[0] == "routes" -> menu + "select" + if (parts.last() == "check") back else listOf("start", "answer")
+      else -> emptyList()
+    }
+  }
+
+  private fun stops(what: String) = what == "stop" || (what.endsWith("/button") && (mode == "driving" || mode == "abort"))
+
+  /** Takes the steps of [what], and says what was done. */
+  private suspend fun act(what: String): String {
+    val from = when {   // where the robot can be told so; null: anywhere
+      what == "refresh" || what == "panel/open" || what == "manual/off" -> null
+      stops(what) -> listOf("driving", "abort")
+      what.startsWith("answer/") -> listOf("abort")
+      what.startsWith("manual/") -> listOf("home", "abort", "manual", "charger")
+      else -> listOf("home")
+    }
+    if (from != null && mode !in from) throw FarmError("busy", tr.robotBusyNothingPressed)
+    for (step in plan(what)) take(step)
     return when {
       what == "refresh" -> "read"
-      parts[0] == "schedule" -> {
-        busyUnless(mode == "home")
-        planning = parts[1] == "on"
-        if (planning) "scheduleOn" else "scheduleOff"
+      what == "panel/open" -> "opened".also { open = true }
+      stops(what) -> "stopped".also { mode = "abort" }
+      what.startsWith("schedule/") -> {
+        schedule = what == "schedule/on"
+        if (schedule) "scheduleOn" else "scheduleOff"
       }
-      what == "stop" || (parts.last() == "button" && (mode == "driving" || mode == "abort")) -> {
-        busyUnless(mode == "driving" || mode == "abort")
-        mode = "abort"
-        "stopped"
-      }
-      parts[0] == "answer" -> {
-        busyUnless(mode == "abort")
-        mode = if (parts[1] == "yes") "driving" else "home"
-        if (mode == "home") planning = false
-        if (mode == "home") "ended" else "continued"
-      }
+      what == "answer/yes" -> "continued".also { mode = "driving" }
+      what == "answer/no" -> "ended".also { ended() }
       what == "manual/off" -> {
-        if (mode == "manual" || mode == "charger") {
-          mode = "home"
-          planning = resume
-        }
+        if (byHand()) backToRoutes()
+        open = false
         "manualOff"
       }
-      parts[0] == "manual" -> {
-        val byHand = mode == "manual" || mode == "charger"
-        busyUnless(mode == "home" || mode == "abort" || byHand)
-        if (!byHand) {
-          resume = planning && mode == "home"
-          planning = false
-          step("menu")
-        }
-        mode = if (parts[1] == "charger") "charger" else "manual"
+      what.startsWith("manual/") -> {
+        if (!byHand()) resume = schedule && mode == "home"
+        schedule = false
+        open = true
+        mode = if (what == "manual/charger") "charger" else "manual"
         if (mode == "charger") "charger" else "manualOn"
       }
-      what == "routes/read" -> {
-        step("menu")
-        seen.update { it.copy(runs = true) }
-        "read"
-      }
+      what == "routes/read" -> "read".also { seen.update { it.copy(runs = true) } }
+      what.endsWith("/check") -> "checked"
       else -> {
-        busyUnless(mode == "home")
-        val check = parts.last() == "check"
-        if (planning) step("scheduleOff")
-        step("menu")
-        step("selected")
-        if (check) {
-          if (planning) step("scheduleOn")
-          step("restored")
-          return "checked"
-        }
-        running.update { it?.copy(cancellable = false) }
-        step("startPressed")
-        resume = planning
+        resume = schedule
         mode = "driving"
-        step("answered")
         "started"
       }
     }
   }
 
-  // ---- the panel
-
-  suspend fun open(allowed: Boolean) {
-    if (open) return
-    delay(3 * pause)
-    if (!allowed) throw FarmError("loginRejected", tr.pinRefused)
-    open = true
+  private fun backToRoutes() {
+    mode = "home"
+    schedule = resume
   }
 
+  /** The route that was stopped is not finished. */
+  private fun ended() {
+    mode = "home"
+    schedule = false
+  }
+
+  // ---- the panel
+
   fun panel(): Panel {
-    look()
-    val p = Panel(
-      open, null, screen(), when (mode) { "menu" -> "${"ABCD"[route]} ->  ${RUNS[route]}"; "main" -> main()[item]; else -> null }, language,
-      listOf("soft1", "soft2", "soft3", "up", "startStop", "back", "down", "prog", "enter"), if (mode == "manual") Panel.Manual(left, right, forward) else null,
+    if (open) look()
+    val p = if (!open) Panel(if (running.value?.what in listOf("panel/open", "manual/on", "manual/charger")) "opening" else "closed", keys = KEYS) else Panel(
+      "open", screen(), when (mode) { "menu" -> "${ROUTES[route]} ->  ${RUNS[route]}"; "main" -> main()[item]; else -> null }, language, KEYS,
+      if (mode == "manual") Panel.Manual(left, right, forward) else null,
       if (mode == "charger") Panel.Charger(chargerLeft, !chargerLeft, 13.5, 0.1) else null,
     )
     return p.copy(tag = p.hashCode().toUInt().toString(16))
@@ -367,10 +381,10 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
   private fun main() = if (english) listOf("Work", "Routes", "Test", "Settings", "Alarms", "Service") else listOf("Werken", "Routes", "Testen", "Instellingen", "Alarmen", "Service")
 
   private fun screen() = when (mode) {
-    "home" -> "20:21:19 " + (if (planning) " ON" else "OFF") +
+    "home" -> "20:21:19 " + (if (schedule) " ON" else "OFF") +
       t("\nVlg rit: 21:00:00\nRoute  : 01\nActie  : ------------\nActienr:     -\nRitnr  :    10\nAccu   : 13500", "\nNextRun: 21:00:00\nRoute  : 01\nAction : ------------\nAct.nr :     -\nRunnr  :    10\nBattery: 13500")
     "main" -> main().joinToString("\n")
-    "menu" -> t("HANDM. ROUTE", "MANUAL ROUTE") + RUNS.mapIndexed { i, runs -> "\n${"ABCD"[i]} ->  $runs" }.joinToString("") + "\nReset Save >"
+    "menu" -> t("HANDM. ROUTE", "MANUAL ROUTE") + RUNS.mapIndexed { i, runs -> "\n${ROUTES[i]} ->  $runs" }.joinToString("") + "\nReset Save >"
     "safety" -> t("VEILIGHEIDWAARSCHUW.\nHandmatige bediening\nis alleen toegestaan\nmet zicht op het\nvoertuig. Bevestig?\nJa Nee", "SAFETY WARNING\nManual operation is\npermitted only with a\nclear overview of the\nvehicle. Confirm?\nYes No")
     "manual" -> t("HANDBEDIENING", "MANUAL CONTROL") + "\nL R"
     "charger" -> t("HANDM. LADER", "MANUAL CHARGER") + "\n13.5 V\n0.1 A\nL R"
@@ -386,9 +400,9 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
     if (still || how == "up") return how
     when (mode) {
       "home" -> when {
-        key == "startStop" -> planning = !planning
-        key == "enter" && !planning -> mode = "menu"
-        key == "back" && !planning -> mode = "main"
+        key == "startStop" -> schedule = !schedule
+        key == "enter" && !schedule -> mode = "menu"
+        key == "back" && !schedule -> mode = "main"
       }
       "main" -> when (key) {
         "up" -> item = maxOf(0, item - 1)
@@ -420,15 +434,13 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
         mode = "driving"
       }
       "driving" -> if (key == "startStop") mode = "abort"
-      "abort" -> if (key == "soft1") mode = "driving" else if (key == "soft3") {
-        mode = "home"
-        planning = false
-      }
+      "abort" -> if (key == "soft1") mode = "driving" else if (key == "soft3") ended()
     }
     return if (how == null) "pressed" else "down"
   }
 
   private companion object {
     val RUNS = listOf("1  -  -", "2  3  -", "1  2  3", "4  -  -")
+    val KEYS = listOf("soft1", "soft2", "soft3", "up", "startStop", "back", "down", "prog", "enter")
   }
 }

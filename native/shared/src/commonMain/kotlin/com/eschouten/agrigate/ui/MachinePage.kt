@@ -97,8 +97,8 @@ private fun line(m: Machine, now: Long): String {
     if (read == null) return tr.notConnectedYet
     val c = m.cleaning!!
     return listOfNotNull(
-      if (c.asks != null) tr.finishRouteQ else when (c.schedule) { true -> tr.planningOnLower; false -> tr.planningOffLower; null -> null }?.replaceFirstChar { it.uppercase() },
-      c.nextRun?.ifEmpty { null }?.let { tr.nextRideLower(Fmt.hm(it)) }, Fmt.ago(read, now),
+      if (c.asks != null) tr.finishRouteQ else c.schedule?.let(tr::scheduleShort),
+      c.nextRun?.ifEmpty { null }?.let { tr.nextRunLower(Fmt.hm(it)) }, Fmt.ago(read, now),
     ).joinToString(" · ")
   }
   if (!m.online) return listOfNotNull(tr.state(MachineState.Offline, m.kind), read?.let { Fmt.ago(it, now) }).joinToString(" · ")
@@ -161,7 +161,7 @@ private fun Shell.pill(s: FarmState, u: Ui, m: Machine, ref: String, busy: Boole
   return when {
     s.needsCode -> Pill(tr.codeWrong, Tone.Error)
     s.trouble != null -> Pill(tr.notConnected, Tone.Error, tap = again)
-    busy -> Pill(if (m.running?.steps.isNullOrEmpty()) tr.connecting + "..." else tr.busyDots, Tone.Neutral, busy = true)
+    busy -> Pill(if (m.running == null || m.running.step == "connect") tr.connecting + "..." else tr.busyDots, Tone.Neutral, busy = true)
     u.refreshing -> Pill(tr.busyDots, Tone.Neutral, busy = true)
     read == null -> Pill(tr.notConnectedYet, Tone.Idle, tap = again)
     onRequest(m) -> if (m.state == MachineState.Working) Pill(tr.wasBusy(Fmt.ago(read, now)), Tone.Warn, tap = again) else Pill(tr.updated(Fmt.ago(read, now)), Tone.Neutral, tap = again)
@@ -175,10 +175,10 @@ private fun Shell.facts(m: Machine, ref: String, busy: Boolean): List<Fact> {
     val schedule = c.schedule
     return listOf(
       Fact(
-        "planning", tr.planning, when (schedule) { true -> tr.on; false -> tr.off; null -> "–" }, when (schedule) { true -> Tone.Ok; false -> Tone.Idle; null -> null },
+        "schedule", tr.schedule, when (schedule) { true -> tr.on; false -> tr.off; null -> "–" }, when (schedule) { true -> Tone.Ok; false -> Tone.Idle; null -> null },
         tap = { ask(scheduleQuestion(ref, schedule == true)) }.takeIf { schedule != null && !busy && m.can("schedule") },
       ),
-      Fact("next", tr.nextRide, c.nextRun?.ifEmpty { null }?.let { Fmt.hm(it) } ?: "–"),
+      Fact("next", tr.nextRun, c.nextRun?.ifEmpty { null }?.let { Fmt.hm(it) } ?: "–"),
       Fact("battery", tr.battery, c.batteryVolt?.let { Fmt.volts(it) } ?: "–"),
     )
   }
@@ -193,7 +193,7 @@ private fun Shell.facts(m: Machine, ref: String, busy: Boolean): List<Fact> {
 
 /** Asked before the schedule is switched. */
 private fun Shell.scheduleQuestion(ref: String, on: Boolean) = Confirm(
-  Glyph.Schedule, if (on) tr.planningOffQ else tr.planningOnQ, if (on) tr.planningOffBody else tr.planningOnBody, if (on) tr.switchOff else tr.switchOn, tr.cancel,
+  Glyph.Schedule, if (on) tr.scheduleOffQ else tr.scheduleOnQ, if (on) tr.scheduleOffBody else tr.scheduleOnBody, if (on) tr.switchOff else tr.switchOn, tr.cancel,
 ) { tell(ref, if (on) "schedule/off" else "schedule/on") }
 
 private fun Shell.routes(s: FarmState, u: Ui, m: Machine, ref: String, busy: Boolean, now: Long): Rows {

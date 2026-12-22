@@ -48,7 +48,7 @@ curl -H "Authorization: Bearer $TOKEN" http://192.168.1.5:8099/api/machines
               "daysInMilk": 232, "...": "her herd record", "since": "2026-12-21T18:28:51.042Z"},
    "visitSince": "2026-12-21T18:29:30.870Z", "lastVisit": "2026-12-21T18:28:51.042Z",
    "milking": {"kg": 790.0, "count": 103, "failed": 1},
-   "cleaning": null, "can": [], "running": null,
+   "cleaning": null, "can": [], "running": null, "lastCommand": null,
    "sources": [{"source": "astronaut-2", "id": "10.4.1.102"}, {"source": "t4c", "id": "102"}]}],
  "tag": "5f0c2a9e"}
 ```
@@ -69,8 +69,6 @@ loop:   GET /api/events?after=<after>&wait=30    ->  handle "events", after = "l
    "state": null, "alarm": null}],
  "last": 1798223331042}
 ```
-
-Asked with `Accept: text/event-stream` the same address keeps sending them as server-sent events.
 
 A screen that shows the machines asks for them with the `tag` of what it shows: it is answered as soon
 as there is something else to show: `GET /api/machines?tag=5f0c2a9e&wait=30`.
@@ -118,7 +116,7 @@ A manure robot has what it shows in `cleaning` and what it takes in `can`:
 {"id": "00:12:FF:A0:80:01", "name": "Barn", "kind": "manureRobot", "state": "idle", "online": true, "...": "",
  "cleaning": {"schedule": true, "nextRun": "21:00", "nextRunAt": "2026-12-21T20:00:12.000Z", "route": null, "activity": null,
               "batteryVolt": 13.5, "asks": null, "language": "en", "routes": [{"id": "A", "name": "Feed alley", "runs": "1 2 3"}, "..."]},
- "can": ["refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"], "running": null}
+ "can": ["refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"], "running": null, "lastCommand": null}
 ```
 
 | `POST /api/machines/Barn/...` | |
@@ -135,12 +133,22 @@ A manure robot has what it shows in `cleaning` and what it takes in `can`:
 | `cancel` | Calls off what is `running`, until the route starts |
 
 The answer comes when it is done, with the machine as it is then: `{"done": "started", "machine": {..}}`.
-With `?wait=0` it comes at once (HTTP 202), and the machine's `running` tells how it goes. A command
-that is refused did nothing on the robot: `{"error": "busy", "message": "..."}`.
+A command that is refused did nothing on the robot: `{"error": "busy", "message": "..."}`.
 
-`GET .../panel` is the robot's own display and `POST .../panel/<key>` one of its keys, for whatever
-has no command; the [description](../api/openapi.yaml) tells how a
-key is held.
+Who does not want to wait for it asks with `?wait=0`, which is answered at once (HTTP 202). The machine tells
+how it goes, with every step it takes and how many of those are done, and afterwards what became of it, also
+to who did not give the command:
+
+```json
+"running": {"what": "routes/A/start", "steps": ["connect", "logIn", "read", "scheduleOff", "menu", "select", "start", "answer"],
+            "done": 4, "progress": null, "cancellable": true}
+
+"lastCommand": {"what": "routes/A/start", "done": "started", "error": null, "message": null, "at": "2026-12-21T18:41:07.310Z"}
+```
+
+For whatever has no command there is the robot's own panel. `POST .../panel/open` opens it, and `panel/close`
+closes it again; `GET .../panel` is its display and `POST .../panel/<key>` one of its keys. It also closes when
+nobody asks for it any more. The [description](../api/openapi.yaml) tells how a key is held.
 
 ```python
 with Farm([{"driver": "discovery", "password": "<the robot's PIN>", "name": "Barn", "refreshSeconds": 0}]) as farm:

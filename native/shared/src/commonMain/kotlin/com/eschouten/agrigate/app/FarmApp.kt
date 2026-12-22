@@ -352,7 +352,7 @@ class FarmApp(
       "stopped" -> if (done.machine.cleaning?.asks != null) tr.finishLeftOpenMsg else tr.routeStoppedMsg
       "continued" -> tr.routeContinuesMsg
       "ended" -> tr.routeCancelledMsg
-      "scheduleOn", "scheduleOff" -> tr.planningIs(word == "scheduleOn")
+      "scheduleOn", "scheduleOff" -> tr.scheduleIs(word == "scheduleOn")
       "read" -> if (what == "refresh") tr.statusUpdated else tr.routesRead
       else -> ""
     })
@@ -401,7 +401,7 @@ class FarmApp(
         o.done == "checked" -> LogKind.DryRun to title
         else -> LogKind.Route to title
       }
-      what.startsWith("schedule/") -> if (o.ok) LogKind.Schedule to o.message else LogKind.Failed to tr.planningChangeFailed
+      what.startsWith("schedule/") -> if (o.ok) LogKind.Schedule to o.message else LogKind.Failed to tr.scheduleChangeFailed
       what == "stop" || what.startsWith("answer/") -> (if (o.ok) LogKind.Stopped else LogKind.Failed) to (if (o.ok && what != "stop") o.message else tr.routeStoppedTitle)
       else -> return
     }

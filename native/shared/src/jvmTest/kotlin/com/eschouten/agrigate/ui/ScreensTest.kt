@@ -97,7 +97,7 @@ class ScreensTest {
     assertEquals(listOf("route-A", "route-B", "route-C"), home.rows.filter { it.badge != null }.map { it.testId })
     assertEquals("Feed alley", home.row("route-A").title)
     home.header.pill.tap!!()
-    home = page("home") { fact("planning").value == "On" && !header!!.pill.busy }
+    home = page("home") { fact("schedule").value == "On" && !header!!.pill.busy }
     assertEquals("Updated just now", home.header!!.pill.text)
     assertEquals(listOf("21:00", "13.5 V"), listOf(home.fact("next").value, home.fact("battery").value))
     assertNotNull(home.note("home-widget-tip")).close!!.tap()
@@ -106,14 +106,14 @@ class ScreensTest {
 
   @Test fun theScheduleIsAskedBeforeItIsSwitched() = start("setup=done") {
     page("home") { has("route-A") }.header!!.pill.tap!!()
-    page("home") { fact("planning").tap != null }.fact("planning").tap!!()
+    page("home") { fact("schedule").tap != null }.fact("schedule").tap!!()
     val ask = dialog<Confirm>()
     assertEquals("Switch the schedule off?", ask.title)
     ask.confirmed()
     val after = until { toast != null }
     assertNull(after.dialog)
     assertEquals("Schedule is OFF", after.toast!!.text)
-    page("home") { fact("planning").value == "Off" }
+    page("home") { fact("schedule").value == "Off" }
   }
 
   @Test fun aDryRunAndThenForReal() = start("setup=done delay=60") {   // slow enough to see it happen
@@ -161,7 +161,7 @@ class ScreensTest {
     until { shell.app.state.value.settings.connection("robot")!!.password == "4321" }
   }
 
-  @Test fun thePanel() = start("setup=done planning=off") {
+  @Test fun thePanel() = start("setup=done schedule=off") {
     page("home") { has("screen-panel") }.row("screen-panel").press()
     val closed = panel { connect != null }
     assertTrue(closed.dimmed && closed.keys.flatten().none { it.enabled })
@@ -198,7 +198,7 @@ class ScreensTest {
     panel { cells.last().value == "Here" }.disconnect!!.tap()
     panel { connect?.enabled == true }
     shell.back()
-    page("home") { header!!.facts.first { it.testId == "fact-planning" }.value == "On" }   // as it was
+    page("home") { header!!.facts.first { it.testId == "fact-schedule" }.value == "On" }   // as it was
   }
 
   @Test fun theSettingsAndTheLogbook() = start("setup=done") {

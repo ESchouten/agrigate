@@ -293,6 +293,10 @@ def test_the_panel():
         until(lambda: panel(farm)["state"] == "open")
         assert farm.call("POST", "/api/machines/Barn/panel/close")["done"] == "closed"
         until(lambda: not connected(), 1)   # at once
+        assert farm.call("POST", "/api/machines/Barn/panel/open?wait=0")["done"] is None
+        assert farm.call("POST", "/api/machines/Barn/panel/close")["done"] == "closed"   # it was not even open
+        until(lambda: farm.machine("Barn")["lastCommand"]["error"] == "cancelled")
+        until(lambda: not connected(), 1)
         Air.refuse = 9
         assert refused(farm.command, "Barn", "panel/open") == "unreachable" and panel(farm)["state"] == "closed"
 

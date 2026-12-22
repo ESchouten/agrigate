@@ -223,7 +223,9 @@ paths:
     post:
       summary: Close it again
       operationId: closePanel
-      description: The robot is put back as it was found, and let go. Answers at once.
+      description: |
+        Also when it is still being opened, or driven by hand: the robot is put back as it was found, and
+        let go. Answers at once.
       responses: *command
   /api/machines/{machine}/panel/{key}:
     parameters: &key

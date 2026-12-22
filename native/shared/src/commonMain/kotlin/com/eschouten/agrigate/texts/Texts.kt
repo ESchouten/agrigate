@@ -58,9 +58,8 @@ class Tr(val code: String) {
   val started: String get() = t("Gestart", "Started")
   val failed: String get() = t("Mislukt", "Failed")
   val dryRun: String get() = t("Proefrun", "Dry run")
-  val planning: String get() = t("Tijdsplanning", "Schedule")
-  val planningShort: String get() = t("Planning", "Schedule")
-  val nextRide: String get() = t("Volgende rit", "Next run")
+  val schedule: String get() = t("Tijdpad", "Schedule")
+  val nextRun: String get() = t("Volgende rit", "Next run")
   val battery: String get() = t("Accu", "Battery")
   val exampleBarn: String get() = t("Bijv. Stal 2", "E.g. Barn 2")
   fun routeLetter(r: String): String = "Route $r"
@@ -83,7 +82,7 @@ class Tr(val code: String) {
     "Dry run $title done. Nothing started, everything is back as it was.",
   )
   fun routeStartedResumes(title: String): String = t(
-    "$title gestart. De tijdsplanning gaat na de route weer aan.",
+    "$title gestart. Het tijdpad gaat na de route weer aan.",
     "$title started. The schedule comes back on after the route.",
   )
   fun routeStartedDot(title: String): String = t("$title gestart.", "$title started.")
@@ -94,10 +93,10 @@ class Tr(val code: String) {
     "The robot was driving a route and has stopped (Start/Stop, as on the panel). Please check the robot.",
   )
   val stoppedShort: String get() = t("Gestopt", "Stopped")
-  // After a stop the robot asks whether to finish the route (Erik 2026-11-11).
+  // After a stop the robot asks whether to finish the route.
   val finishRouteQ: String get() = t("Route afmaken?", "Finish the route?")
   val finishRouteBody: String get() = t(
-    "De robot is gestopt. Afmaken: hij rijdt de route verder. Niet afmaken: de route stopt en de tijdsplanning blijft uit.",
+    "De robot is gestopt. Afmaken: hij rijdt de route verder. Niet afmaken: de route stopt en het tijdpad blijft uit.",
     "The robot has stopped. Finish: it drives the rest of the route. Don't finish: the route ends and the schedule stays off.",
   )
   val finishRoute: String get() = t("Afmaken", "Finish")
@@ -114,23 +113,22 @@ class Tr(val code: String) {
   val cancelledBody: String get() = t("De robot staat weer zoals hij was.", "The robot is back as it was.")
   val cancelling: String get() = t("Annuleren…", "Cancelling…")
   val routeCancelledMsg: String get() = t(
-    "Route afgebroken. De tijdsplanning blijft uit.",
+    "Route afgebroken. Het tijdpad blijft uit.",
     "Route cancelled. The schedule stays off.",
   )
   val finishLeftOpenMsg: String get() = t(
     "De robot is gestopt. De vraag of hij de route moet afmaken staat nog op de robot: beantwoord hem daar, of tik weer op een route.",
     "The robot has stopped. The question whether to finish the route is still on the robot: answer it there, or tap a route again.",
   )
-  fun planningIs(on: Boolean): String =
-      if (on) t("Tijdsplanning staat AAN", "Schedule is ON") else t("Tijdsplanning staat UIT", "Schedule is OFF")
-  val planningChangeFailed: String get() = t("Tijdsplanning wijzigen mislukt", "Changing the schedule failed")
+  fun scheduleIs(on: Boolean): String =
+      if (on) t("Tijdpad staat AAN", "Schedule is ON") else t("Tijdpad staat UIT", "Schedule is OFF")
+  val scheduleChangeFailed: String get() = t("Tijdpad wijzigen mislukt", "Changing the schedule failed")
   val statusUpdated: String get() = t("Status bijgewerkt", "Status updated")
   val nothingInReach: String get() = t("Geen robot in de buurt gevonden", "No robot found nearby")
   val connectionDropped: String get() = t("De verbinding viel weg", "The connection dropped")
   val notOnThisDevice: String get() = t("Dat kan dit apparaat niet lezen", "This device cannot read that")
   val noConnection: String get() = t("Geen verbinding met de robot.", "No connection with the robot.")
-  /** With the system's own words, when it gave any (e.g. a Windows error code). */
-  /** The last try's message, and what went wrong in each try when that differed. */
+  /** [detail]: what the system said of it, or what went wrong in each try. */
   fun noConnection(detail: String?): String =
     if (detail.isNullOrBlank()) noConnection else t("Geen verbinding met de robot ($detail).", "No connection with the robot ($detail).")
   // ---- home-screen widget -------------------------------------------------------------
@@ -138,13 +136,11 @@ class Tr(val code: String) {
   val bluetoothOffShort: String get() = t("Bluetooth uit", "Bluetooth off")
   val tapRouteToStart: String get() = t("Tik op een route om te starten", "Tap a route to start it")
   val tapToStart: String get() = t("Tik om te starten", "Tap to start")
-  fun widgetSchedule(on: Boolean, next: String): String = when {
-    !on -> t("Planning uit", "Schedule off")
-    next.isEmpty() -> t("Planning aan", "Schedule on")
-    else -> t("Planning aan · volgende $next", "Schedule on · next $next")
-  }
-  fun widgetSwitchPlanning(on: Boolean): String =
-      if (on) t("Planning aanzetten", "Switch the schedule on") else t("Planning uitzetten", "Switch the schedule off")
+  fun scheduleShort(on: Boolean): String = if (on) t("Tijdpad aan", "Schedule on") else t("Tijdpad uit", "Schedule off")
+  fun widgetSchedule(on: Boolean, next: String): String =
+      scheduleShort(on) + if (on && next.isNotEmpty()) t(" · volgende $next", " · next $next") else ""
+  fun widgetSwitchSchedule(on: Boolean): String =
+      if (on) t("Tijdpad aanzetten", "Switch the schedule on") else t("Tijdpad uitzetten", "Switch the schedule off")
   val setupFirst: String get() = t("Stel eerst de app in", "Set up the app first")
   val setupFirstBody: String get() = t(
     "Open Agrigate en kies je robot. Daarna kun je de widget plaatsen.",
@@ -175,27 +171,35 @@ class Tr(val code: String) {
     "Ben je in de buurt van de robot? De robot accepteert één verbinding tegelijk: sluit andere apps die met de robot verbinden.",
     "Are you near the robot? The robot accepts one connection at a time: close other apps that connect to the robot.",
   )
-  val stepLinked: String get() = t("Bluetooth verbonden", "Bluetooth connected")
-  val stepGranted: String get() = t("Pincode geaccepteerd", "PIN accepted")
-  val stepScreenReady: String get() = t("Gesynchroniseerd met de robot", "Synced with the robot")
-  val stepPlanningOff: String get() = t("Tijdsplanning tijdelijk uit", "Schedule paused")
-  val stepPlanningOn: String get() = t("Tijdsplanning weer aan", "Schedule back on")
-  val stepMenu: String get() = t("Routemenu geopend", "Route menu opened")
-  fun stepSelected(title: String): String = t("$title gekozen", "$title chosen")
-  val stepStartPressed: String get() = t("Start ingedrukt", "Start pressed")
-  val stepAnswered: String get() = t("Vraag over het tijdpad beantwoord", "Schedule question answered")
-  val stepRestored: String get() = t("Alles teruggezet", "Everything put back")
-  val nextCheckPin: String get() = t("Pincode controleren", "Checking PIN")
-  val nextWaitPanel: String get() = t("Wachten op de robot", "Waiting for the robot")
+  /** A step of what a robot was told (api/openapi.yaml, `steps`), as it is taken; null: the last of it. */
+  fun doing(step: String?): String = when (step) {
+    "connect" -> connecting
+    "logIn" -> t("Pincode controleren", "Checking PIN")
+    "read" -> t("Status lezen", "Reading status")
+    "scheduleOff" -> t("Tijdpad uitzetten", "Switching schedule off")
+    "scheduleOn" -> t("Tijdpad aanzetten", "Switching schedule on")
+    "menu" -> t("Routemenu openen", "Opening route menu")
+    "select" -> t("Route kiezen", "Choosing route")
+    "start" -> t("Start indrukken", "Pressing Start")
+    "answer" -> t("Vraag beantwoorden", "Answering question")
+    "home" -> t("Terugzetten", "Putting back")
+    else -> t("Afronden", "Finishing")
+  }
+  /** And once it is taken. [title]: of the route. */
+  fun did(step: String, title: String): String = when (step) {
+    "connect" -> t("Verbonden met de robot", "Connected to the robot")
+    "logIn" -> t("Pincode geaccepteerd", "PIN accepted")
+    "read" -> t("Status gelezen", "Status read")
+    "scheduleOff" -> t("Tijdpad tijdelijk uit", "Schedule paused")
+    "scheduleOn" -> t("Tijdpad weer aan", "Schedule back on")
+    "menu" -> t("Routemenu geopend", "Route menu opened")
+    "select" -> t("$title gekozen", "$title chosen")
+    "start" -> t("Start ingedrukt", "Start pressed")
+    "answer" -> t("Vraag over het tijdpad beantwoord", "Schedule question answered")
+    "home" -> t("Alles teruggezet", "Everything put back")
+    else -> step
+  }
   fun syncing(percent: Int): String = t("Synchroniseren met de robot ($percent%)", "Syncing with the robot ($percent%)")
-  val nextReadStatus: String get() = t("Status lezen", "Reading status")
-  val nextPlanningOff: String get() = t("Tijdsplanning uitzetten", "Pausing schedule")
-  val nextOpenMenu: String get() = t("Routemenu openen", "Opening route menu")
-  val nextRestore: String get() = t("Terugzetten", "Putting back")
-  val nextChooseRoute: String get() = t("Route kiezen", "Choosing route")
-  val nextPressStart: String get() = t("Start indrukken", "Pressing Start")
-  val nextAnswer: String get() = t("Vraag beantwoorden", "Answering question")
-  val nextFinish: String get() = t("Afronden", "Finishing")
   val panelTitle: String get() = t("Bedieningspaneel", "Control panel")
   val panelSubtitle: String get() = t("Het display en de knoppen van de robot", "The robot's display and buttons")
   val btOff: String get() = t("Bluetooth staat uit.", "Bluetooth is off.")
@@ -258,9 +262,7 @@ class Tr(val code: String) {
   fun routeNameTitle(r: String): String = t("Naam voor route $r", "Name for route $r")
   val routeNameHint: String get() = t("Bijv. Voergang of Boxen links", "E.g. Feed alley or Left stalls")
   // ---- robot switcher ---------------------------------------------------------------
-  val planningOnLower: String get() = t("planning aan", "schedule on")
-  val planningOffLower: String get() = t("planning uit", "schedule off")
-  fun nextRideLower(t: String): String = t("volgende rit $t", "next run $t")
+  fun nextRunLower(t: String): String = t("volgende rit $t", "next run $t")
   // ---- run progress -----------------------------------------------------------------
   fun stoppedAt(step: String): String = t("Gestopt bij: $step", "Stopped at: $step")
   // ---- logbook ------------------------------------------------------------------------
@@ -287,14 +289,14 @@ class Tr(val code: String) {
   )
   fun wasBusy(ago: String): String = t("Was bezig · $ago", "Was busy · $ago")
   fun updated(ago: String): String = t("Bijgewerkt $ago", "Updated $ago")
-  val planningOffQ: String get() = t("Tijdsplanning uitzetten?", "Switch the schedule off?")
-  val planningOnQ: String get() = t("Tijdsplanning aanzetten?", "Switch the schedule on?")
-  val planningOffBody: String get() = t(
-    "De robot rijdt dan geen geplande routes meer, tot je de planning weer aanzet.",
+  val scheduleOffQ: String get() = t("Tijdpad uitzetten?", "Switch the schedule off?")
+  val scheduleOnQ: String get() = t("Tijdpad aanzetten?", "Switch the schedule on?")
+  val scheduleOffBody: String get() = t(
+    "De robot rijdt dan geen routes meer vanzelf, tot je het tijdpad weer aanzet.",
     "The robot then drives no scheduled routes until you switch the schedule on again.",
   )
-  val planningOnBody: String get() =
-      t("De robot gaat weer volgens zijn planning rijden.", "The robot drives according to its schedule again.")
+  val scheduleOnBody: String get() =
+      t("De robot gaat weer volgens zijn tijdpad rijden.", "The robot drives according to its schedule again.")
   val switchOff: String get() = t("Uitzetten", "Switch off")
   val switchOn: String get() = t("Aanzetten", "Switch on")
   val notStartedYet: String get() = t("Nog niet gestart met de app", "Not started with the app yet")
@@ -316,13 +318,13 @@ class Tr(val code: String) {
   val dryRunNoDrive: String get() = t("Proefrun · de robot rijdt niet", "Dry run · the robot does not drive")
   val manualRoute: String get() = t("Handmatige route", "Manual route")
   fun manualRouteLetter(r: String): String = t("Handmatige route $r", "Manual route $r")
-  val sheetPlanningOn: String get() = t(
-    "De tijdsplanning staat aan. Die gaat tijdelijk uit en na de route vanzelf weer aan.",
+  val sheetScheduleOn: String get() = t(
+    "Het tijdpad staat aan. Het gaat tijdelijk uit en na de route vanzelf weer aan.",
     "The schedule is on. It is paused and comes back on by itself after the route.",
   )
-  val sheetPlanningOff: String get() = t("De tijdsplanning staat uit en blijft uit.", "The schedule is off and stays off.")
-  val sheetPlanningUnknown: String get() = t(
-    "De tijdsplanning wordt eerst gecontroleerd. Na de route staat die weer zoals hij stond.",
+  val sheetScheduleOff: String get() = t("Het tijdpad staat uit en blijft uit.", "The schedule is off and stays off.")
+  val sheetScheduleUnknown: String get() = t(
+    "Het tijdpad wordt eerst gecontroleerd. Na de route staat het weer zoals het stond.",
     "The schedule is checked first. After the route it is back as it was.",
   )
   val sheetSafe: String get() = t(
@@ -339,11 +341,11 @@ class Tr(val code: String) {
     "Everything worked up to Start. Nothing was started and everything is back as it was.",
   )
   val drivingResumes: String get() = t(
-    "De robot rijdt nu. De tijdsplanning gaat na de route vanzelf weer aan.",
+    "De robot rijdt nu. Het tijdpad gaat na de route vanzelf weer aan.",
     "The robot is driving now. The schedule comes back on by itself after the route.",
   )
   val drivingStaysOff: String get() =
-      t("De robot rijdt nu. De tijdsplanning blijft uit.", "The robot is driving now. The schedule stays off.")
+      t("De robot rijdt nu. Het tijdpad blijft uit.", "The robot is driving now. The schedule stays off.")
   val startForReal: String get() = t("Nu echt starten", "Start for real")
   val btOnHelp: String get() =
       t("Zet Bluetooth aan op je telefoon en probeer het opnieuw.", "Switch Bluetooth on on your phone and try again.")
@@ -377,7 +379,7 @@ class Tr(val code: String) {
   val featureHerdBody: String get() = t("Waar ze is, hoe lang ze melkt en of ze drachtig is.", "Where she is, how long she is in milk and whether she is pregnant.")
   val featureSafeTitle: String get() = t("Veilig", "Safe")
   val featureSafeBody: String get() = t(
-    "Een tik tijdens een rit stopt de robot, en na een route staat de tijdsplanning weer zoals hij stond.",
+    "Een tik tijdens een rit stopt de robot, en na een route staat het tijdpad weer zoals het stond.",
     "A tap during a run stops the robot, and after a route the schedule is back as it was.",
   )
   val getStarted: String get() = t("Aan de slag", "Get started")
@@ -390,10 +392,10 @@ class Tr(val code: String) {
     else
       t("Verbonden met $name", "Connected to $name")
   val thatFailed: String get() = t("Dat lukte niet", "That did not work")
-  val readyPlanningOn: String get() =
-      t("De tijdsplanning staat aan. Alles is klaar voor gebruik.", "The schedule is on. Everything is ready to use.")
-  val readyPlanningOff: String get() =
-      t("De tijdsplanning staat uit. Alles is klaar voor gebruik.", "The schedule is off. Everything is ready to use.")
+  val readyScheduleOn: String get() =
+      t("Het tijdpad staat aan. Alles is klaar voor gebruik.", "The schedule is on. Everything is ready to use.")
+  val readyScheduleOff: String get() =
+      t("Het tijdpad staat uit. Alles is klaar voor gebruik.", "The schedule is off. Everything is ready to use.")
   val ready: String get() = t("Alles is klaar voor gebruik.", "Everything is ready to use.")
   fun pinRejectedHelp(help: String): String = t("De robot weigert deze pincode. $help", "The robot rejects this PIN. $help")
   // ---- settings screen --------------------------------------------------------------

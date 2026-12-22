@@ -1,0 +1,3 @@
+# What is a mistake (a name that is not there, an import or a key too many); taste is left to people.
+[lint]
+select = ["F"]

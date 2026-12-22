@@ -6,9 +6,11 @@ import com.eschouten.agrigate.api.json
 import com.eschouten.agrigate.host.Device
 import com.eschouten.agrigate.texts.tr
 import kotlin.random.Random
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -18,6 +20,9 @@ import kotlinx.serialization.json.addJsonObject
 /** The driver of a manure robot over Bluetooth, and of another Agrigate (GET /api/drivers has them all). */
 const val ROBOT = "discovery"
 const val ANOTHER = "agrigate"
+
+/** The routes of a manure robot. */
+val ROUTES = listOf("A", "B", "C", "D")
 
 /** One source of the farm, as core/agrigate.h has it. */
 @Serializable
@@ -122,25 +127,33 @@ private data class OldRobot(
   val routes: String = "ABCD", val routeNames: Map<String, String> = emptyMap(), val routeParts: Map<String, String> = emptyMap(),
   val extra: Map<String, String> = emptyMap(), val snapshot: Snapshot? = null,
 ) {
-  @Serializable data class Snapshot(val at: Long = 0, val planning: Boolean? = null, val nextRide: String = "", val batteryMv: Int? = null)
+  @Serializable data class Snapshot(val at: Long = 0, @SerialName("planning") val schedule: Boolean? = null, @SerialName("nextRide") val nextRun: String = "", val batteryMv: Int? = null)
 
   fun connection(password: String) = Connection(
     id = uid, driver = if (via.isEmpty()) ROBOT else ANOTHER, address = via.ifEmpty { robotId.orEmpty() }, password = password,
-    name = label.trim().ifEmpty { robotName }, routes = routeNames, hidden = listOf("A", "B", "C", "D").filter { it !in routes }.toSet(),
+    name = label.trim().ifEmpty { robotName }, routes = routeNames, hidden = ROUTES.filter { it !in routes }.toSet(),
     device = if (via.isEmpty()) Device(robotName, when (link) { "ble-serial" -> "ble"; "bt-serial" -> "classic"; else -> "" }) else null,
     memory = if (via.isEmpty()) memory() else null,
   )
 
+  /** As the driver keeps it now (drivers/discovery/src/Discovery.cpp, remember()). */
   private fun memory(): JsonObject {
-    val kept = extra["memory"]?.let { runCatching { json.parseToJsonElement(it) as JsonObject }.getOrNull() }
+    val kept = extra["memory"]?.let { runCatching { json.parseToJsonElement(it) as JsonObject }.getOrNull() }.orEmpty()
     return buildJsonObject {
-      extra["imageVersion"]?.let { put("image", it) }
-      kept?.forEach { (key, value) -> put(key, value) }
-      putJsonObject("runs") { routeParts.forEach { (route, runs) -> put(route, runs) } }
+      putJsonObject("lasting") {
+        put("images", kept["image"] ?: JsonPrimitive(extra["imageVersion"]))
+        putJsonObject("runs") { routeParts.forEach { (route, runs) -> put(route, runs) } }
+      }
+      kept["owedPlanning"]?.let { schedule ->
+        putJsonObject("owed") {
+          put("schedule", schedule)
+          put("at", kept["owedAt"] ?: JsonPrimitive(0))
+        }
+      }
       snapshot?.let { s ->
         putJsonObject("seen") {
-          put("schedule", s.planning)
-          put("nextRun", s.nextRide)
+          put("schedule", s.schedule)
+          put("nextRun", s.nextRun)
           put("batteryVolt", s.batteryMv?.let { it / 1000.0 })
           put("at", s.at)
         }

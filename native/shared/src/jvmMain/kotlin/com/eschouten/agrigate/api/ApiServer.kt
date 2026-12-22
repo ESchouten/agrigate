@@ -2,7 +2,7 @@
 // the web page, which is the app itself (composeApp's wasmJs build, in the desktop app's resources) on
 // that API. The JDK's own HTTP server, and http://agrigate-clean-1a2b.local:<port> by mDNS (JmDNS),
 // because many networks do not resolve a computer's own name. The name is fixed per computer (the end
-// of its network address), so two devices never swap names (Erik 2026-11-16).
+// of its network address), so two devices never swap names.
 package com.eschouten.agrigate.api
 
 import com.eschouten.agrigate.texts.tr

@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
@@ -126,7 +127,7 @@ class ScenarioTest {
     connectFirst("4321")
     tap("connect-done")
     waitFor("home")
-    waitText("fact-planning", tr.on)
+    waitText("fact-schedule", tr.on)
   }
 
   @Test fun first_start_wrong_pin() = scenario("") { shell ->
@@ -138,7 +139,7 @@ class ScenarioTest {
   @Test fun home_status() = scenario("setup=done") {
     waitText("home-pill", tr.notConnectedYet)
     tap("home-pill")
-    waitText("fact-planning", tr.on)
+    waitText("fact-schedule", tr.on)
     waitText("fact-next", "21:00")
     waitText("fact-battery", "13.5 V")
   }
@@ -181,15 +182,15 @@ class ScenarioTest {
     assertFalse(has("run-try-again"))
   }
 
-  @Test fun planning_toggle() = scenario("setup=done") {
+  @Test fun schedule_toggle() = scenario("setup=done") {
     tap("home-pill")
-    waitText("fact-planning", tr.on)
-    tap("fact-planning")
+    waitText("fact-schedule", tr.on)
+    tap("fact-schedule")
     tap("confirm-ok")
-    waitText("fact-planning", tr.off)
+    waitText("fact-schedule", tr.off)
   }
 
-  @Test fun panel_keys() = scenario("setup=done planning=off") { shell ->
+  @Test fun panel_keys() = scenario("setup=done schedule=off") { shell ->
     tapInList("screen-panel")
     tap("panel-connect")
     waitFor("panel-disconnect")
@@ -214,7 +215,7 @@ class ScenarioTest {
     tap("panel-disconnect")
     waitFor("panel-connect")
     tap("back")
-    waitText("fact-planning", "On")
+    waitText("fact-schedule", "On")
   }
 
   /** The robot's display, line by line. */
@@ -286,7 +287,7 @@ class ScenarioTest {
   }
 
   private fun ComposeUiTest.animals(): List<String> =
-    onAllNodes(androidx.compose.ui.test.SemanticsMatcher("an animal") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("animal-") == true })
+    onAllNodes(SemanticsMatcher("an animal") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("animal-") == true })
       .fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag] }
 
   @Test fun logbook() = scenario("setup=done") {
@@ -331,7 +332,7 @@ class ScenarioTest {
     }
     scenario("setup=done names=A:Voergang,B:Stal+2", l) {
       tap("home-pill")
-      waitText("fact-planning", tr.on)
+      waitText("fact-schedule", tr.on)
       waitEnabled("route-A")   // it is done reading
       waitEnabled("home-pill")
       shot("05-home", l)

@@ -5,7 +5,7 @@ data file on the computer that runs it. It is what gives the cows at a GEA selec
 ([`vc3`](../vc3/API.md), which only reads responders) their number. DairyPlan C21 has no API of
 its own for this. The file is only read, never written.
 
-Experimental: the file's layout is not documented by GEA. Maurice worked it out on one farm's
+Experimental: the file's layout is not documented by GEA. It was worked out on one farm's
 file; the driver refuses any file that does not look exactly like that one.
 
 ## On the farm
@@ -55,14 +55,14 @@ milk, calving and insemination dates (`production` is `unknown`).
 
 ## Checked on a real farm
 
-December 2026, the farm of the [gate's capture](../vc3/API.md): Maurice's reader, whose layout
-this driver follows, was run on that farm's file. The responders 245, 43 and 55 read at the gate
+December 2026, the farm of the [gate's capture](../vc3/API.md): the reader whose layout
+this driver follows was run on that farm's file. The responders 245, 43 and 55 read at the gate
 are cows 3017, 2119 and 2732 in DairyPlan.
 
 ## Not checked
 
 - This driver on a real file: no farm's file is in the repository, so the tests make one up from
-  the layout above. The snapshot copy was run by Maurice's own reader on the farm, not by this one.
+  the layout above. The snapshot copy was run by that other reader on the farm, not by this one.
 - What the reproduction statuses mean, beyond what was seen on that farm, and whether the
   inseminations count is of this lactation.
 - Other versions of DairyPlan (another format, another version or size of table 200): refused.
