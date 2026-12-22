@@ -1,8 +1,8 @@
 // The buttons' screens, drawn with LVGL: 2 inches, looked at from an arm's length or more, with gloves on.
 //
-//   - The top says how it is, in letters that can be read from there. The robot stands there itself, and its
-//     light can be seen from further away: white when all is well, green while it drives, amber when somebody
-//     has to do something, red when it went wrong.
+//   - The light along the top says how the robot is, in one colour that can be seen from far away: white when all
+//     is well, green while it drives, amber when somebody has to do something, red when it went wrong. Under it, as
+//     large as fits, the one thing that matters.
 //   - The keys below it stand right above the three buttons, as wide as the buttons they go with. White
 //     starts something, green drives on, red stops. What holding a button does stands above its key, and
 //     fills up while it is held.
@@ -20,13 +20,13 @@
 
 #include "Icons.h"
 #include "lvgl.h"
-#include "ui/Art.h"
 
 extern "C" {
 LV_FONT_DECLARE(ui_font_body)
 LV_FONT_DECLARE(ui_font_bold)
 LV_FONT_DECLARE(ui_font_title)
 LV_FONT_DECLARE(ui_font_big)
+LV_FONT_DECLARE(ui_font_huge)
 LV_FONT_DECLARE(ui_font_icon)
 LV_FONT_DECLARE(ui_font_small)
 }
@@ -36,13 +36,13 @@ namespace ui {
 using Color = uint32_t;
 const Color kBg = 0x080808, kLine = 0x3E444D, kSoft = 0x23272D;
 const Color kWhite = 0xFFFFFF, kInk = 0x0B0D10, kMuted = 0xA9AFB8;   // words: on the background, on a white key, less important
-const Color kGreen = 0x2ED573, kRed = 0xFF5468;
+const Color kGreen = 0x2ED573, kAmber = 0xFFB020, kRed = 0xFF4D61;
 const Color kNone = 0xFF000000;   // no fill / no border
 
 using Font = const lv_font_t*;
-// body, bold and title also hold the icons (Icons.h); kIcon is icons only, large; kBig is for the one thing that
-// matters most; kSmall (no icons) is for what is read from nearby
-const Font kBody = &ui_font_body, kBold = &ui_font_bold, kTitle = &ui_font_title, kBig = &ui_font_big,
+// body, bold and title also hold the icons (Icons.h); kIcon is icons only, large; kBig and kHuge (a time, "Rijdt")
+// are for the one thing that matters most; kSmall (no icons) is for what is read from nearby
+const Font kBody = &ui_font_body, kBold = &ui_font_bold, kTitle = &ui_font_title, kBig = &ui_font_big, kHuge = &ui_font_huge,
                   kIcon = &ui_font_icon, kSmall = &ui_font_small;
 
 // A hold action fires once its button is down this long (Buttons.cpp).
@@ -74,7 +74,7 @@ struct Screen {
 
 // ---- text
 int textW(const std::string& s, Font f);
-/** Of a line; of kBig: of its capitals. */
+/** Of a line; of kBig and kHuge: of its capitals. */
 int fontH(Font f);
 void text(const std::string& s, int x, int y, Font f, Color c);
 void centred(const std::string& s, int cx, int y, Font f, Color c);
@@ -85,10 +85,15 @@ std::string fit(std::string s, Font f, int w);
 /** Inside width [w], wrapped at spaces and at '\n', above [maxY]; the y below the last line. */
 int wrap(const std::string& s, int x, int y, int w, Font f, Color c, int maxY);
 
-// ---- pictures (ui/Art.h), each at its own place
-void art(const Art& a);
-/** One after the other, [ms] each, and again. */
-void film(const Art* first, int n, uint32_t ms);
+// ---- the light along the top (kNone: off)
+void light(Color c);
+/** Its left and its right half, each on its own. */
+void light(Color left, Color right);
+/** Something goes on: a bright spot goes along it. */
+void moving(Color c);
+/** How far something is, as the part that is lit. On a screen being built with the same name as the shown one it
+ *  goes on from where that one was; drawn on the shown screen, it moves the light already there. */
+void share(Color c, int done, int total);
 
 // ---- shapes
 /** A rounded box: fill and/or border (kNone = without); with [low] the fill goes over into that at the bottom. */
@@ -100,10 +105,6 @@ void dot(int cx, int cy, int r, Color c);
 void bars(int x, int y, int rssi, Color on, Color off);
 /** A QR code, [size] px square, dark on a white square with a quiet zone of [margin]. */
 void qr(const std::string& data, int x, int y, int size, int margin = 6);
-void spinner(int x, int y, int d);
-/** On a screen being built with the same name and steps as the shown one, it slides on from where that
- *  one was; drawn on the shown screen, it moves the bar already there. */
-void progressBar(int x, int y, int w, int done, int total);
 
 // ---- the three buttons
 enum class Look { Start, Plain, Go, Stop };   // white, dark, green, red

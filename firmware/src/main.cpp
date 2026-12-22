@@ -46,12 +46,12 @@ static uint32_t aboutSince = 0;
 static bool home() {
   const robot::Seen s = robot::seen();
   const screens::Note news = commands::news();
-  const std::string now = screens::homeText(s.machine, s.age(), news);
+  const std::string now = screens::homeText(s, news);
   if (now == shown) return false;
   shown = now;
-  screens::home(s.machine, s.age(), news);
-  if (screens::about(s.machine, s.age()) == about) return false;
-  about = screens::about(s.machine, s.age());
+  screens::home(s, news);
+  if (screens::about(s) == about) return false;
+  about = screens::about(s);
   aboutSince = millis();
   return true;
 }

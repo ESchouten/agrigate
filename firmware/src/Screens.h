@@ -5,8 +5,8 @@
 #include <vector>
 
 #include "Json.h"
-#include "Model.h"
 #include "PinEditor.h"
+#include "Robot.h"
 #include "TextEditor.h"
 #include "Texts.h"
 
@@ -22,16 +22,15 @@ enum class Home {
   Drives,   // any button stops it
   Asks,     // whether to finish the route: a tap shows that question, holding does the rest
 };
-/** [age]: how many milliseconds ago it was read; -1: that is not known. */
-Home about(const agrigate::Machine& robot, int64_t age);
+Home about(const robot::Seen& robot);
 /** What came of the last command, under how the robot is now. */
 struct Note {
   std::string text;
   bool good = true;
 };
-void home(const agrigate::Machine& robot, int64_t age, const Note& note);
+void home(const robot::Seen& robot, const Note& note);
 /** The same screen gives the same text: for who draws it again when it changed. */
-std::string homeText(const agrigate::Machine& robot, int64_t age, const Note& note);
+std::string homeText(const robot::Seen& robot, const Note& note);
 
 /** Any button cancels it, when it can be. */
 void progress(const std::string& title, const std::string& now, int done, int total, bool cancellable, bool drives = false);

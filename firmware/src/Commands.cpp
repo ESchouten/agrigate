@@ -171,7 +171,7 @@ static void tell(const std::string& what, const Outcome& o) {
     return beep(o.good() ? Tone::Good : Tone::Heard);
   }
   const bool stopping = what == "stop";
-  if (stopping && error == "busy" && screens::about(robot::seen().machine, 0) != screens::Home::Drives) {   // it was there already
+  if (stopping && error == "busy" && robot::seen().machine.state != agrigate::State::Working) {   // it was there already
     note(tx->drivesNoMore, true);
     return beep(Tone::Heard);
   }

@@ -47,7 +47,7 @@ def flags():
 
 
 def objects(cc="cc"):
-    """LVGL and the firmware's fonts and pictures, compiled once (build/lvgl-host-<hash>/)."""
+    """LVGL and the firmware's fonts, compiled once (build/lvgl-host-<hash>/)."""
     src = lvgl_dir()
     files = sorted(glob.glob(os.path.join(src, "src", "**", "*.c"), recursive=True))
     files += sorted(glob.glob(os.path.join(FW, "src", "ui", "*.c")))

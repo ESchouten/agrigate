@@ -243,6 +243,11 @@ int64_t Seen::age() const {
   return !report.updated || age < 0 || age > 30 * agrigate::kDayMs ? -1 : age;   // the clock was set since: it is read again soon
 }
 
+int Seen::wait() const {
+  const int64_t at = machine.cleaning ? machine.cleaning->nextRunAt : 0, wait = at - clockMs();
+  return !at || age() < 0 || wait < 0 ? -1 : (int)(wait / 60000);
+}
+
 bool owes() { return owed; }
 bool connected() { return line; }
 

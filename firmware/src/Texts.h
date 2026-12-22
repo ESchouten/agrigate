@@ -7,7 +7,7 @@
 struct Texts {
   const char* code;
   // home: the robot as last seen, read every 15 minutes (printf formats: %d)
-  const char *drives, *route, *anyButton, *waitsForYou, *answerIt, *notReadYet, *readEvery, *scheduleOn, *scheduleOff, *drivesNotByItself, *nextRide,
+  const char *drives, *route, *anyButton, *waitsForYou, *answerIt, *notReadYet, *readEvery, *scheduleOn, *scheduleOff, *drivesNotByItself, *nextRide, *inMinutes, *inHours,
       *reading, *justNow, *minAgo, *hourAgo;
   // what holding a button does there
   const char *holdWord, *planning, *byHand, *settings;
@@ -40,7 +40,7 @@ struct Texts {
 inline constexpr Texts kNl = {
     "nl",
     "Rijdt", "Route", "een van de drie knoppen", "De robot wacht op antwoord", "Antwoord geven", "Nog niet gelezen", "Leest de robot elk kwartier",
-    "Tijdpad aan", "Tijdpad uit", "Rijdt niet vanzelf", "volgende rit", "leest de robot", "zojuist", "%d min geleden", "%d uur geleden",
+    "Tijdpad aan", "Tijdpad uit", "Rijdt niet vanzelf", "Volgende rit", "over %d min", "over %d uur", "leest de robot", "zojuist", "%d min geleden", "%d uur geleden",
     "Houd vast", "Tijdpad", "Besturen", "Instellen",
     "gestart in", "Klaar in", "Route gaat verder", "Route afgebroken", "Geannuleerd", "Handbediening uit", "Rijdt niet meer", "mislukt",
     "Verbinden", "Pincode controleren", "Synchroniseren met de robot", "Status lezen", "Tijdpad omzetten", "Tijdpad tijdelijk uitzetten",
@@ -68,7 +68,7 @@ inline constexpr Texts kNl = {
 inline constexpr Texts kEn = {
     "en",
     "Driving", "Route", "any of the three buttons", "The robot waits for an answer", "Give an answer", "Not read yet", "Reads the robot every 15 min",
-    "Schedule on", "Schedule off", "Does not drive by itself", "next run", "reading the robot", "just now", "%d min ago", "%d h ago",
+    "Schedule on", "Schedule off", "Does not drive by itself", "Next run", "in %d min", "in %d hours", "reading the robot", "just now", "%d min ago", "%d h ago",
     "Hold", "Schedule", "Manual", "Settings",
     "started in", "Done in", "Route continues", "Route cancelled", "Cancelled", "Manual control off", "Drives no more", "failed",
     "Connecting", "Checking the PIN", "Syncing with the robot", "Reading its status", "Switching the schedule", "Pausing the schedule",
@@ -78,7 +78,7 @@ inline constexpr Texts kEn = {
     "No connection to the robot", "It is out of reach, or another device is connected to it.", "Stop it with the button on the robot itself.",
     "The robot is busy", "Something went differently", "Started, but not confirmed", "Please check the robot and its schedule.",
     "PIN rejected", "Choose another one in Settings, PIN.",
-    "Manual control", "Switch a motor on first", "Hold the middle button to drive", "Drives forward", "Drives backward", "Let go to stop",
+    "Manual control", "Switch a motor on first", "Hold the middle button to drive", "Drives forward", "Drives back", "Let go to stop",
     "Done", "Drive", "left motor", "right motor", "direction", "Forward", "Backward", "On", "Off", "To the charger", "Charger", "charger",
     "Choose the side it is on", "Left", "Right", "Start", "Please wait...",
     "Settings", "Robot", "PIN", "Wi-Fi", "Link the app", "Version", "not set", "Next", "Choose", "Back",

@@ -31,7 +31,7 @@ def asked(m, *texts):
 
 def test_the_home_screen():
     with M5(**READY) as m:
-        m.shows("Tijdpad aan", "13,5 V", "21:00 volgende rit", "zojuist", "A", "B", "C")   # read by itself
+        m.shows("Tijdpad aan", "13,5 V", "21:00 Volgende rit over 38 min", "zojuist", "A", "B", "C")   # read by itself
         until(lambda: not m.barn.line)
         assert m.barn.robot.pressed == [] and m.tell("look")["light"] > 100
 
@@ -193,7 +193,7 @@ def test_a_robot_out_of_reach():
 
 def test_a_robot_that_speaks_english():
     with M5(**READY, barn=Barn(lang="en")) as m:
-        m.shows("Schedule on", "13.5 V", "21:00 next run", "just now")
+        m.shows("Schedule on", "13.5 V", "21:00 Next run in 38 min", "just now")
         m.press(RIGHT)
         m.shows("Driving", "Route C started in")
         assert m.settings()["lang"] == "en"

@@ -71,7 +71,7 @@ Json json(const Alarm& a) {
 Json json(const Milking& m) { return Json::object({{"kg", m.kg}, {"count", m.count}, {"failed", m.failed}}); }
 
 Json json(const Cleaning& c) {
-  return Json::object({{"schedule", c.schedule ? Json(*c.schedule) : Json()}, {"nextRun", known(c.nextRun)}, {"route", known(c.route)},
+  return Json::object({{"schedule", c.schedule ? Json(*c.schedule) : Json()}, {"nextRun", known(c.nextRun)}, {"nextRunAt", timeJson(c.nextRunAt)}, {"route", known(c.route)},
                        {"activity", known(c.activity)}, {"language", known(c.language)}, {"batteryVolt", c.batteryVolt}, {"asks", c.finishRoute ? Json("finishRoute") : Json()},
                        {"routes", list(c.routes, [](const Route& r) { return Json::object({{"id", r.id}, {"name", known(r.name)}, {"runs", known(r.runs)}}); })}});
 }
@@ -131,6 +131,7 @@ Machine machine(const Json& j) {
     Cleaning& c = m.cleaning.emplace();
     c.schedule = yesNo(k["schedule"]);
     c.nextRun = k["nextRun"].str();
+    c.nextRunAt = timeMs(k["nextRunAt"].str());
     c.route = k["route"].str();
     c.activity = k["activity"].str();
     c.language = k["language"].str();

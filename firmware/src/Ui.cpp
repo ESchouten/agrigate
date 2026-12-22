@@ -28,8 +28,8 @@ struct Drawn {
   lv_obj_t* screen = nullptr;
   lv_obj_t* key[3] = {};   // above each button, for its presses
   Hold hold[3];
-  lv_obj_t* bar = nullptr;
-  int value = 0, total = 0;   // of the bar
+  lv_obj_t* share = nullptr;   // the lit part of the light, and how far it goes
+  int width = 0;
 };
 static Drawn building, shown;   // building.screen: null when none is
 static bool armed[3];           // a press is shown only once the button was up
@@ -61,8 +61,9 @@ Screen::~Screen() {
 }
 
 // ---- text ---------------------------------------------------------------------------------
-int textW(const std::string& s, Font f) { return (int)lv_text_get_width(s.c_str(), (uint32_t)s.size(), f, 0); }
-int fontH(Font f) { return f == kBig ? 32 : (int)lv_font_get_line_height(f); }
+static int spacing(Font f) { return f == kHuge ? -2 : 0; }   // letters that large stand too far apart
+int textW(const std::string& s, Font f) { return (int)lv_text_get_width(s.c_str(), (uint32_t)s.size(), f, spacing(f)); }
+int fontH(Font f) { return f == kBig ? 32 : f == kHuge ? 45 : (int)lv_font_get_line_height(f); }
 
 static void noRoom(const std::string& s) { say("no room on the screen for: %s", s.c_str()); }   // no test lets that pass
 
@@ -70,6 +71,7 @@ static lv_obj_t* label(lv_obj_t* on, const std::string& s, Font f, Color c) {
   lv_obj_t* o = lv_label_create(on);
   lv_label_set_text(o, s.c_str());
   lv_obj_set_style_text_font(o, f, 0);
+  lv_obj_set_style_text_letter_space(o, spacing(f), 0);
   lv_obj_set_style_text_color(o, col(c), 0);
   return o;
 }
@@ -117,34 +119,6 @@ int wrap(const std::string& s, int x, int y, int w, Font f, Color c, int maxY) {
   return y;
 }
 
-// ---- pictures -----------------------------------------------------------------------------
-void art(const Art& a) {
-  Lock l;
-  lv_obj_t* o = lv_image_create(parent());
-  lv_image_set_src(o, &a.image);
-  lv_obj_set_pos(o, a.x, a.y);
-}
-
-void film(const Art* first, int n, uint32_t ms) {
-  if (!animate) return art(*first);
-  Lock l;
-  lv_obj_t* o = lv_image_create(parent());
-  lv_obj_set_pos(o, first->x, first->y);
-  lv_obj_set_user_data(o, (void*)first);
-  lv_anim_t a;
-  lv_anim_init(&a);
-  lv_anim_set_var(&a, o);
-  lv_anim_set_exec_cb(&a, [](void* o, int32_t i) {
-    const lv_image_dsc_t* const now = &((const Art*)lv_obj_get_user_data((lv_obj_t*)o))[i].image;
-    if (lv_image_get_src((lv_obj_t*)o) != now) lv_image_set_src((lv_obj_t*)o, now);
-  });
-  lv_anim_set_values(&a, 0, n);
-  lv_anim_set_path_cb(&a, [](const lv_anim_t* a) { return std::min(a->act_time * a->end_value / a->duration, a->end_value - 1); });
-  lv_anim_set_duration(&a, n * ms);
-  lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
-  lv_anim_start(&a);
-}
-
 // ---- shapes -------------------------------------------------------------------------------
 static void fade(lv_obj_t* o, Color top, Color low, lv_style_selector_t when = 0) {
   lv_obj_set_style_bg_color(o, col(top), when);
@@ -172,11 +146,124 @@ lv_obj_t* box(int x, int y, int w, int h, int r, Color fill, Color border, Color
   return o;
 }
 
-static constexpr Color kTile = 0x262B32, kTileLow = 0x14171B, kKey = 0xFFFFFF, kKeyLow = 0xCDD2D9;
+static constexpr Color kTile = 0x292C31, kTileLow = 0x181818, kKey = 0xFFFFFF, kKeyLow = 0xCDD2D9;
 
 void tile(int x, int y, int w, int h, int r, bool chosen) {
   if (chosen) box(x, y, w, h, r, kKey, kNone, kKeyLow);
   else box(x, y, w, h, r, kTile, kLine, kTileLow);
+}
+
+// ---- the light ----------------------------------------------------------------------------
+static constexpr int kThick = 6;   // how high it is
+
+/** [share] (of 255) of [b] in [a]. */
+static constexpr Color mix(Color a, Color b, int share) {
+  Color c = 0;
+  for (int bit = 0; bit < 24; bit += 8) c |= ((a >> bit & 255) * (255 - share) + (b >> bit & 255) * share) / 255 << bit;
+  return c;
+}
+
+/** Where it shines, under it: a strip that is laid side by side. The screen has few dark tones: a fine pattern hides the
+ *  steps between them. */
+struct Shine {
+  static constexpr int kWide = 32, kHigh = 72;
+  uint16_t px[kHigh][kWide] = {};
+  constexpr explicit Shine(Color c) {
+    constexpr int kPattern[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    for (int y = 0; y < kHigh; y++) {
+      const int left = kHigh - y;
+      const Color now = mix(kBg, c, 105 * left * left / (kHigh * kHigh));
+      for (int x = 0; x < kWide; x++) {
+        const auto level = [&](int bit, int most) { return ((int)(now >> bit & 255) * most * 16 / 255 + kPattern[y % 4][x % 4]) / 16; };
+        px[y][x] = (uint16_t)(level(16, 31) << 11 | level(8, 63) << 5 | level(0, 31));
+      }
+    }
+  }
+};
+
+static lv_image_dsc_t imageOf(const Shine& strip) {
+  lv_image_dsc_t i = {};
+  i.header.magic = LV_IMAGE_HEADER_MAGIC;
+  i.header.cf = LV_COLOR_FORMAT_RGB565;
+  i.header.w = Shine::kWide;
+  i.header.h = Shine::kHigh;
+  i.header.stride = 2 * Shine::kWide;
+  i.data_size = sizeof strip.px;
+  i.data = (const uint8_t*)strip.px;
+  return i;
+}
+
+static void shine(Color c) {
+  static constexpr Shine white(kWhite), green(kGreen), amber(kAmber), red(kRed);
+  static const lv_image_dsc_t images[] = {imageOf(white), imageOf(green), imageOf(amber), imageOf(red)};
+  lv_obj_t* const o = lv_image_create(parent());
+  lv_image_set_src(o, &images[c == kGreen ? 1 : c == kAmber ? 2 : c == kRed ? 3 : 0]);
+  lv_image_set_inner_align(o, LV_IMAGE_ALIGN_TILE);
+  lv_obj_set_pos(o, 0, kThick);
+  lv_obj_set_size(o, kW, Shine::kHigh);
+}
+
+void light(Color c) {
+  Lock l;
+  if (c != kNone) shine(c);
+  box(0, 0, kW, kThick, 0, c == kNone ? kSoft : c);
+}
+
+void light(Color left, Color right) {
+  static constexpr int kGap = 6;
+  Lock l;
+  light(left == kNone ? right : left);
+  box((kW - kGap) / 2, 0, kGap, kThick, 0, kBg);
+  if (left == kNone) box(0, 0, (kW - kGap) / 2, kThick, 0, kSoft);
+  if (right == kNone) box((kW + kGap) / 2, 0, (kW - kGap) / 2, kThick, 0, kSoft);
+}
+
+static void slide(lv_obj_t* o, lv_anim_exec_xcb_t what, int from, int to, uint32_t ms, uint32_t times, lv_anim_path_cb_t path) {
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, o);
+  lv_anim_set_exec_cb(&a, what);
+  lv_anim_set_values(&a, from, to);
+  lv_anim_set_duration(&a, ms);
+  lv_anim_set_repeat_count(&a, times);
+  lv_anim_set_path_cb(&a, path);
+  lv_anim_start(&a);
+}
+
+/** A bright spot that goes along it: white, and less at both ends. */
+static void spot() {
+  static constexpr int kHalf = 50;
+  lv_obj_t* const o = box(-2 * kHalf, 0, 2 * kHalf, kThick, 0, kNone);
+  for (const int side : {0, 1}) {
+    lv_obj_t* const half = box(side * kHalf, 0, kHalf, kThick, 0, kWhite);
+    lv_obj_set_style_bg_grad_color(half, col(kWhite), 0);
+    lv_obj_set_style_bg_grad_dir(half, LV_GRAD_DIR_HOR, 0);
+    lv_obj_set_style_bg_main_opa(half, side ? 220 : 0, 0);
+    lv_obj_set_style_bg_grad_opa(half, side ? 0 : 220, 0);
+    lv_obj_set_parent(half, o);
+  }
+  slide(o, [](void* o, int32_t x) { lv_obj_set_x((lv_obj_t*)o, x); }, animate ? -2 * kHalf : kW / 2, kW, 1700, animate ? LV_ANIM_REPEAT_INFINITE : 1, lv_anim_path_ease_in_out);
+}
+
+void moving(Color c) {
+  Lock l;
+  light(c);
+  box(0, 0, kW, kThick, 0, mix(kBg, c, 130));   // so that the spot stands out
+  spot();
+}
+
+void share(Color c, int done, int total) {
+  Lock l;
+  Drawn& d = now();
+  const int from = shown.share && shown.name == d.name ? shown.width : 0, to = kW * std::min(done, total) / std::max(total, 1);
+  if (!d.share) {
+    if (building.screen) light(c);   // the shown one has it, under its words
+    box(0, 0, kW, kThick, 0, kSoft);
+    d.share = box(0, 0, 0, kThick, 0, c);
+    spot();
+  }
+  d.width = to;
+  slide(d.share, [](void* o, int32_t w) { lv_obj_set_width((lv_obj_t*)o, w); }, animate ? std::min(from, to) : to, to, 350, 1, lv_anim_path_ease_out);
 }
 
 void dot(int cx, int cy, int r, Color c) { box(cx - r, cy - r, 2 * r, 2 * r, LV_RADIUS_CIRCLE, c); }
@@ -194,43 +281,6 @@ void qr(const std::string& data, int x, int y, int size, int margin) {
   lv_qrcode_set_light_color(q, col(kWhite));
   lv_qrcode_update(q, data.c_str(), (uint32_t)data.size());
   lv_obj_set_pos(q, x, y);
-}
-
-void spinner(int x, int y, int d) {
-  Lock l;
-  lv_obj_t* o = lv_spinner_create(parent());
-  lv_spinner_set_anim_params(o, 1000, 240);
-  lv_obj_set_pos(o, x, y);
-  lv_obj_set_size(o, d, d);
-  lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
-  for (const auto part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
-    lv_obj_set_style_arc_width(o, 5, part);
-    lv_obj_set_style_arc_color(o, col(part == LV_PART_MAIN ? kSoft : kWhite), part);
-  }
-  lv_obj_set_style_arc_rounded(o, true, LV_PART_INDICATOR);
-}
-
-void progressBar(int x, int y, int w, int done, int total) {
-  Lock l;
-  Drawn& d = now();
-  const int from = shown.bar && shown.total == total && shown.name == d.name ? shown.value : done;   // it slides on from there
-  if (!d.bar) {
-    d.bar = lv_bar_create(parent());
-    lv_obj_remove_flag(d.bar, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_pos(d.bar, x, y);
-    lv_obj_set_size(d.bar, w, 10);
-    for (const auto part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
-      lv_obj_set_style_radius(d.bar, 5, part);
-      lv_obj_set_style_bg_color(d.bar, col(part == LV_PART_MAIN ? kSoft : kWhite), part);
-      lv_obj_set_style_bg_opa(d.bar, LV_OPA_COVER, part);
-    }
-    lv_obj_set_style_anim_duration(d.bar, 350, 0);
-  }
-  lv_bar_set_range(d.bar, 0, std::max(total, 1));
-  lv_bar_set_value(d.bar, from, LV_ANIM_OFF);
-  lv_bar_set_value(d.bar, done, animate && from < done ? LV_ANIM_ON : LV_ANIM_OFF);
-  d.value = done;
-  d.total = total;
 }
 
 // ---- the three buttons ----------------------------------------------------------------------
@@ -336,7 +386,7 @@ void begin() {
   // held up by drawing. A key press is "down, 80 ms, up" and the robot's answer has to be read
   // in time; with this task above the loop task on the same core, a screen being drawn stretched
   // both and the robot stopped following the keys (seen 2026-11-12: planning did not switch).
-  xTaskCreatePinnedToCore(task, "lvgl", 7168, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(task, "lvgl", 6144, nullptr, 1, nullptr, 0);
 }
 
 void refresh() {

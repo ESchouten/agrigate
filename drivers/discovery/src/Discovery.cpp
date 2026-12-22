@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <mutex>
 #include <thread>
 
@@ -61,6 +62,17 @@ std::string sentences(const std::string& said) {
 
 /** "21:00" of "21:00:00" */
 std::string minutes(const std::string& time) { return time.size() == 8 && time[2] == ':' && time[5] == ':' ? time.substr(0, 5) : time; }
+
+/** From one time of the day ("21:00:00") to the next [time], in milliseconds; -1 when either is none. */
+int64_t until(const std::string& clock, const std::string& time) {
+  const auto seconds = [](const std::string& s) {
+    int h, m, sec;
+    return s.size() == 8 && std::sscanf(s.c_str(), "%2d:%2d:%2d", &h, &m, &sec) == 3 ? h * 3600 + m * 60 + sec : -1;
+  };
+  static constexpr int kDay = 24 * 3600;
+  const int from = seconds(clock), to = seconds(time);
+  return from < 0 || to < 0 ? -1 : (to - from + kDay) % kDay * 1000LL;
+}
 
 /** The robot as it was last seen. */
 struct Seen {
@@ -291,6 +303,7 @@ class Discovery : public Source {
     const Json& seen = memory_["seen"];   // the last time, until it is read again
     if (!seen["schedule"].isNull()) m.cleaning->schedule = seen["schedule"].isTrue();
     m.cleaning->nextRun = minutes(seen["nextRun"].str());
+    m.cleaning->nextRunAt = (int64_t)seen["nextRunAt"].num(0);
     m.cleaning->batteryVolt = seen["batteryVolt"].number();
     report_.updated = (int64_t)seen["at"].num(0);
     for (const char* id : {"A", "B", "C", "D"}) {
@@ -658,7 +671,11 @@ class Discovery : public Source {
     Machine m = machines.front();
     Cleaning& c = *m.cleaning;
     if (s.planning >= 0) c.schedule = s.planning == 1;   // while it drives it does not show it
-    if (!s.nextRide.empty() || !s.busy) c.nextRun = minutes(s.nextRide);
+    if (!s.nextRide.empty() || !s.busy) {
+      c.nextRun = minutes(s.nextRide);
+      const int64_t wait = until(s.clock, s.nextRide);   // its clock and ours need not agree
+      c.nextRunAt = wait < 0 ? 0 : now + wait;
+    }
     if (s.batteryMv >= 0) c.batteryVolt = s.batteryMv / 1000.0;
     c.activity = s.action.find_first_not_of("- ") == std::string::npos ? "" : s.action;   // dashes: nothing
     if (!s.language.empty()) c.language = s.language;
@@ -679,7 +696,7 @@ class Discovery : public Source {
     for (const char* what : {"image", "owedPlanning", "owedAt"})
       if (!memory_[what].isNull()) all.set(what, memory_[what]);
     all.set("runs", runs);
-    all.set("seen", Json::object({{"schedule", c.schedule ? Json(*c.schedule) : Json()}, {"nextRun", known(c.nextRun)}, {"batteryVolt", c.batteryVolt}, {"at", report_.updated}}));
+    all.set("seen", Json::object({{"schedule", c.schedule ? Json(*c.schedule) : Json()}, {"nextRun", known(c.nextRun)}, {"nextRunAt", c.nextRunAt}, {"batteryVolt", c.batteryVolt}, {"at", report_.updated}}));
     memory_ = std::move(all);
     keep(memory_);
   }

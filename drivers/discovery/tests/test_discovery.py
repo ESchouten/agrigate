@@ -1,6 +1,7 @@
 """Offline tests: the driver as a source of the farm, against the simulated robot (fake_robot.py).
 Run: python3 drivers/discovery/tests/test_discovery.py"""
 import json, os, sys, tempfile, threading, time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
@@ -71,6 +72,8 @@ def test_what_it_shows():
         m = farm.command("Barn", "refresh")
         assert m["online"] and m["updated"] and m["state"] == "idle" and "start" in m["can"] and m["running"] is None
         assert m["cleaning"]["schedule"] is True and m["cleaning"]["nextRun"] == "21:00" and m["cleaning"]["batteryVolt"] == 13.5
+        wait = datetime.fromisoformat(m["cleaning"]["nextRunAt"]) - datetime.fromisoformat(m["updated"])
+        assert wait == timedelta(minutes=38, seconds=41)   # its clock says 20:21:19
         assert m["cleaning"]["route"] is None and m["cleaning"]["asks"] is None
         until(lambda: not connected(farm))   # let go at once: it takes one connection at a time
         assert Air.robot.pressed == [] and farm.events()["events"] == []   # what it does was not known before

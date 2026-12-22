@@ -116,8 +116,8 @@ A manure robot has what it shows in `cleaning` and what it takes in `can`:
 
 ```json
 {"id": "00:12:FF:A0:80:01", "name": "Barn", "kind": "manureRobot", "state": "idle", "online": true, "...": "",
- "cleaning": {"schedule": true, "nextRun": "21:00", "route": null, "activity": null, "batteryVolt": 13.5, "asks": null, "language": "en",
-              "routes": [{"id": "A", "name": "Feed alley", "runs": "1 2 3"}, "..."]},
+ "cleaning": {"schedule": true, "nextRun": "21:00", "nextRunAt": "2026-12-21T20:00:12.000Z", "route": null, "activity": null,
+              "batteryVolt": 13.5, "asks": null, "language": "en", "routes": [{"id": "A", "name": "Feed alley", "runs": "1 2 3"}, "..."]},
  "can": ["refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"], "running": null}
 ```
 
