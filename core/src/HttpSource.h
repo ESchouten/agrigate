@@ -32,10 +32,13 @@ class HttpSource : public Source {
   virtual void setup(const std::string& /*user*/, const std::string& /*password*/) {}
 
   /** [optional]: an answer that is not there (an error status, no JSON) is left out and noted instead
-   *  of failing the read. */
-  void get(const std::string& path, Answer then, bool optional = false) { ask({"GET", path, "", std::move(then), optional}); }
+   *  of failing the read. [hint]: what the user may do about one that is not there. */
+  void get(const std::string& path, Answer then, bool optional = false, const char* hint = "") { ask({"GET", path, "", std::move(then), optional, hint}); }
   /** A write's answer may be empty: null. */
-  void post(const std::string& path, const Json& body, Answer then) { ask({"POST", path, body.dump(), std::move(then), false}); }
+  void post(const std::string& path, const Json& body, Answer then) { ask({"POST", path, body.dump(), std::move(then), false, ""}); }
+
+  /** [text] as a part of an address, but for what is in [keep]. */
+  static std::string escape(const std::string& text, const char* keep = "");
 
   /** Sent with every request: the login, set by the driver. */
   std::map<std::string, std::string> headers;
@@ -45,7 +48,7 @@ class HttpSource : public Source {
   Json webSocket(const char* path) const;
 
  private:
-  struct Request { std::string method, path, body; Answer then; bool optional; };
+  struct Request { std::string method, path, body; Answer then; bool optional; const char* hint; };
   void ask(Request r) { queue_.push_back(std::move(r)); }
   void start(What w) override;
   void startSetup(const std::string& user, const std::string& password) override;
@@ -55,7 +58,7 @@ class HttpSource : public Source {
   void proceed();
   Json headersJson() const;
 
-  std::string base_;   // scheme://host:port
+  std::string base_;   // scheme://host:port, and what stands before every path
   std::deque<Request> queue_;
   std::function<void()> read_;   // the read that runs, again after a new login
   std::string leftOut_;

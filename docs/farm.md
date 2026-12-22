@@ -105,6 +105,7 @@ WantedBy=multi-user.target
 | [`fullsense`](../drivers/fullsense/API.md) | A Fullwood FULLSENSE server | A user of its own there, made once with `agrigate setup` |
 | [`vc3`](../drivers/vc3/API.md) | A GEA selection gate: which cow passes, as it happens (experimental) | DairyPlan C21's own computer, as an administrator; no address |
 | [`dairyplan`](../drivers/dairyplan/API.md) | The herd in GEA DairyPlan C21 (experimental) | DairyPlan's own computer, as an administrator; no address |
+| [`icar`](../drivers/icar/API.md) | Any server with the ICAR ADE standard: the herd, the milking robots' figures (experimental) | Its address, with `/locations/<scheme>/<id>` when it has several farms; a token as the `password`, a `user` with a password, or nothing |
 | `agrigate` | Everything another Agrigate knows, and its commands: [the app](app.md#from-everywhere-on-the-farm) on a computer, [the buttons](buttons.md) | Its address with the port, and its access code |
 
 What each of them tells is in [the API](api.md#what-each-driver-gives). A new kind is
