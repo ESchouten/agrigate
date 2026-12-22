@@ -39,6 +39,8 @@ internal fun Shell.homePage(s: FarmState, u: Ui, now: Long): Page {
     if (s.needsCode) add(Note(Glyph.Lock, tr.codeHelp, Tone.Error, tr.codeWrong, "home-code", listOf(Action(tr.accessCode, "home-code-enter") { askCode(s) })))
     else s.trouble?.let { add(Note(Glyph.Error, it, Tone.Error, tr.notConnected)) }
     addAll(troubles(s, u))
+    herdTip(s, u)?.let { add(it) }
+    alwaysOnTip(s)?.let { add(it) }
     if (s.machines.isEmpty() && s.animals.isEmpty() && s.trouble == null) add(
       if (s.settings.connections.isEmpty() && platform != Platform.Web) Empty(Glyph.Robot, tr.nothingYet, tr.nothingYetHelp, "home-empty", Action(tr.add, "home-add", glyph = Glyph.Add) { connect(u) })
       else Empty(Glyph.Pending, tr.waiting, tr.waitingHelp, "home-waiting"),
@@ -119,6 +121,8 @@ internal fun Shell.machinePage(s: FarmState, u: Ui, m: Machine, now: Long, first
     if (first) {
       if (s.needsCode) add(Note(Glyph.Lock, tr.codeHelp, Tone.Error, tr.codeWrong, "home-code", listOf(Action(tr.accessCode, "home-code-enter") { askCode(s) })))
       addAll(troubles(s, u).filter { !busy })
+      herdTip(s, u)?.let { add(it) }
+      alwaysOnTip(s)?.let { add(it) }
     }
     m.cleaning?.asks?.let {
       add(Note(Glyph.Stop, tr.finishRouteBody, Tone.Warn, tr.finishRouteQ, "machine-asks", listOf(
@@ -211,6 +215,36 @@ private fun Shell.routes(s: FarmState, u: Ui, m: Machine, ref: String, busy: Boo
     },
     footer = if (shown.isEmpty()) tr.allRoutesHidden else "",
     action = connection?.let { Action(tr.edit, "home-edit") { open(u, Screen.OfConnection(it.id)) } }, cards = true,
+  )
+}
+
+/** Who reads only which responder is where, and nobody knows the herd: say which cow that is by adding what does,
+ *  of the same make where there is one (the gate's own herd program). */
+private fun Shell.herdTip(s: FarmState, u: Ui): Note? {
+  if (platform == Platform.Web) return null
+  val drivers = s.settings.connections.map { s.driver(it.driver) }
+  val only = drivers.firstOrNull { it.reads == listOf("presence") } ?: return null
+  if (drivers.any { "animals" in it.reads }) return null
+  val make = only.name.substringBefore(' ')
+  val herd = s.drivers.filter { "animals" in it.reads && app.host.reaches(it.over) && it.id != ANOTHER }.sortedByDescending { it.name.substringBefore(' ') == make }.firstOrNull()
+  return Note(
+    Glyph.Animal, tr.herdTip(only.name, herd?.name), title = tr.herdTipTitle, testId = "home-herd-tip",
+    actions = listOf(Action(herd?.let { tr.addThis(it.name) } ?: tr.add, "home-herd-add") { if (herd == null) connect(u) else connectTo(u, herd.id) }),
+  )
+}
+
+/** A computer that reads more than a robot over Bluetooth: it does that only while its window is open, until it is always on. */
+private fun Shell.alwaysOnTip(s: FarmState): Note? {
+  val settings = s.settings
+  if (platform != Platform.Desktop || settings.alwaysOnTipSeen || (settings.alwaysOn && settings.serving)) return null
+  if (settings.connections.none { s.driver(it.driver).over != "bluetooth" }) return null
+  return Note(
+    Glyph.Computer, tr.alwaysOnTip(APP_NAME), title = tr.alwaysOnTipTitle, testId = "home-always-on-tip",
+    actions = listOf(Action(tr.turnOnBoth, "home-always-on") {
+      change { it.copy(alwaysOn = true) }
+      if (!settings.serving) serve(true)
+    }),
+    close = Action(tr.close, "home-always-on-tip-close", glyph = Glyph.Close) { change { it.copy(alwaysOnTipSeen = true) } },
   )
 }
 

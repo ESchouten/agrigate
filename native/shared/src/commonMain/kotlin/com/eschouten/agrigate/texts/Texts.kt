@@ -613,6 +613,18 @@ class Tr(val code: String) {
   val serverAddressHelp: String get() = t("Het adres van de server op je bedrijfsnetwerk.", "The server's address on your farm's network.")
   val robotAddressHelp: String get() = t("Het adres van de robot op je bedrijfsnetwerk.", "The robot's address on your farm's network.")
   val findsItselfHelp: String get() = t("Leeg laten: wordt vanzelf gevonden.", "Leave empty: it is found by itself.")
+  val herdTipTitle: String get() = t("Welke koe is het?", "Which cow is it?")
+  fun herdTip(source: String, herd: String?): String = t(
+    "$source geeft alleen het respondernummer. Voeg ${herd ?: "je veestapelprogramma"} toe om nummer en naam van de koe te zien.",
+    "$source only gives the responder number. Add ${herd ?: "your herd program"} to see the cow's number and name.",
+  )
+  fun addThis(name: String): String = t("$name toevoegen", "Add $name")
+  val alwaysOnTipTitle: String get() = t("Blijven lezen", "Keep reading")
+  fun alwaysOnTip(app: String): String = t(
+    "Zet Altijd aan en de API aan: $app start dan mee met de computer, leest door als het venster dicht is en andere programma's kunnen het vragen.",
+    "Turn on Always on and the API: $app then starts with the computer, reads on when the window is closed, and other programs can ask it.",
+  )
+  val turnOnBoth: String get() = t("Allebei aanzetten", "Turn both on")
   val findItself: String get() = t("Vanzelf vinden", "Find automatically")
   val findItselfHelp: String get() = t("Zet uit om zelf op te geven waar het staat.", "Turn off to say yourself where it is.")
   fun administratorHelp(app: String): String = t(

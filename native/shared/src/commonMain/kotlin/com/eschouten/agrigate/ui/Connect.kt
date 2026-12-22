@@ -62,6 +62,13 @@ internal fun Shell.connect(from: Ui) {
   open(from, Screen.Connect)
 }
 
+/** Straight to what [driver] needs to know. */
+internal fun Shell.connectTo(from: Ui, driver: String) {
+  ui.value.connect?.work?.cancel()
+  ui.update { it.copy(connect = Connecting(ConnectStep.Details, Connection(driver = driver))) }
+  open(from, Screen.Connect)
+}
+
 /** Another device for a robot that is there already. */
 internal fun Shell.chooseDevice(from: Ui, c: Connection) {
   ui.update { it.copy(connect = Connecting(ConnectStep.Find, c, known = true)) }

@@ -4,6 +4,7 @@ package com.eschouten.agrigate.ui
 import com.eschouten.agrigate.app.ANOTHER
 import com.eschouten.agrigate.app.AppSettings
 import com.eschouten.agrigate.app.AppStart
+import com.eschouten.agrigate.app.Connection
 import com.eschouten.agrigate.app.FarmApp
 import com.eschouten.agrigate.app.MemoryStore
 import com.eschouten.agrigate.app.ROBOT
@@ -318,6 +319,27 @@ class ScreensTest {
     withTimeout(10_000) { shell.app.state.first { it.needsAdministrator(shell.app.host) } }
     own.administrator = true
     assertFalse(shell.app.state.value.needsAdministrator(shell.app.host))
+  }
+
+  /** The gate alone tells only responders: the home page says that the herd program of the same make says which cow;
+   *  and that a computer reads only while its window is open, until it is always on. */
+  @Test fun aGateWithoutItsHerd() = runBlocking {
+    val own = object : Computer {
+      override val administrator = true
+      override fun reaches(over: String) = over == "file" || over == "usbpcap"
+      override fun read(address: String, file: String) = error("not here")
+      override fun usb(hub: String) = error("not here")
+    }
+    val store = MemoryStore().also { AppSettings(listOf(Connection("gate", "vc3")), onboarded = true, language = "en").save(it) }
+    shell = Shell(FarmApp(DeviceHost(Platform.Desktop, computer = own), store))
+    shell.front(true).join()
+    val home = page("home") { note("home-herd-tip") != null && note("home-always-on-tip") != null }
+    home.press("home-always-on")
+    page("home") { note("home-always-on-tip") == null }.press("home-herd-add")
+    page("connect-details")
+    assertEquals("dairyplan", shell.ui.value.connect!!.draft.driver)
+    val settings = shell.app.state.value.settings
+    assertTrue(settings.alwaysOn && settings.serving && settings.code.isNotEmpty())
   }
 
   @Test fun whatIsReadOfAServer() = start("setup=done farm=on") {

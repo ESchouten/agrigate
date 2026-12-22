@@ -72,7 +72,7 @@ private fun Shell.where(s: FarmState, c: Connection): String = when {
   else -> listOfNotNull(c.device?.name?.ifEmpty { null }, c.address.takeIf { platform != Platform.Ios }).joinToString(" · ").ifEmpty { tr.bluetooth }
 }
 
-private fun Shell.serve(on: Boolean) = change { it.copy(serving = on, code = it.code.ifEmpty { AppSettings.newCode() }) }
+internal fun Shell.serve(on: Boolean) = change { it.copy(serving = on, code = it.code.ifEmpty { AppSettings.newCode() }) }
 
 private fun Shell.askText(title: String, value: String, kind: Field.Kind = Field.Kind.Text, hint: String = "", help: String = "", saved: (String) -> Unit) =
   ask(TextDialog(title, Field("dialog", title, value, kind, hint, help), tr.save, tr.cancel) { saved(it.trim()) })

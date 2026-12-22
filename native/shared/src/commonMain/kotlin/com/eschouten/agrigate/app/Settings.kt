@@ -53,6 +53,8 @@ data class AppSettings(
   val connections: List<Connection> = emptyList(),
   val onboarded: Boolean = false,
   val widgetTipSeen: Boolean = false,
+  /** On a computer: the tip to keep reading with the window closed was put away. */
+  val alwaysOnTipSeen: Boolean = false,
   val language: String = "",   // "" = as the phone, or "nl" / "en"
   /** On a computer: the farm stays open without a window, the app starts when the user signs in and updates by itself. */
   val alwaysOn: Boolean = false,
