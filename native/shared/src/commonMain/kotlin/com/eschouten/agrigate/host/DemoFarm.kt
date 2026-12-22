@@ -190,14 +190,14 @@ private fun demoHerd(source: String): List<Animal> {
 
 private fun demoMilking(source: String, herd: List<Animal>): List<Machine> {
   fun robot(id: String, name: String, state: MachineState, animal: Animal?, visit: Duration?, milking: Milking, alarms: List<Alarm> = emptyList()) = Machine(
-    id, name, MachineKind.MilkingRobot, "Barn 1", true, ago(9.seconds), state, stateSince = ago(visit ?: 26.minutes), alarms = alarms, identifies = true,
+    id, name, MachineKind.MilkingRobot, if (tr.code == "nl") "Stal 1" else "Barn 1", true, ago(9.seconds), state, stateSince = ago(visit ?: 26.minutes), alarms = alarms, identifies = true,
     animal = animal?.copy(since = animal.at?.since ?: ago(26.minutes), at = null), visitSince = if (state == MachineState.Working) ago(visit!!) else null,
     lastVisit = if (state == MachineState.Working) null else ago(26.minutes), milking = milking, sources = listOf(KnownBy(source, id)),
   )
   return listOf(
     robot("101", "Robot 1", MachineState.Working, herd[0], 4.minutes, Milking(1812.4, 158.0, 3.0)),
     robot("102", "Robot 2", MachineState.Idle, herd[5], null, Milking(1764.0, 151.0, 2.0)),
-    robot("103", "Robot 3", MachineState.Alarm, herd[11], null, Milking(1290.6, 112.0, 9.0), listOf(Alarm(ago(26.minutes), "error", "4021", "Milk filter is blocked"))),
+    robot("103", "Robot 3", MachineState.Alarm, herd[11], null, Milking(1290.6, 112.0, 9.0), listOf(Alarm(ago(26.minutes), "error", "4021", if (tr.code == "nl") "Melkfilter verstopt" else "Milk filter is blocked"))),
   )
 }
 
@@ -359,7 +359,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
     if (!open) throw FarmError("busy", tr.notConnected)
     val still = how == "down" && held == key
     held = key.takeIf { how == "down" }
-    if (still || how == "up") return how!!
+    if (still || how == "up") return how
     when (mode) {
       "home" -> when {
         key == "startStop" -> planning = !planning

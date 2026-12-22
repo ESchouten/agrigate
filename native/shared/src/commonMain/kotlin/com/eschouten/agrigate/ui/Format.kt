@@ -54,6 +54,20 @@ object Fmt {
     }
   }
 
+  /** "4 min", "2 uur", "3 dagen": how long it is so already. */
+  fun lasting(since: Long, now: Long): String {
+    val s = (now - since) / 1000
+    return when {
+      s < 60 -> tr.justNow
+      s < 3600 -> tr.minutes((s / 60).toInt())
+      s < 86400 -> tr.hours((s / 3600).toInt())
+      else -> tr.days((s / 86400).toInt())
+    }
+  }
+
+  /** "06:12" of today, else "gisteren 21:00": for the end of a row. */
+  fun clock(at: Long, now: Long): String = if (local(at).date == local(now).date) hhmm(at) else whenText(at, now)
+
   /** "2026-12-21" -> "21 dec", with its year when that is another one. */
   fun date(day: String, now: Long): String {
     val d = runCatching { LocalDate.parse(day.take(10)) }.getOrNull() ?: return day

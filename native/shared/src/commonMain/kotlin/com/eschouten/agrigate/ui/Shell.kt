@@ -28,6 +28,8 @@ import kotlinx.coroutines.launch
 /** Everything there is to draw: a [page], or one of the screens with a drawing of its own. */
 data class Display(
   val page: Page? = null,
+  /** The first screen, when another is over it: for a window that has room for both. */
+  val first: Page? = null,
   val welcome: Welcome? = null,
   val panel: PanelView? = null,
   /** Of the screen: it stays the same as long as that does. */
@@ -91,22 +93,32 @@ class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = 
   private fun display(s: FarmState, u: Ui, now: Long): Display {
     val screen = u.screens.lastOrNull()
     val v = Display(key = screen?.toString() ?: if (s.settings.onboarded) "home" else "welcome", depth = u.screens.size, dialog = u.dialog, toast = u.toast, sheet = runSheet(s, u.run))
+    val under = if (screen != null && s.settings.onboarded) homePage(s, u.copy(screens = emptyList()), now) else null
     return when (screen) {
-      null -> if (s.settings.onboarded) v.copy(page = homePage(s, u, now)) else v.copy(welcome = welcome())
+      null -> if (s.settings.onboarded) v.copy(page = homePage(s, u, now)) else v.copy(welcome = welcome(u))
       is Screen.OfMachine -> s.machine(screen.ref)?.let { v.copy(page = machinePage(s, u, it, now, first = false)) }
       is Screen.OfPanel -> v.copy(panel = panelView(s, u, screen.ref))
       Screen.Animals -> v.copy(page = animalsPage(s, u))
-      is Screen.OfAnimal -> s.animals.firstOrNull { it.key == screen.key }?.let { v.copy(page = animalPage(s, it, now)) }
+      is Screen.OfAnimal -> s.animals.firstOrNull { it.key == screen.key }?.let { v.copy(page = animalPage(s, u, it, now)) }
       Screen.Settings -> v.copy(page = settingsPage(s, u, now))
-      is Screen.OfConnection -> s.settings.connection(screen.id)?.let { v.copy(page = connectionPage(s, it)) }
+      is Screen.OfConnection -> s.settings.connection(screen.id)?.let { v.copy(page = connectionPage(s, u, it)) }
       Screen.Logbook -> v.copy(page = logPage(s, now))
       Screen.Connect -> u.connect?.let { v.copy(key = "${v.key}-${it.step}", depth = v.depth + it.step.ordinal, page = connectPage(s, it)) }
-    } ?: display(s, u.copy(screens = u.screens.dropLast(1)), now)   // what it was of is gone
+    }?.copy(first = under) ?: display(s, u.copy(screens = u.screens.dropLast(1)), now)   // what it was of is gone
   }
 
   // ---- where it is ----
 
-  internal fun open(screen: Screen) = ui.update { it.copy(screens = it.screens + screen) }
+  /** Over the page that was made of [from], in the place of what was there. */
+  internal fun open(from: Ui, screen: Screen) = go(from.screens + screen)
+  internal fun home() = go(emptyList())
+
+  private fun go(screens: List<Screen>) {
+    val left = ui.value.screens.filter { it !in screens }
+    if (left.any { it is Screen.OfPanel }) disconnectPanel()
+    if (Screen.Connect in left) ui.value.connect?.work?.cancel()
+    ui.update { it.copy(screens = screens, connect = it.connect.takeIf { Screen.Connect in screens }, search = if (Screen.Animals in left) "" else it.search) }
+  }
 
   /** The system's own back too. False when there is nothing to go back to. */
   fun back(): Boolean {
@@ -116,15 +128,10 @@ class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = 
       u.run != null -> closeRun()
       u.screens.lastOrNull() == Screen.Connect && connectBack() -> {}
       u.screens.isEmpty() -> return false
-      else -> {
-        if (u.screens.last() is Screen.OfPanel) disconnectPanel()
-        ui.update { it.copy(screens = it.screens.dropLast(1), search = if (it.screens.last() == Screen.Animals) "" else it.search) }
-      }
+      else -> go(u.screens.dropLast(1))
     }
     return true
   }
-
-  internal fun home() = ui.update { it.copy(screens = emptyList(), connect = null) }
 
   /** Whatever is answered, the dialog goes. */
   internal fun ask(dialog: Dialog) = ui.update {

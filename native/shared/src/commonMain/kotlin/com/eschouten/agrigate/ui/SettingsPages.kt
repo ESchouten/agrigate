@@ -19,10 +19,10 @@ internal fun Shell.settingsPage(s: FarmState, u: Ui, now: Long): Page {
     else add(Rows(tr.connections, settings.connections.map { c ->
       val driver = s.driver(c.driver)
       val source = s.sources.firstOrNull { it.id == c.id }
-      Row("connection-${c.id}", c.name.ifEmpty { driver.name }, source?.message ?: where(s, c), glyph = kindOf(driver).first, tone = if (source?.error != null) Tone.Error else null) { open(Screen.OfConnection(c.id)) }
-    } + Row("add", tr.add, tr.addHelp, glyph = Glyph.Add) { connect() }))
+      Row("connection-${c.id}", c.name.ifEmpty { driver.name }, source?.message ?: where(s, c), glyph = kindOf(driver).first, tone = if (source?.error != null) Tone.Error else null) { open(u, Screen.OfConnection(c.id)) }
+    } + Row("add", tr.add, tr.addHelp, glyph = Glyph.Add) { connect(u) }))
     add(Rows(tr.activity, listOf(
-      Row("logbook", tr.logbook, s.log.firstOrNull()?.let { tr.lastEvent(it.title, Fmt.whenText(it.at, now)) } ?: tr.nothingStarted, glyph = Glyph.Logbook) { open(Screen.Logbook) },
+      Row("logbook", tr.logbook, s.log.firstOrNull()?.let { tr.lastEvent(it.title, Fmt.whenText(it.at, now)) } ?: tr.nothingStarted, glyph = Glyph.Logbook) { open(u, Screen.Logbook) },
     )))
     if (platform.hasWidgets) add(Rows(tr.widgets, listOf(Row("widgets", tr.routesOnHome, if (platform == Platform.Ios) tr.widgetHelpIos(APP_NAME) else tr.widgetHelpAndroid(APP_NAME), glyph = Glyph.Widgets))))
     if (platform == Platform.Desktop) {
@@ -91,7 +91,7 @@ internal fun Shell.askPassword(c: Connection, then: () -> Unit = {}) {
 
 private fun Shell.edit(id: String, change: (Connection) -> Connection) = change { s -> s.connection(id)?.let { s.with(change(it)) } ?: s }
 
-internal fun Shell.connectionPage(s: FarmState, c: Connection): Page {
+internal fun Shell.connectionPage(s: FarmState, u: Ui, c: Connection): Page {
   val driver = s.driver(c.driver)
   val near = driver.over == "bluetooth"
   val source = s.sources.firstOrNull { it.id == c.id }
@@ -102,7 +102,7 @@ internal fun Shell.connectionPage(s: FarmState, c: Connection): Page {
     source?.message?.let { add(Note(if (source.error == "loginRejected") Glyph.Lock else Glyph.Error, it, Tone.Error, testId = "connection-error")) }
     add(Rows(kindOf(driver).second, listOfNotNull(
       Row("name", tr.name, name, glyph = Glyph.Badge) { askText(tr.name, c.name, hint = tr.exampleBarn) { text -> edit(c.id) { it.copy(name = text) } } },
-      if (near) Row("device", tr.bluetooth, where(s, c), glyph = Glyph.Bluetooth, enabled = !busy) { chooseDevice(c) }
+      if (near) Row("device", tr.bluetooth, where(s, c), glyph = Glyph.Bluetooth, enabled = !busy) { chooseDevice(u, c) }
       else Row("address", tr.address, where(s, c), glyph = Glyph.Server) { askText(tr.address, c.address, Field.Kind.Address, addressHint(driver), addressHelp(driver)) { text -> edit(c.id) { it.copy(address = text) } } },
       if (driver.login.startsWith("user")) Row("user", tr.user, c.user.ifEmpty { "–" }, glyph = Glyph.Phone) { askText(tr.user, c.user) { text -> edit(c.id) { it.copy(user = text) } } } else null,
       if (driver.login != "none") Row("password", passwordLabel(driver), dots(c.password).ifEmpty { if (near) tr.noPin else tr.noCode }, glyph = Glyph.Lock) { askPassword(c) } else null,

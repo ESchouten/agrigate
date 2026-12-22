@@ -230,11 +230,11 @@ class ScreensTest {
   @Test fun theFarmWithAHerd() = start("setup=done farm=on") {
     val home = page("home") { has("row-animals") && has("machine-server/101") }
     assertEquals(listOf("4", "20", "1"), home.header!!.facts.map { it.value })   // machines, animals, one alarm
-    assertEquals("Milking · 104 Bertha 12 · 4 min ago", home.row("machine-server/101").subtitle)
+    assertEquals("Milking · 104 Bertha 12 · 4 min", home.row("machine-server/101").subtitle)
     assertEquals(Tone.Error, home.row("machine-server/103").tone)
     home.row("machine-server/101").press()
     val robot = page("machine") { has("animal-104") }
-    assertEquals(listOf("158", "1812.4 kg", "3"), robot.header!!.facts.map { it.value })
+    assertEquals(listOf("158", "1812 kg", "3"), robot.header!!.facts.map { it.value })
     robot.row("animal-104").press()
     val bertha = page("animal")
     assertEquals("104 Bertha 12", bertha.title)

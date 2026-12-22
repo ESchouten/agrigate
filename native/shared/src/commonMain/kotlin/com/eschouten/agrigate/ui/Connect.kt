@@ -30,13 +30,13 @@ import kotlinx.coroutines.withContext
 
 data class Welcome(val title: String, val lead: String, val features: List<Row>, val disclaimer: String, val start: Action)
 
-internal fun Shell.welcome() = Welcome(
+internal fun Shell.welcome(u: Ui) = Welcome(
   tr.welcomeTitle, tr.welcomeLead(APP_NAME),
   listOf(
     Row("tap", tr.featureTapTitle, tr.featureTapBody, glyph = Glyph.Touch), Row("herd", tr.featureHerdTitle, tr.featureHerdBody, glyph = Glyph.Animal),
     Row("safe", tr.featureSafeTitle, tr.featureSafeBody, glyph = Glyph.Shield),
   ),
-  tr.disclaimer, Action(tr.getStarted, "welcome-start") { connect() },
+  tr.disclaimer, Action(tr.getStarted, "welcome-start") { connect(u) },
 )
 
 internal enum class ConnectStep { Kind, Find, Details }
@@ -53,15 +53,16 @@ internal data class Connecting(
 private fun Shell.connecting(change: Connecting.() -> Connecting) = ui.update { it.copy(connect = it.connect?.change()) }
 private fun Shell.draft(change: Connection.() -> Connection) = connecting { copy(draft = draft.change(), outcome = null) }
 
-internal fun Shell.connect() {
+internal fun Shell.connect(from: Ui) {
+  ui.value.connect?.work?.cancel()
   ui.update { it.copy(connect = Connecting(if (platform == Platform.Web) ConnectStep.Details else ConnectStep.Kind)) }
-  open(Screen.Connect)
+  open(from, Screen.Connect)
 }
 
 /** Another device for a robot that is there already. */
-internal fun Shell.chooseDevice(c: Connection) {
+internal fun Shell.chooseDevice(from: Ui, c: Connection) {
   ui.update { it.copy(connect = Connecting(ConnectStep.Find, c, known = true)) }
-  open(Screen.Connect)
+  open(from, Screen.Connect)
   search()
 }
 
@@ -237,14 +238,13 @@ private fun Shell.detailsPage(s: FarmState, c: Connecting): Page {
     }
   }
   val complete = web || near || c.draft.address.isNotBlank() || driver.address == "optional"
-  val ok = c.outcome?.ok == true
   return Page(
     "connect-details", if (web) tr.accessCode else if (near) tr.pin else if (driver.id == ANOTHER) tr.anotherAgrigate else driver.name, blocks,
     lead = if (web || near) "" else kindOf(driver).second, progress = if (web) null else 1f,
-    buttons = listOf(
-      Action(if (c.busy) tr.busyDots else tr.testConnection, "connect-test", primary = !ok, enabled = !c.busy && complete, busy = c.busy) { attempt() },
-      if (ok) Action(tr.doneToApp, "connect-done") { finish() } else Action(tr.testLater, "connect-later", primary = false, enabled = !c.busy && complete) { finish() },
-    ).sortedBy { !it.primary },
+    buttons = if (c.outcome?.ok == true) listOf(Action(tr.doneToApp, "connect-done") { finish() }) else listOf(
+      Action(if (c.busy) tr.busyDots else tr.testConnection, "connect-test", enabled = !c.busy && complete, busy = c.busy) { attempt() },
+      Action(tr.testLater, "connect-later", primary = false, enabled = !c.busy && complete) { finish() },
+    ),
   )
 }
 

@@ -7,7 +7,6 @@ plugins {
   id("org.jetbrains.compose")
 }
 
-
 kotlin {
   jvm {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
@@ -44,7 +43,7 @@ kotlin {
 
 compose.desktop {
   application {
-    mainClass = "com.eschouten.agrigate.clean.app.MainKt"
+    mainClass = "com.eschouten.agrigate.screens.MainKt"
     nativeDistributions {
       packageName = "Agrigate Clean"   // Linux: the package agrigate-clean
       // beyond what is found by itself: the web API (api/ApiServer), updates (app/DesktopUpdates)

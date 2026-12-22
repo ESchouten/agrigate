@@ -73,6 +73,8 @@ class Tr(val code: String) {
   val yesterday: String get() = t("gisteren", "yesterday")
   val justNow: String get() = t("zojuist", "just now")
   fun minutesAgo(n: Int): String = t("$n min geleden", "$n min ago")
+  fun minutes(n: Int): String = "$n min"
+  fun hours(n: Int): String = t("$n uur", if (n == 1) "1 hour" else "$n hours")
   fun hoursAgo(n: Int): String = t("$n uur geleden", if (n == 1) "1 hour ago" else "$n hours ago")
   val decimal: String get() = t(",", ".")
   // ---- controller / outcomes ------------------------------------------------------

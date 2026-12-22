@@ -14,13 +14,13 @@ internal fun herdLine(animals: List<Animal>) = listOfNotNull(
 ).joinToString(" · ").ifEmpty { "${animals.size}" }
 
 /** An animal in one line: how she is, and [value] at the right. One that no herd knows has no page. */
-internal fun Shell.animalRow(s: FarmState, a: Animal, value: String): Row {
+internal fun Shell.animalRow(s: FarmState, u: Ui, a: Animal, value: String): Row {
   val known = s.animals.firstOrNull { it.key == a.key }
   val more = known ?: a
   return Row(
     "animal-${a.key}", called(more), listOfNotNull(
       tr.production(more.production).takeIf { more.production != "unknown" }, more.daysInMilk?.let { tr.days(it.toInt()) }, tr.reproduction(more.reproduction).takeIf { more.reproduction != "unknown" },
-    ).joinToString(" · "), value, Glyph.Animal, testId = "animal-${a.key}", tap = known?.let { { open(Screen.OfAnimal(it.key)) } },
+    ).joinToString(" · "), value, Glyph.Animal, testId = "animal-${a.key}", tap = known?.let { { open(u, Screen.OfAnimal(it.key)) } },
   )
 }
 
@@ -35,19 +35,19 @@ internal fun Shell.animalsPage(s: FarmState, u: Ui): Page {
     listOf(
       Field("search", tr.searchAnimal, u.search, Field.Kind.Search) { text -> ui.update { it.copy(search = text) } },
       if (found.isEmpty()) Empty(Glyph.Search, tr.noAnimalFound, "", "animals-empty")
-      else Rows(if (words.isEmpty()) tr.herdOf(found.size) else tr.foundOf(found.size), found.map { animalRow(s, it, it.at?.name.orEmpty()) }),
+      else Rows(if (words.isEmpty()) tr.herdOf(found.size) else tr.foundOf(found.size), found.map { animalRow(s, u, it, it.at?.name.orEmpty()) }),
     ),
   )
 }
 
-internal fun Shell.animalPage(s: FarmState, a: Animal, now: Long): Page {
+internal fun Shell.animalPage(s: FarmState, u: Ui, a: Animal, now: Long): Page {
   fun row(id: String, label: String, value: String?) = value?.ifEmpty { null }?.let { Row(id, label, value = it) }
   fun day(id: String, label: String, day: String?) = row(id, label, day?.let { Fmt.date(it, now) })
   fun days(id: String, label: String, days: Double?) = row(id, label, days?.let { tr.days(it.toInt()) })
   val at = a.at?.let { at -> s.machines.firstOrNull { it.id == at.id } }
   val sections = listOf(
     Rows(tr.seen, listOfNotNull(a.at?.let { place ->
-      Row("at", place.name, moment(place.since)?.let { Fmt.whenText(it, now) }.orEmpty(), glyph = glyph(place.kind), tap = at?.let { { open(Screen.OfMachine(s.ref(it))) } })
+      Row("at", place.name, moment(place.since)?.let { Fmt.whenText(it, now) }.orEmpty(), glyph = glyph(place.kind), tap = at?.let { { open(u, Screen.OfMachine(s.ref(it))) } })
     }), cards = true),
     Rows(tr.milkAndCalving, listOfNotNull(
       row("production", tr.status, tr.production(a.production).takeIf { a.production != "unknown" }), row("lactation", tr.lactation, a.lactation?.let { Fmt.number(it) }),

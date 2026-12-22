@@ -1,6 +1,7 @@
-// Agrigate Clean design system (the same values as the iOS app's Theme.swift). Brand red for brand surfaces and the one primary action on a screen; the rest
-// is warm neutral. Status is never colour alone: always an icon and a word as well.
-package com.eschouten.agrigate.clean.app
+// The look, with the same values as the iOS app (Theme.swift). Brand red for brand surfaces and the one
+// primary action on a screen; the rest is warm neutral. Never a colour alone: there is an icon or a word
+// with it.
+package com.eschouten.agrigate.screens
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,7 +20,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.eschouten.agrigate.clean.ui.Tone
+import com.eschouten.agrigate.ui.Tone
 
 object Brand {
   val red = Color(0xFFC8102E)
@@ -150,9 +151,6 @@ fun toneColors(t: Tone): Pair<Color, Color> {
     Tone.Neutral -> c.onSurface to c.surfaceContainer
   }
 }
-
-@Composable
-fun toneColor(t: Tone) = toneColors(t).first
 
 val ColorScheme.isDark get() = surface.red < 0.5f
 

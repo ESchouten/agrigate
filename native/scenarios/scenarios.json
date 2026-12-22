@@ -1,18 +1,21 @@
 {
-  "about": "One list of user scenarios that BOTH apps must pass with the same test ids. Compose: composeApp/src/jvmTest/.../ScenarioTest.kt, a test function per id. iOS: iosApp/UITests/ScenarioTests.swift, func test_<id>(). Both start the demo robot with the same words (shared app/AppStart.kt). composeApp's ScenarioCoverageTest fails when an app misses one.",
+  "about": "What both apps must be able to do, with the same test ids. Compose: composeApp/src/jvmTest/.../ScenarioTest.kt, a test function per id. iOS: iosApp/UITests/ScenarioTests.swift, func test_<id>(). Both start the demo with the same words (shared app/AppStart.kt). ScenarioCoverageTest (composeApp) fails when an app misses one.",
   "scenarios": [
-    {"id": "onboarding_complete", "demo": "", "steps": "welcome > get started > scan finds 2 demo robots > pick the first > next > PIN 4321 > test connection > connected > done > home"},
-    {"id": "onboarding_wrong_pin", "demo": "", "steps": "welcome > get started > pick the first robot > next > PIN 0000 > test connection > 'that failed' with the PIN help"},
-    {"id": "home_status", "demo": "setup=done", "steps": "home shows 'not connected yet' > tap the state pill > planning On, next run 21:00, battery 13.5 V"},
-    {"id": "route_dry_run", "demo": "setup=done", "steps": "tap route A > dry run > result 'dry run OK' with 'start for real' and 'close' > start for real goes back to the slider"},
-    {"id": "route_start", "demo": "setup=done", "steps": "tap route B > slide to start > 'route started' > done closes the sheet > card says last started today"},
-    {"id": "route_busy", "demo": "setup=done mode=question", "steps": "tap route A > slide > 'robot busy' warning with only 'close'"},
-    {"id": "planning_toggle", "demo": "setup=done", "steps": "refresh > tap planning > confirm > planning Off"},
-    {"id": "panel_keys", "demo": "setup=done planning=off", "steps": "open the robot's panel > connect > display shows the robot's home screen > press Enter > the display text changes (the menu opens; with planning on the robot ignores Enter) > back disconnects"},
-    {"id": "settings_language", "demo": "setup=done ui=nl", "steps": "settings > language > English > the screen title is 'Settings'"},
-    {"id": "route_rename_hide", "demo": "setup=done", "steps": "home > edit > rename route A to 'Feed alley' > hide route D > back > home shows 'Feed alley' and no route D"},
-    {"id": "read_routes", "demo": "setup=done", "steps": "home > edit > read routes > route C shows its sub-routes '1 2 3' (read from the robot's route menu, nothing started)"},
-    {"id": "add_robot", "demo": "setup=done", "steps": "settings > add robot > scan finds the second demo robot > name 'Barn 2', PIN 4321 > add > home shows 'Barn 2' and '2 robots'"},
-    {"id": "logbook", "demo": "setup=done", "steps": "dry run route A > settings > logbook shows it > clear > empty"}
+    {"id": "first_start", "demo": "", "steps": "welcome > get started > manure robot > the search finds 2 > the first > next > PIN 4321 > test > connected > done > home shows the schedule on"},
+    {"id": "first_start_wrong_pin", "demo": "", "steps": "the same with PIN 0000 > 'that failed', and still no home"},
+    {"id": "home_status", "demo": "setup=done", "steps": "home says 'not connected yet' > tap that > schedule On, next run 21:00, battery 13.5 V"},
+    {"id": "route_dry_run", "demo": "setup=done", "steps": "route A > dry run > it went well, with 'start for real' and 'close' > start for real is back at the slider"},
+    {"id": "route_start", "demo": "setup=done", "steps": "route B > slide > 'route started' > done closes the sheet > the card says when it last started"},
+    {"id": "route_stop", "demo": "setup=done mode=driving", "steps": "route A during a route > slide > stopped, and the robot asks whether to finish > later > home still asks > don't finish > asked no more"},
+    {"id": "route_busy", "demo": "setup=done mode=question", "steps": "route A > slide > 'robot busy' with only 'close'"},
+    {"id": "planning_toggle", "demo": "setup=done", "steps": "read the robot > tap the schedule > confirm > schedule Off"},
+    {"id": "panel_keys", "demo": "setup=done planning=off", "steps": "the robot's panel > connect > its display > Enter opens the menu > back disconnects"},
+    {"id": "settings_language", "demo": "setup=done ui=nl", "steps": "settings > language > English > the title is 'Settings'"},
+    {"id": "route_rename_hide", "demo": "setup=done", "steps": "home > edit > route A is 'Feed alley' > route D off > back > home shows 'Feed alley' and no route D"},
+    {"id": "read_routes", "demo": "setup=done", "steps": "home > edit > read routes > route C has the parts '1 2 3'"},
+    {"id": "add_machine", "demo": "setup=done", "steps": "settings > add > manure robot > the second one > name 'Barn 2', PIN 4321 > test > done > home lists both"},
+    {"id": "farm_overview", "demo": "setup=done farm=on", "steps": "home lists the manure robot, three milking robots and the herd > robot 3 shows its alarm > back"},
+    {"id": "herd_search", "demo": "setup=done farm=on", "steps": "home > animals > search 'Bertha' > one animal > its page > back, still searched"},
+    {"id": "logbook", "demo": "setup=done", "steps": "dry run of route A > settings > the logbook shows it > clear > empty"}
   ]
 }
