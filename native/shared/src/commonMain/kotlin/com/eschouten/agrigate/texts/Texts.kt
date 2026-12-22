@@ -486,6 +486,7 @@ class Tr(val code: String) {
     "Alleen programma's op deze computer krijgen antwoord, op $address. Stel een toegangscode in voor je telefoon en andere computers.",
     "Only programs on this computer get an answer, at $address. Set an access code for your phone and other computers.",
   )
+  val setupHere: String get() = t("Dat kan alleen op de computer zelf: agrigate setup.", "That is done on the computer itself: agrigate setup.")
   val onlyHere: String get() = t("Zonder toegangscode krijgt alleen deze computer antwoord.", "Without an access code only this computer gets an answer.")
   val apiPortHelp: String get() = t("Een getal van 1024 tot 65535", "A number from 1024 to 65535")
 
@@ -603,7 +604,7 @@ class Tr(val code: String) {
   val addHelp: String get() = t("Een robot, een server of een andere Agrigate", "A robot, a server or another Agrigate")
   val whatConnect: String get() = t("Wat wil je verbinden?", "What do you want to connect?")
   val whatConnectHelp: String get() = t("Je kunt er later meer toevoegen, bij Instellingen.", "You can add more later, in Settings.")
-  val kindBluetooth: String get() = t("Mestrobot, via Bluetooth", "Manure robot, over Bluetooth")
+  fun overBluetooth(kind: MachineKind): String = kind(kind) + t(", via Bluetooth", ", over Bluetooth")
   val kindServer: String get() = t("De server van je bedrijf: melkrobots en dieren", "Your farm's server: milking robots and animals")
   val kindLive: String get() = t("Melkrobot: welke koe er nu staat", "Milking robot: which cow is in it now")
   val kindHere: String get() = t("Op de computer van de melkstal zelf", "On the milking parlour's own computer")
@@ -618,6 +619,8 @@ class Tr(val code: String) {
     "Only an administrator of this computer can read this. $app therefore starts again, and Windows asks for your permission.",
   )
   val saveAndRestart: String get() = t("Opslaan en opnieuw starten", "Save and start again")
+  val sameMachine: String get() = t("Zelfde machine als", "Same machine as")
+  val noOther: String get() = t("Geen andere", "No other")
   val readFromIt: String get() = t("Wat er gelezen wordt", "What is read")
   val readFromItHelp: String get() = t(
     "Weet een andere verbinding hetzelfde, zet het dan bij één van de twee uit.",

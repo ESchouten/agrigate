@@ -40,15 +40,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the last release's description of the API
+      - name: The API only grows (docs/api.md), held against that of the last release from 2.0 on
+        run: |
+          last="$(git describe --tags --abbrev=0 --match 'v[2-9].*' 2> /dev/null)" || { echo "2.0 is not released yet"; exit 0; }
+          go run github.com/oasdiff/oasdiff@v1.46.0 breaking "$last:api/openapi.yaml" api/openapi.yaml --fail-on WARN --severity-levels api/stable.txt
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -e python cryptography pyyaml jsonschema ruff
       - run: ruff check . # mistakes in Python (ruff.toml)
-      - name: Every driver's own tests (against its simulated robot or server), the farm's, its service's and the command line's, side by side
+      - name: Every driver's own tests (against its simulated robot or server), the farm's and the command line's, side by side
         run: |
           export AGRIGATE_CORE_LIB="$(python python/agrigate/build_core.py)"
-          ls drivers/*/tests/test_*.py tests/test_farm*.py tests/test_command_line.py | xargs -P 4 -n 1 python
+          ls drivers/*/tests/test_*.py tests/test_farm.py tests/test_command_line.py | xargs -P 4 -n 1 python
 
   firmware:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.firmware == 'true') }}
@@ -140,6 +146,37 @@ jobs:
             native/composeApp/build/screenshots/
             native/composeApp/build/reports/tests/
             native/shared/build/reports/tests/
+
+  # A Raspberry Pi is arm64
+  apps-linux-package:
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.apps == 'true') }}
+    needs: changes
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the build number is the commit count
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v5
+      - name: The .deb
+        working-directory: native
+        run: ./gradlew :composeApp:packageDeb --console=plain
+      - name: On a bare Debian, that has no screen (docs/farm.md), its API and web page
+        run: |
+          docker run --rm -v "$PWD/native/composeApp/build/compose/binaries/main/deb:/deb" debian:13 sh -ec '
+            apt-get update > /dev/null
+            apt-get install -y curl /deb/*.deb > /dev/null
+            echo "{\"sources\": [{\"driver\": \"discovery\", \"address\": \"00:12:FF:51:4D:00\"}]}" > farm.json
+            /opt/agrigate/bin/Agrigate serve farm.json &
+            curl -fsS --retry 30 --retry-delay 1 --retry-connrefused localhost:8080/api/machines
+            curl -fsS localhost:8080 | grep "<title>Agrigate"
+          '
 
   apps-windows:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.apps == 'true') }}

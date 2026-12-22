@@ -82,6 +82,9 @@ clock and the updates that install themselves; `shared/src/jvmMain/.../host/This
 per system: starting when the user signs in, and on Windows an administrator's rights and what those let it
 read. `app/AgrigateFarm.kt` takes over from Agrigate Farm, which did this until 2.0.
 
+A computer without a screen starts the same program with `serve farm.json` (`app/Serve.kt`): only the core and the
+server, with the settings of that file.
+
 ## The demo
 
 A farm that is made up (`shared/.../host/DemoFarm.kt`) answers the API as the core does, so the whole app

@@ -48,10 +48,9 @@ compose.desktop {
   application {
     mainClass = "com.eschouten.agrigate.screens.MainKt"
     nativeDistributions {
-      // An installed app updates itself in the place it has, by the names it was installed with: on Windows and
-      // macOS the program's, on Linux the package's.
+      // On Windows and macOS an installed app updates itself in the place it has, by the name it was installed with.
       packageName = if (velopackOs) "Agrigate Clean" else "Agrigate"
-      linux { packageName = "agrigate-clean" }
+      linux { packageName = "agrigate" }
       // beyond what is found by itself: the web API (api/ApiServer), updates (app/DesktopUpdates)
       modules("jdk.httpserver", "java.net.http", "jdk.crypto.ec")
       // the app icon (from the iOS/Android icon), per system
@@ -73,6 +72,12 @@ compose.desktop {
       packageVersion = rootProject.extra["appVersion"] as String   // 2.0.280 (build.gradle.kts)
     }
   }
+}
+
+// The .deb puts the app in the desktop's menu, which on a computer without a desktop fails for want of the menu's folder:
+// one of these brings that along.
+tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().matching { it.name == "packageDeb" }.configureEach {
+  freeArgs.addAll("--linux-package-deps", "\"lxmenu-data | gnome-menus\"")
 }
 
 // The web page goes into the desktop app's resources (common/web), where ApiServer finds it.

@@ -35,7 +35,7 @@ class DemoFarmTest {
     val said = commands.map { what ->
       val o = app.command("robot", what)
       val m = app.state.value.robot
-      "$what: ${o.done.ifEmpty { o.problem }} ${m.state} schedule=${m.cleaning?.schedule} asks=${m.cleaning?.asks}"
+      "$what: ${o.done.ifEmpty { o.problem }} ${m.state} schedule=${m.driving?.schedule} asks=${m.asks}"
     }
     following.cancel()
     app.close()

@@ -2,7 +2,7 @@
 on; now the app is (docs/farm.md). An installed Agrigate Farm updates by itself, so its last version puts the app in
 its place: that takes over its settings and removes it (native/shared/.../app/AgrigateFarm.kt).
 
-    python tools/last_farm.py agrigate-clean-2.0.412-windows.exe 2.0.412 out     on Windows, with Velopack's vpk
+    python tools/last_farm.py agrigate-2.0.412-windows.exe 2.0.412 out     on Windows, with Velopack's vpk
 
 makes out/AgrigateFarm-2.0.412-full.nupkg and its feed out/releases.win.json. Workflow farm releases them. Both can go
 once nobody has Agrigate Farm any more.

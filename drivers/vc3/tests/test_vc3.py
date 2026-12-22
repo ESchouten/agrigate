@@ -12,7 +12,7 @@ from farm_test import Bench, Farm, run, until
 CAPTURE = os.path.join(os.path.dirname(__file__), "autoselect.pcap")
 MILKING = os.path.join(os.path.dirname(__file__), "milking.pcap")
 T0 = 1_797_336_000_000   # ms
-GATE = "1:4"   # root hub 1, channel 4
+GATE = "vc3.1:4"   # root hub 1, channel 4
 COWS = ["245", "43", "55"]   # the responders DairyPlan showed for the three cows
 
 
@@ -86,7 +86,7 @@ def test_other_usb_traffic_and_other_telegrams():
         bus.say(0x83, said)   # no cow; not a gate's length; the parlour's; cut off; too long; DairyPlan's command; no start
     assert bus.gates() == (True, []) and bus.events() == []
     bus.say(0x83, b"QS").say(0x83, b"S\x0702").say(0x83, b"45").say(0x83, b"\rQ")   # a telegram over several packets
-    assert bus.cows() == [("1:2", "245", 0)], bus.cows()
+    assert bus.cows() == [("vc3.1:2", "245", 0)], bus.cows()
 
 
 def seen(farm):
@@ -135,7 +135,7 @@ else:
         assert why == "USBPcapCMD stopped (\\\\.\\USBPcap2): Access is denied.", why
         farm.refresh()   # it is started again, at once when that is asked
         until(lambda: len(seen(farm)) == 3)
-        assert seen(farm) == [("2:4", r) for r in COWS] and farm.sources()[0]["error"] is None
+        assert seen(farm) == [("vc3.2:4", r) for r in COWS] and farm.sources()[0]["error"] is None
         farm.close()
         assert time.time() - started < 10   # closing stopped both captures
         os.remove(f.name)

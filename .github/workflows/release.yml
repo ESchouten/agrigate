@@ -3,13 +3,13 @@ name: release
 #   update.ini                    the devices' update manifest: one signed block per board, naming
 #                                 that board's file. The only fixed name: devices look for it in
 #                                 releases/latest (settings > Wifi > Update, or automatically)
-#   agrigate-clean-<board>-<v>.bin  the firmware per board (now: m5stack-core = the M5 buttons)
-#   agrigate-clean-<board>-<v>.elf  the same with its symbols, to read a crash (GET /api/crash)
-#   agrigate-clean-<v>.apk        Android app (install by hand, or keep it updated with Obtainium)
-#   agrigate-clean-<v>-windows.exe, -macos.pkg   the desktop app's installers (not signed);
+#   agrigate-<board>-<v>.bin      the firmware per board (now: m5stack-core = the M5 buttons)
+#   agrigate-<board>-<v>.elf      the same with its symbols, to read a crash (GET /api/crash)
+#   agrigate-<v>.apk              Android app (install by hand, or keep it updated with Obtainium)
+#   agrigate-<v>-windows.exe, -macos.pkg   the desktop app's installers (not signed);
 #                                 the app then updates itself from releases.<win|osx>.signed.json
 #                                 (signed with the release key) and the -full.nupkg it names
-#   agrigate-clean_<v>_amd64.deb  the Linux app; also in the apt repository on GitHub Pages
+#   agrigate_<v>_<amd64|arm64>.deb   the Linux app; also in the apt repository on GitHub Pages
 # Run it by hand (Actions > release > Run workflow) when a version should go out.
 # The M5s download from github.com/<FW_REPO>/releases/latest, so every release must carry the
 # firmware: that is why the apps are not released separately.
@@ -93,7 +93,7 @@ jobs:
         run: |
           test -n "$FIRMWARE_SIGNING_KEY" || { echo "secret FIRMWARE_SIGNING_KEY is missing"; exit 1; }
           mkdir out
-          BIN="out/agrigate-clean-m5stack-core-$VERSION.bin"
+          BIN="out/agrigate-m5stack-core-$VERSION.bin"
           grep -q "$VERSION" firmware/.pio/build/m5stack-core/firmware.bin || { echo "the firmware does not carry version $VERSION"; exit 1; }
           cp firmware/.pio/build/m5stack-core/firmware.bin "$BIN"
           cp firmware/.pio/build/m5stack-core/firmware.elf "${BIN%.bin}.elf"   # reads a crash (docs/buttons.md)
@@ -104,7 +104,7 @@ jobs:
         run: |
           pip install "esptool>=5"
           B=firmware/.pio/build/m5stack-core
-          esptool --chip esp32 merge-bin -o "out/agrigate-clean-m5stack-core-$VERSION-full.bin" \
+          esptool --chip esp32 merge-bin -o "out/agrigate-m5stack-core-$VERSION-full.bin" \
             --flash-mode dio --flash-freq 80m --flash-size 16MB \
             0x1000 $B/bootloader.bin 0x8000 $B/partitions.bin \
             0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
@@ -151,7 +151,7 @@ jobs:
         run: |
           ./gradlew :androidApp:assembleRelease --console=plain
           mkdir ../out
-          cp androidApp/build/outputs/apk/release/*.apk "../out/agrigate-clean-$VERSION.apk"
+          cp androidApp/build/outputs/apk/release/*.apk "../out/agrigate-$VERSION.apk"
       - uses: actions/upload-artifact@v7
         with:
           name: android
@@ -161,7 +161,7 @@ jobs:
     needs: version
     strategy:
       matrix:
-        os: [macos-15, ubuntu-latest, windows-latest] # macos-latest (macOS 26) often finds no free runner
+        os: [macos-15, ubuntu-latest, ubuntu-24.04-arm, windows-latest] # macos-latest (macOS 26) often finds no free runner
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -200,8 +200,8 @@ jobs:
             ./gradlew :composeApp:velopack --console=plain
             v=composeApp/build/velopack
             cp $v/*-full.nupkg $v/releases.*.json ../out/   # the app updates from these (publish signs the feed)
-            if [ "$RUNNER_OS" = macOS ]; then cp $v/*-Setup.pkg "../out/agrigate-clean-$VERSION-macos.pkg"
-            else cp $v/*-Setup.exe "../out/agrigate-clean-$VERSION-windows.exe"; fi
+            if [ "$RUNNER_OS" = macOS ]; then cp $v/*-Setup.pkg "../out/agrigate-$VERSION-macos.pkg"
+            else cp $v/*-Setup.exe "../out/agrigate-$VERSION-windows.exe"; fi
           fi
           ls ../out
       - uses: actions/upload-artifact@v7
@@ -232,31 +232,39 @@ jobs:
           path: fw
       - uses: actions/download-artifact@v8
         with:
-          name: desktop-ubuntu-latest
+          pattern: desktop-ubuntu-*
           path: linux
+          merge-multiple: true
       - name: Page, manifest and image
         run: |
           mkdir site
           cp docs/install/index.html site/
-          cp "fw/agrigate-clean-m5stack-core-$VERSION-full.bin" site/agrigate-clean-m5stack-core-full.bin
+          cp "fw/agrigate-m5stack-core-$VERSION-full.bin" site/agrigate-m5stack-core-full.bin
           cat > site/manifest.json <<JSON
           {"name": "Agrigate buttons for a manure robot", "version": "$VERSION", "new_install_prompt_erase": true,
-           "builds": [{"chipFamily": "ESP32", "parts": [{"path": "agrigate-clean-m5stack-core-full.bin", "offset": 0}]}]}
+           "builds": [{"chipFamily": "ESP32", "parts": [{"path": "agrigate-m5stack-core-full.bin", "offset": 0}]}]}
           JSON
-      - name: Apt repository with this release's .deb (sudo apt upgrade; docs/app.md), signed
+      - name: Apt repository with this release's .deb files (sudo apt upgrade; docs/app.md), signed
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: |
           test -n "$APT_SIGNING_KEY" || { echo "secret APT_SIGNING_KEY is missing"; exit 1; }
           command -v apt-ftparchive || sudo apt-get install -y --no-install-recommends apt-utils   # gone from the runner image (2026-11-20)
-          mkdir -p site/apt/pool/main site/apt/dists/stable/main/binary-amd64
+          mkdir -p site/apt/pool/main old/DEBIAN
           cp linux/*.deb site/apt/pool/main/
+          # up to 1.6 the package was called agrigate-clean: an upgrade of that brings this one along
+          printf '%s\n' "Package: agrigate-clean" "Version: $VERSION" "Architecture: all" "Section: oldlibs" "Maintainer: Agrigate" \
+            "Depends: agrigate" "Description: Agrigate, by the name it had up to 1.6" > old/DEBIAN/control
+          dpkg-deb --root-owner-group -b old "site/apt/pool/main/agrigate-clean_${VERSION}_all.deb"
           cd site/apt
-          dpkg-scanpackages --arch amd64 pool /dev/null > dists/stable/main/binary-amd64/Packages
-          gzip -9k dists/stable/main/binary-amd64/Packages
+          for arch in amd64 arm64; do
+            mkdir -p dists/stable/main/binary-$arch
+            dpkg-scanpackages --arch $arch pool /dev/null > dists/stable/main/binary-$arch/Packages
+            gzip -9k dists/stable/main/binary-$arch/Packages
+          done
           apt-ftparchive -o APT::FTPArchive::Release::Origin="Agrigate" -o APT::FTPArchive::Release::Label="Agrigate" \
             -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Codename=stable \
-            -o APT::FTPArchive::Release::Architectures=amd64 -o APT::FTPArchive::Release::Components=main \
+            -o APT::FTPArchive::Release::Architectures="amd64 arm64" -o APT::FTPArchive::Release::Components=main \
             release dists/stable > Release   # written outside dists/stable, or it lists itself
           mv Release dists/stable/
           export GNUPGHOME="$RUNNER_TEMP/gnupg" && mkdir -m 700 "$GNUPGHOME"

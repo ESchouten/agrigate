@@ -1,14 +1,14 @@
-"""Offline tests of the command line (python/agrigate/__main__.py), with a manure robot and a farm
-service made up on this computer. Run: python3 tests/test_command_line.py"""
+"""Offline tests of the command line (python/agrigate/__main__.py), with a manure robot and another
+Agrigate made up on this computer. Run: python3 tests/test_command_line.py"""
 import contextlib, io, json, os, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / p) for p in ("drivers", "drivers/discovery/tests", "tests")]
+sys.path[:0] = [str(ROOT / p) for p in ("drivers", "drivers/discovery/tests", "drivers/agrigate/tests")]
 from farm_test import run
+from another import Barn
 from fake_robot import FakeRobot
 from test_discovery import ADDRESS, KNOWN, Air
-from test_farm_server import Service
 from agrigate import links
 from agrigate.__main__ import main
 
@@ -58,8 +58,8 @@ def test_its_panel():
     assert end == 0 and Air.robot.pressed == ["up", "down"] and "13500" in out
 
 
-def test_a_farm_service():
-    with Service(token="geheim") as s:
+def test_an_agrigate_elsewhere():
+    with Barn() as s:
         end, out, _ = agrigate("show", s.url, "--token", "geheim")
         assert end == 0 and "Robot 1" in out and "DINA 1" in out
         end, out, _ = agrigate("show", s.url, "--token", "geheim", "--json")

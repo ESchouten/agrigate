@@ -1,5 +1,5 @@
-// The farm: what its sources know put together, and the API on it (api/openapi.yaml). Two sources
-// that know the same machine give one machine, an animal that a machine reads carries her herd
+// The farm: what its sources know put together, and the API on it (api/openapi.yaml). A machine that
+// two sources know, as the settings say, is one machine, an animal that a machine reads carries her herd
 // record, and what happens anywhere is one row of events. Safe to use from any thread.
 #pragma once
 
@@ -71,7 +71,7 @@ class Farm {
   };
 
   std::vector<View> view() const;
-  /** The one of [machines] that [key] names, by its id or name; null when there is none. */
+  /** The one of [machines] that [key] names, by its id or a name that no other has; null when there is none. */
   static const View* named(const std::vector<View>& machines, const std::string& key);
   const Animal* find(const Sighting& s) const;
   Json seen(const Sighting& s) const;
@@ -110,6 +110,7 @@ class Farm {
   void tell();
 
   std::string name_, version_;
+  std::map<std::string, std::string> same_;   // machines that another source knows too, by the id they would have: the one they have
   std::string herdKey_;   // what the herd's tag was made of
   Json herdTag_;
   std::mutex mu_;

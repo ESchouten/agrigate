@@ -27,7 +27,7 @@ no app, no account. One robot per M5Stack; [which robots](../README.md#what-it-c
 An M5Stack Basic v2.7 (16 MB), with the [browser installer](https://eschouten.github.io/agrigate/)
 (Chrome or Edge on a computer, a USB-C data cable), or with the file from the
 [latest release](https://github.com/ESchouten/agrigate/releases/latest):
-`esptool write-flash 0x0 agrigate-clean-m5stack-core-<version>-full.bin`. That erases the M5Stack.
+`esptool write-flash 0x0 agrigate-m5stack-core-<version>-full.bin`. That erases the M5Stack.
 
 The first time it asks the robot's PIN, if that kind of robot has one, and takes the robot that is nearest.
 Hold the right button for the settings: another robot, another PIN, the wifi (choose a network and type its
@@ -40,7 +40,7 @@ It works without. With it the buttons
 
 - update themselves: once a day they look for a new release, and take only one that is signed with the
   release key;
-- answer [the API](api.md) at `http://agrigate-clean-1a2b.local`, so that the app and other programs
+- answer [the API](api.md) at `http://agrigate-1a2b.local`, so that the app and other programs
   reach the robot from the whole network. The access code is the robot's PIN. **Settings > Link the app**
   shows the name, and a QR code that adds the buttons to the app.
 
@@ -58,7 +58,7 @@ For whoever wants to see what the buttons did, without a USB cable:
 | `GET /api/crash` | The last crash (a core dump), as a file. Each release carries the firmware's `.elf`, which turns its addresses into code. |
 
 ```bash
-curl -N -H "Authorization: Bearer 1234" http://agrigate-clean-1a2b.local/api/log/live
-curl -o crash.bin -H "Authorization: Bearer 1234" http://agrigate-clean-1a2b.local/api/crash
-pip install esp-coredump && esp-coredump info_corefile -t raw -c crash.bin agrigate-clean-m5stack-core-<version>.elf
+curl -N -H "Authorization: Bearer 1234" http://agrigate-1a2b.local/api/log/live
+curl -o crash.bin -H "Authorization: Bearer 1234" http://agrigate-1a2b.local/api/crash
+pip install esp-coredump && esp-coredump info_corefile -t raw -c crash.bin agrigate-m5stack-core-<version>.elf
 ```

@@ -14,11 +14,16 @@ info:
       machine's new state, an alarm.
 
     What Agrigate knows comes from **sources** (a robot itself, the farm's management server, a
-    program's file on a computer). A machine that two sources know is one machine here.
+    program's file on a computer). A machine that two sources know is one machine here, once the farm
+    says that it is the same.
 
     The same everywhere: a value that is not known is `null`, or `unknown` for a word; a moment is
     RFC 3339 in UTC (`2026-12-21T18:30:05.250Z`), a day is the farm's own (`2026-12-21`); every
-    field is always there. Fields and words may be added: pass over those you do not know.
+    field is always there.
+
+    From Agrigate 2.0 on this API only grows: what is described here keeps its name, its place and its
+    meaning. Paths, fields and words are added (a new kind of machine, a new kind of event), so pass
+    over those you do not know.
 
     What can change carries a `tag`, a word for what it says. Ask again with that `tag` and `wait`
     and the answer comes as soon as it says something else, so a screen stays up to date with one
@@ -73,7 +78,7 @@ paths:
                   tag: { $ref: "#/components/schemas/Tag" }
   /api/machines/{machine}:
     parameters:
-      - { name: machine, in: path, required: true, schema: { type: string }, description: Its `id` or `name` }
+      - { $ref: "#/components/parameters/Machine" }
     get:
       summary: One machine
       operationId: machine
@@ -142,7 +147,7 @@ paths:
       operationId: stop
       description: |
         A safety stop. A start that did not get to starting yet is called off. The robot may then
-        ask whether to finish the route (`cleaning.asks`): that is for a person to answer.
+        ask whether to finish the route (`asks`): that is for a person to answer.
         `busy` when no route runs.
       parameters: [{ $ref: "#/components/parameters/WaitDone" }]
       responses: *command
@@ -151,10 +156,10 @@ paths:
       - { $ref: "#/components/parameters/Machine" }
       - { name: answer, in: path, required: true, schema: { type: string, enum: ["yes", "no"] } }
     post:
-      summary: Answer the robot's question whether to finish the route
+      summary: Answer what it `asks`
       operationId: answer
       description: |
-        `yes`: it drives on. `no`: the route is over, and the robot leaves its schedule off. Only ever
+        `finishRoute`: `yes`, and it drives on; `no`, and the route is over, its schedule left off. Only ever
         pass on what a person who can see the robot chose. `busy` when it does not ask.
       parameters: [{ $ref: "#/components/parameters/WaitDone" }]
       responses: *command
@@ -337,8 +342,8 @@ paths:
       operationId: setup
       description: |
         For a driver with `setup`: makes the user, or gives it a new password, logged in as the
-        source's user, who has to be one that may. The one call that writes to a source. The farm
-        service refuses it: it is done on the computer itself (`agrigate setup`).
+        source's user, who has to be one that may. The one call that writes to a source. Over the
+        network it is refused: it is done on the computer itself (`agrigate setup`).
       requestBody:
         required: true
         content:
@@ -377,10 +382,10 @@ paths:
 
 components:
   securitySchemes:
-    token: { type: http, scheme: bearer, description: "The service's token; without one it answers only the computer it runs on" }
+    token: { type: http, scheme: bearer, description: "Its access code; without one it answers only the computer it runs on" }
   parameters:
-    Machine: { name: machine, in: path, required: true, schema: { type: string }, description: Its `id` or `name` }
-    Route: { name: route, in: path, required: true, schema: { type: string }, description: "The `id` of one of `cleaning.routes`" }
+    Machine: { name: machine, in: path, required: true, schema: { type: string }, description: "Its `id`; or its `name`, when no other has it" }
+    Route: { name: route, in: path, required: true, schema: { type: string }, description: "The `id` of one of `driving.routes`" }
     Tag: { name: tag, in: query, schema: { type: string }, description: The `tag` of the answer there is already }
     Wait: { name: wait, in: query, schema: { type: integer, default: 0, maximum: 60 }, description: "With a `tag`: seconds to wait until it says something else" }
     WaitDone:
@@ -439,7 +444,7 @@ components:
       required: [service, api, name, version, time, lastEvent, tags, tag]
       properties:
         service: { const: agrigate }
-        api: { type: integer, description: The generation of this API }
+        api: { type: integer, description: "The generation of this API: 3, as long as it only grows" }
         name: { $ref: "#/components/schemas/Text", description: The farm's }
         version: { $ref: "#/components/schemas/Text", description: The program's }
         time: { $ref: "#/components/schemas/Time", description: Its clock }
@@ -467,10 +472,15 @@ components:
 
     Machine:
       type: object
-      required: [id, name, kind, group, online, updated, state, stateRaw, stateSince, alarms, identifies, animal, visitSince, lastVisit, milking, cleaning, can, running, lastCommand, sources]
+      required: [id, name, kind, group, online, updated, state, stateRaw, stateSince, language, alarms, asks, batteryVolt, identifies, animal, visitSince, lastVisit, milking, driving, can, running, lastCommand, sources]
       properties:
-        id: { type: string, description: "Stays the same: a robot's own address, else what its server calls it" }
-        name: { type: string, description: "What the farm calls it; its `id` when nothing knows better" }
+        id:
+          type: string
+          description: |
+            Its own, that stays the same whatever its name or address becomes: the `id` of the source that is this
+            machine itself (`robot-1`), or that of the source that knows it with what that calls it (`t4c.101`).
+            One that several sources know has one of theirs
+        name: { type: string, description: "What the farm calls it, else its server; else its make. Two machines can have the same" }
         kind: { $ref: "#/components/schemas/MachineKind" }
         group: { $ref: "#/components/schemas/Text", description: The barn or group it is in }
         online: { type: boolean, description: A source that knows it answers now }
@@ -479,9 +489,12 @@ components:
           type: string
           enum: [unknown, idle, working, cleaning, paused, assistance, alarm, emergency, offline]
           description: "`working`: busy with what it is for (a milking robot milks, a manure robot drives a route); `cleaning`: itself; `assistance`: it waits for a person"
-        stateRaw: { $ref: "#/components/schemas/Text", description: The state as its source gives it }
+        stateRaw: { $ref: "#/components/schemas/Text", description: "The state as its source gives it: a server's word or number, or what the machine shows of what it is doing" }
         stateSince: { $ref: "#/components/schemas/Time" }
+        language: { $ref: "#/components/schemas/Text", description: "Of the machine's own display (`nl`)" }
         alarms: { type: array, items: { $ref: "#/components/schemas/Alarm" } }
+        asks: { type: [string, "null"], enum: [finishRoute, null], description: "What it asks a person, who can `answer` it. `finishRoute`: whether to finish the route that was stopped" }
+        batteryVolt: { $ref: "#/components/schemas/Count" }
         identifies: { type: boolean, description: It tells which animal is in it }
         animal:
           description: The animal it read last, `null` before the first. She stays until the next one, as few machines say when an animal leaves; `since` tells how old it is.
@@ -498,14 +511,15 @@ components:
                 kg: { $ref: "#/components/schemas/Count" }
                 count: { $ref: "#/components/schemas/Count", description: Milkings }
                 failed: { $ref: "#/components/schemas/Count", description: Milkings that failed }
-        cleaning:
-          description: "Of a manure robot. One that is only spoken to when there is something to say (over Bluetooth) is as it was `updated`"
-          oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Cleaning" }]
+        driving:
+          description: "Of a machine that drives (a manure robot, a feed pusher): its routes, and when it drives them"
+          oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Driving" }]
         can:
           type: array
           description: |
             What it can be told to do; empty: it can only be read. `start`: its routes' `start`, `check` and
-            `button`; `routes`: `routes/read`; the others by their own path.
+            `button`; `routes`: `routes/read`; the others by their own path. A machine that can `refresh` is only
+            spoken to when there is something to say (over Bluetooth): it is as it was `updated`.
           items: { type: string, enum: [refresh, start, stop, schedule, answer, routes, panel, manual] }
         running:
           description: The command it carries out now
@@ -545,18 +559,14 @@ components:
             required: [source, id]
             properties: { source: { type: string }, id: { type: string } }
 
-    Cleaning:
+    Driving:
       type: object
-      required: [schedule, nextRun, nextRunAt, route, activity, language, batteryVolt, asks, routes]
+      required: [schedule, nextRun, nextRunAt, route, routes]
       properties:
         schedule: { $ref: "#/components/schemas/YesNo", description: "Whether it runs its routes by itself, on its own times. Stays `true` while a route runs after which it comes back on" }
-        nextRun: { $ref: "#/components/schemas/Text", description: "When, on the robot's own clock (`21:00`)" }
-        nextRunAt: { $ref: "#/components/schemas/Time", description: "The same as a time, whatever the robot's clock says" }
-        route: { $ref: "#/components/schemas/Text", description: "The one that runs now, as the robot shows it" }
-        activity: { $ref: "#/components/schemas/Text", description: "What it is doing, in its own words" }
-        language: { $ref: "#/components/schemas/Text", description: "Of its display, and so of `activity` (`nl`)" }
-        batteryVolt: { $ref: "#/components/schemas/Count" }
-        asks: { type: [string, "null"], enum: [finishRoute, null], description: "What it asks a person (`answer`)" }
+        nextRun: { $ref: "#/components/schemas/Text", description: "When, on the machine's own clock (`21:00`)" }
+        nextRunAt: { $ref: "#/components/schemas/Time", description: "The same as a time, whatever its clock says" }
+        route: { $ref: "#/components/schemas/Text", description: "The one that runs now, as the machine shows it" }
         routes:
           type: array
           items:
@@ -565,7 +575,7 @@ components:
             properties:
               id: { type: string }
               name: { $ref: "#/components/schemas/Text", description: What the farm calls it }
-              runs: { $ref: "#/components/schemas/Text", description: "What it consists of on the robot (`1 2 3`), once that was read" }
+              runs: { $ref: "#/components/schemas/Text", description: "What it consists of on the machine (`1 2 3`), once that was read" }
 
     Panel:
       type: object
@@ -708,7 +718,7 @@ components:
       type: object
       required: [id, name, driver, make, address, online, error, message, reads]
       properties:
-        id: { type: string, description: "Its driver's id, with a number when the farm has more of it" }
+        id: { type: string, description: "As the settings give it; else its driver's, with a number when the farm has more of it (`t4c-2`)" }
         name: { $ref: "#/components/schemas/Text", description: As the settings name it }
         driver: { type: string }
         make: { type: string, description: The driver's name }
@@ -735,7 +745,7 @@ components:
 
     Driver:
       type: object
-      required: [id, name, reads, over, port, address, login, setup, bluetooth]
+      required: [id, name, reads, over, port, address, login, machine, setup, bluetooth]
       properties:
         id: { type: string, description: "As the settings name it (`driver`)" }
         name: { type: string, description: "The make, or the server's software" }
@@ -750,6 +760,9 @@ components:
             What lets Agrigate in, in the settings' `user` and `password`. `pin`: the robot's PIN is the
             password. `token`: the password is that Agrigate's token, or empty when it has none. `user`:
             both. `userOrKey`: both, or the farm's licence key as the password without a user.
+        machine:
+          description: "The kind of machine it is itself; `null`: a server or a program, that may know several"
+          oneOf: [{ type: "null" }, { $ref: "#/components/schemas/MachineKind" }]
         setup: { type: boolean, description: It wants a user of its own for Agrigate }
         bluetooth:
           description: "For a program that looks for its machines: how they are known, and spoken to"

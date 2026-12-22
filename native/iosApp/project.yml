@@ -45,9 +45,9 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: To reach servers and other devices with Agrigate on your network.
-        CFBundleURLTypes:   # agrigate-clean://add?... from the QR code of the buttons or a computer
+        CFBundleURLTypes:   # agrigate://add?... from the QR code of the buttons or a computer
           - CFBundleURLName: com.eschouten.agrigate.clean.add
-            CFBundleURLSchemes: [agrigate-clean]
+            CFBundleURLSchemes: [agrigate]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.eschouten.agrigate.clean

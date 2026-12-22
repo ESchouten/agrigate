@@ -59,7 +59,7 @@ def failure(server, **more):
 
 
 def test_driver_is_listed():
-    assert {"id": "t4c", "name": "T4C", "reads": ["machines", "animals", "presence"], "over": "http", "port": 6969, "address": "required", "login": "userOrKey", "setup": False, "bluetooth": None} in drivers()
+    assert {"id": "t4c", "name": "T4C", "reads": ["machines", "animals", "presence"], "over": "http", "port": 6969, "address": "required", "login": "userOrKey", "machine": None, "setup": False, "bluetooth": None} in drivers()
 
 
 def test_only_what_is_wanted_is_read():
@@ -80,7 +80,7 @@ def test_only_what_is_wanted_is_read():
 
 def test_robots_alarms_and_figures():
     one, two = machines(server())
-    assert (one["id"], one["name"], one["kind"], one["group"], one["online"]) == ("101", "Robot 1", "milkingRobot", "Stal één", True)
+    assert (one["id"], one["name"], one["kind"], one["group"], one["online"]) == ("t4c.101", "Robot 1", "milkingRobot", "Stal één", True)
     alarm, = one["alarms"]
     assert (alarm["severity"], alarm["code"], alarm["text"]) == ("unknown", "5012", "Melkbeker \"LV\" niet aangesloten")
     assert one["milking"] == {"kg": 1834.5, "count": 162, "failed": 4}
@@ -185,7 +185,7 @@ def test_a_new_state_and_a_new_alarm_are_events():
         farm.refresh()
         event, = farm.events()["events"]
         assert (event["kind"], event["machine"], event["alarm"]["text"], event["animal"]) == (
-            "alarm", {"id": "102", "name": "Robot 2", "kind": "milkingRobot"}, "Vacuum", None)
+            "alarm", {"id": "t4c.102", "name": "Robot 2", "kind": "milkingRobot"}, "Vacuum", None)
         farm.refresh()   # still there: once
         assert farm.events()["last"] == event["seq"]
 

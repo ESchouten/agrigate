@@ -21,7 +21,6 @@ import com.eschouten.agrigate.host.Host
 import com.eschouten.agrigate.texts.tr
 import com.eschouten.agrigate.ui.APP_NAME
 import com.eschouten.agrigate.ui.Fmt
-import com.eschouten.agrigate.ui.machineName
 import kotlin.time.Clock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -70,13 +69,13 @@ object WidgetBridge {
 
   /** Keeps what the widgets show of the farm; false when that is what they show already. */
   fun publish(s: FarmState, store: Store): Boolean {
-    val robots = s.machines.filter { it.cleaning != null && it.can("start") }.map { m ->
+    val robots = s.machines.filter { it.driving != null && it.can("start") }.map { m ->
       val ref = s.ref(m)
-      val cleaning = m.cleaning!!
+      val driving = m.driving!!
       val hidden = s.connection(ref)?.hidden.orEmpty()
       WidgetRobot(
-        ref, machineName(s, m), cleaning.routes.filter { it.id !in hidden }.map { WidgetRoute(it.id, s.routeTitle(ref, it.id)) },
-        cleaning.schedule, cleaning.nextRun.orEmpty(), moment(cleaning.nextRunAt),
+        ref, m.name, driving.routes.filter { it.id !in hidden }.map { WidgetRoute(it.id, s.routeTitle(ref, it.id)) },
+        driving.schedule, driving.nextRun.orEmpty(), moment(driving.nextRunAt),
       )
     }
     val before = robots(store).filter { old -> robots.none { it.uid == old.uid } && s.settings.connection(old.uid) != null }   // not heard of yet

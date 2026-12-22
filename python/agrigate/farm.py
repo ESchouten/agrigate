@@ -13,7 +13,7 @@
     with Farm([{"driver": "discovery", "password": "<the robot's PIN>", "name": "Barn robot"}]) as farm:
         farm.start("Barn robot", "A")
 
-    farm = Farm.at("http://192.168.1.5:8099", token="...")   # the same, of a farm service on the network
+    farm = Farm.at("http://192.168.1.5:8080", token="...")   # the same, of an Agrigate elsewhere on the network
 
 api/openapi.yaml describes everything it gives, field by field. What a source says, when it is read
 and what is wrong when it does not answer is all decided in the core (core/, C++), the same code
@@ -67,21 +67,21 @@ class Api:
         return self.call("GET", "/api/machines")["machines"]
 
     def machine(self, key: str) -> dict:
-        """One machine, by its id or name."""
+        """One machine, by its id, or its name when no other has that."""
         return self.call("GET", "/api/machines/" + urllib.parse.quote(key, safe=""))
 
-    # what a manure robot can be told; each is done when the call returns, and gives the machine as it is then
+    # what a machine that drives can be told; each is done when the call returns, and gives the machine as it is then
 
     def command(self, machine: str, what: str) -> dict:
         """What the machine `can` do (api/openapi.yaml), by its path: "refresh", "routes/A/start", ..."""
         return self.call("POST", f"/api/machines/{urllib.parse.quote(machine, safe='')}/{what}").get("machine")
 
     def start(self, machine: str, route: str, check: bool = False) -> dict:
-        """Starts a route ("A"); check: everything but that, and the robot is put back."""
+        """Starts a route ("A"); check: everything but that, and the machine is put back."""
         return self.command(machine, f"routes/{route}/" + ("check" if check else "start"))
 
     def stop(self, machine: str) -> dict:
-        """A safety stop of the route that runs. The robot may then ask whether to finish it ("asks")."""
+        """A safety stop of the route that runs. The machine may then ask whether to finish it ("asks")."""
         return self.command(machine, "stop")
 
     def answer(self, machine: str, finish: bool) -> dict:
@@ -93,7 +93,7 @@ class Api:
         return self.command(machine, "schedule/" + ("on" if on else "off"))
 
     def panel(self, machine: str, tag: str = "", wait: int = 0) -> dict:
-        """The robot's own panel, after command(machine, "panel/open"): its display ("screen") and the "keys"
+        """The machine's own panel, after command(machine, "panel/open"): its display ("screen") and the "keys"
         that command(machine, "panel/<key>") presses. It stays open for as long as this is asked again, or
         until "panel/close". With the last one's tag: when it shows something else, or after `wait` seconds."""
         return self.call("GET", f"/api/machines/{urllib.parse.quote(machine, safe='')}/panel?tag={tag}&wait={wait}")
@@ -118,8 +118,8 @@ class Api:
         return self.call("GET", f"/api/events?after={after}&wait={wait}")
 
     def follow(self, after: int | None = None) -> Iterator[dict]:
-        """Every event as it happens, from now or after event `after`, until the farm is closed. A farm
-        service that is away for a moment is asked again."""
+        """Every event as it happens, from now or after event `after`, until the farm is closed. An
+        Agrigate elsewhere that is away for a moment is asked again."""
         last = self.call("GET", "/api")["lastEvent"] if after is None else after
         while not self.closed:
             try:
@@ -148,17 +148,19 @@ class Api:
 
 class Farm(Api):
     """A farm read by this program. sources: [{"driver", "address", "user", "password", "name", "read"}],
-    as in the settings core/agrigate.h describes; drivers() lists the drivers. refresh: seconds between
-    reads of what a source does not tell by itself. recording: a list that gets every answer, logins and
+    as in the settings core/agrigate.h describes; drivers() lists the drivers. same: {"robot-1": "t4c.101"},
+    the machines that two of them know, also as there. refresh: seconds between reads of what a source
+    does not tell by itself. recording: a list that gets every answer, logins and
     passwords left out (to see what a real server says).
 
     `with Farm(...) as farm:` waits until every source was read, or failed (sources() says which).
     Farm(...) by itself does not: it is read meanwhile, until close()."""
 
-    def __init__(self, sources: list[dict], name: str = "", version: str = "", refresh: int = 300, recording: list | None = None):
+    def __init__(self, sources: list[dict], name: str = "", version: str = "", refresh: int = 300, recording: list | None = None,
+                 same: dict[str, str] | None = None):
         names = [f"{s['driver']} {s.get('address') or ''}".strip() for s in sources]
         sources = [{"memory": links.kept(n).get("memory"), **s} for n, s in zip(names, sources)]
-        settings = {"name": name, "version": version, "refreshSeconds": refresh, "sources": sources}
+        settings = {"name": name, "version": version, "refreshSeconds": refresh, "sources": sources, "same": same or {}}
         error = ctypes.c_void_p()
         self._core = lib().agrigate_open(json.dumps(settings).encode(), ctypes.byref(error))
         if not self._core:
@@ -168,7 +170,7 @@ class Farm(Api):
 
     @staticmethod
     def at(url: str, token: str = "") -> Api:
-        """A farm that another program reads: the farm service at `url` (http://host:port)."""
+        """A farm that is read elsewhere, by the app on a computer say, at `url` (http://host:port)."""
         return Elsewhere(url, token)
 
     def _tell(self, source: int):
@@ -222,7 +224,7 @@ class Farm(Api):
 
 
 class Elsewhere(Api):
-    """A farm service on the network."""
+    """An Agrigate on the network."""
 
     def __init__(self, url: str, token: str):
         self._url, self._headers = url.rstrip("/"), {"Authorization": "Bearer " + token} if token else {}

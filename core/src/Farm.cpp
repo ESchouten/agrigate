@@ -20,6 +20,8 @@ Answer refuse(int status, const char* error, const std::string& message) {
   return {status, Json::object({{"error", error}, {"message", message}})};
 }
 
+Answer noMachine(const std::string& key) { return refuse(404, "notFound", "no machine with the id '" + key + "', nor just one with that name"); }
+
 std::string unescape(const std::string& text) {   // %20
   std::string o;
   for (size_t i = 0; i < text.size(); i++) {
@@ -78,6 +80,7 @@ std::unique_ptr<Farm> Farm::open(const std::string& text, std::string& error) {
   farm->name_ = settings["name"].str();
   farm->version_ = settings["version"].str();
   farm->keep_ = (size_t)std::max(0.0, settings["keepEvents"].num((double)farm->keep_));
+  for (const auto& machine : settings["same"].members()) farm->same_[machine.first] = machine.second.str();
   for (const Json& s : settings["sources"].items()) {
     const auto& all = drivers();
     const auto driver = std::find_if(all.begin(), all.end(), [&s](const Driver* d) { return s["driver"].str() == d->id; });
@@ -92,6 +95,10 @@ std::unique_ptr<Farm> Farm::open(const std::string& text, std::string& error) {
     own.password = s["password"].str();
     own.name = s["name"].str();
     own.id = s["id"].str();
+    if (farm->source(own.id) || own.id.find('.') != std::string::npos) {   // its machines' ids would not be theirs alone
+      error = "the id '" + own.id + "' is another source's too, or has a '.' in it";
+      return nullptr;
+    }
     for (int n = 1; own.id.empty() || farm->source(own.id); n++) own.id = (*driver)->id + (n > 1 ? "-" + std::to_string(n) : "");
     own.refreshMs = refreshMs(s, settings);
     for (const auto& route : s["routes"].members()) own.routes[route.first] = route.second.str();
@@ -209,10 +216,9 @@ const Farm::Part* Farm::View::place() const {
 
 std::vector<Farm::View> Farm::view() const {
   std::vector<View> all;
-  // what is a machine itself first: its own address stays the machine's id, whatever a server calls it
-  for (const bool itself : {true, false}) {
+  for (const bool itself : {true, false}) {   // what a machine says itself goes before what a server says of it
     for (const auto& s : sources_) {
-      if (s->isMachine() != itself) continue;
+      if ((s->driver.machine != Kind::Unknown) != itself) continue;
       std::vector<Part> parts;
       for (const Machine& m : s->machines) parts.push_back({s.get(), &m, nullptr});
       for (const Place& p : s->places.all) {
@@ -220,30 +226,31 @@ std::vector<Farm::View> Farm::view() const {
         if (same == parts.end()) parts.push_back({s.get(), nullptr, &p});
         else same->place = &p;
       }
-      const size_t others = all.size();
       for (const Part& p : parts) {
-        std::string name = p.machine ? p.machine->name : p.place->name;
-        if (name.empty()) name = s->settings.name;
-        const Kind kind = p.machine ? p.machine->kind : p.place->kind;
-        const auto same = std::find_if(all.begin(), all.begin() + (long)others, [&](const View& v) { return !name.empty() && v.name == name && v.kind == kind; });
-        if (same != all.begin() + (long)others) {
-          same->parts.push_back(p);
-          continue;
-        }
-        std::string id = p.id();
-        if (std::any_of(all.begin(), all.end(), [&id](const View& v) { return v.id == id; })) id += "@" + s->settings.id;
-        all.push_back({id, name.empty() ? id : name, kind, {p}});
+        std::string id = itself ? s->settings.id : s->settings.id + "." + p.id();
+        if (const auto known = same_.find(id); known != same_.end()) id = known->second;
+        auto v = std::find_if(all.begin(), all.end(), [&id](const View& other) { return other.id == id; });
+        if (v == all.end()) v = all.insert(v, {id, "", p.machine ? p.machine->kind : p.place->kind, {}});
+        v->parts.push_back(p);
+        if (v->name.empty()) v->name = p.machine ? p.machine->name : p.place->name;
+        if (v->name.empty() && !s->settings.name.empty()) v->name = s->settings.name + (parts.size() > 1 ? " " + p.id() : "");
       }
     }
+  }
+  for (View& v : all) {   // that nobody gave a name
+    const Driver& driver = v.parts.front().source->driver;
+    if (v.name.empty()) v.name = driver.machine == Kind::Unknown ? v.parts.front().id() : driver.name;
   }
   return all;
 }
 
 const Farm::View* Farm::named(const std::vector<View>& machines, const std::string& key) {
-  for (const bool byId : {true, false})
-    for (const View& v : machines)
-      if (byId ? v.id == key : v.name == key || std::any_of(v.parts.begin(), v.parts.end(), [&key](const Part& p) { return p.id() == key; })) return &v;
-  return nullptr;
+  const View* found = nullptr;
+  for (const View& v : machines) {
+    if (v.id == key) return &v;
+    if (v.name == key) found = std::count_if(machines.begin(), machines.end(), [&key](const View& other) { return other.name == key; }) == 1 ? &v : nullptr;
+  }
+  return found;
 }
 
 /** Her herd record: by the responder she was read by, else by her number. */
@@ -278,7 +285,10 @@ Json Farm::machineJson(const View& v) const {
   for (const Part& p : v.parts) {
     if (p.machine) {
       if (m.group.empty()) m.group = p.machine->group;
-      if (m.stateRaw.empty()) {
+      if (m.language.empty()) m.language = p.machine->language;
+      if (m.asks.empty()) m.asks = p.machine->asks;
+      if (!m.batteryVolt) m.batteryVolt = p.machine->batteryVolt;
+      if (m.state == State::Unknown && m.stateRaw.empty()) {
         m.state = p.machine->state;
         m.stateRaw = p.machine->stateRaw;
         m.stateSince = p.machine->stateSince;
@@ -286,7 +296,7 @@ Json Farm::machineJson(const View& v) const {
       m.lastVisit = std::max(m.lastVisit, p.machine->lastVisit);
       m.alarms.insert(m.alarms.end(), p.machine->alarms.begin(), p.machine->alarms.end());
       if (!m.milking) m.milking = p.machine->milking;
-      if (!m.cleaning) m.cleaning = p.machine->cleaning;
+      if (!m.driving) m.driving = p.machine->driving;
       if (m.can.empty()) m.can = p.machine->can;
       if (!m.running) m.running = p.machine->running;
       if (!m.lastCommand) m.lastCommand = p.machine->lastCommand;
@@ -314,9 +324,10 @@ Json Farm::machineJson(const View& v) const {
   for (const std::string& word : m.can) can.add(word);
   return Json::object({
       {"id", v.id}, {"name", v.name}, {"kind", name(v.kind)}, {"group", known(m.group)}, {"online", online}, {"updated", timeJson(updated)},
-      {"state", name(m.state)}, {"stateRaw", known(m.stateRaw)}, {"stateSince", timeJson(m.stateSince)}, {"alarms", alarms},
+      {"state", name(m.state)}, {"stateRaw", known(m.stateRaw)}, {"stateSince", timeJson(m.stateSince)}, {"language", known(m.language)},
+      {"alarms", alarms}, {"asks", known(m.asks)}, {"batteryVolt", m.batteryVolt},
       {"identifies", place != nullptr}, {"animal", animal}, {"visitSince", timeJson(visitSince)}, {"lastVisit", timeJson(m.lastVisit)},
-      {"milking", m.milking ? json(*m.milking) : Json()}, {"cleaning", m.cleaning ? json(*m.cleaning) : Json()}, {"can", can},
+      {"milking", m.milking ? json(*m.milking) : Json()}, {"driving", m.driving ? json(*m.driving) : Json()}, {"can", can},
       {"running", m.running ? json(*m.running) : Json()}, {"lastCommand", m.lastCommand ? json(*m.lastCommand) : Json()}, {"sources", sources}});
 }
 
@@ -382,7 +393,7 @@ Answer Farm::read(const std::string& what, const std::string& key) const {
     const std::vector<View> machines = view();
     if (!list) {
       const View* v = named(machines, key);
-      return v ? Answer{200, tagged(machineJson(*v))} : refuse(404, "notFound", "no machine '" + key + "'");
+      return v ? Answer{200, tagged(machineJson(*v))} : noMachine(key);
     }
     Json all = Json::array();
     for (const View& v : machines) all.add(machineJson(v));
@@ -481,7 +492,7 @@ Farm::Question Farm::question(const std::string& method, const std::string& targ
       Json all = Json::array();
       for (const Driver* d : drivers())
         all.add(Json::object({{"id", d->id}, {"name", d->name}, {"reads", readsJson(d->reads)}, {"over", d->over}, {"port", d->port ? Json(d->port) : Json()},
-                              {"address", findsItself(*d) ? "optional" : "required"}, {"login", d->login}, {"setup", d->setup},
+                              {"address", findsItself(*d) ? "optional" : "required"}, {"login", d->login}, {"machine", d->machine == Kind::Unknown ? Json() : Json(name(d->machine))}, {"setup", d->setup},
                               {"bluetooth", d->bluetooth ? d->bluetooth() : Json()}}));
       return at({200, Json::object({{"drivers", all}})});
     }
@@ -512,7 +523,7 @@ Farm::Question Farm::command(const std::string& machine, const std::string& meth
   if (stopping_) return at(refuse(503, "closed", "the farm is closed"));
   const std::vector<View> machines = view();
   const View* v = named(machines, machine);
-  if (!v) return at(refuse(404, "notFound", "no machine '" + machine + "'"));
+  if (!v) return at(noMachine(machine));
   const auto part = std::find_if(v->parts.begin(), v->parts.end(), [](const Part& p) { return p.machine && !p.machine->can.empty(); });
   if (part == v->parts.end()) return at(refuse(400, "unsupported", v->name + " can only be read"));
   Source& s = *part->source;

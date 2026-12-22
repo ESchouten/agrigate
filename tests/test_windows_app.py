@@ -32,7 +32,7 @@ TMP = Path(tempfile.mkdtemp())
 LOCAL, ROAMING = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["APPDATA"])
 APP, OLD = LOCAL / "AgrigateClean", LOCAL / "AgrigateFarm"
 EXE, OLD_EXE = APP / "current" / "Agrigate Clean.exe", OLD / "current" / "agrigate-farm.exe"
-KEPT, OLD_SETTINGS = Path.home() / ".config" / "agrigate-clean", ROAMING / "Agrigate Farm" / "farm_server.json"
+KEPT, OLD_SETTINGS = Path.home() / ".config" / "agrigate", ROAMING / "Agrigate Farm" / "farm_server.json"
 RUN = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"
 
 

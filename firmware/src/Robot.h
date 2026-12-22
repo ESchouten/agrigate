@@ -1,4 +1,4 @@
-// The robot this device is for. It runs the same core as the apps and the farm service (core/agrigate.h):
+// The robot this device is for. It runs the same core as the app (core/agrigate.h):
 // a farm of one robot, here with the ESP32's Bluetooth under it. The buttons, the screens and the API
 // over wifi (ApiServer.h) all ask that farm, in the API's own words (api/openapi.yaml).
 #pragma once

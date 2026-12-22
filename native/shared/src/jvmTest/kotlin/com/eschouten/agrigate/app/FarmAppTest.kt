@@ -44,9 +44,9 @@ class FarmAppTest {
     val o = app.command("robot", "refresh")
     assertEquals(Outcome("read", message = "Status bijgewerkt"), o)
     val m = app.state.value.robot
-    assertEquals(true, m.cleaning?.schedule)
-    assertEquals("21:00", m.cleaning?.nextRun)
-    assertEquals(13.5, m.cleaning?.batteryVolt)
+    assertEquals(true, m.driving?.schedule)
+    assertEquals("21:00", m.driving?.nextRun)
+    assertEquals(13.5, m.batteryVolt)
     assertEquals(MachineState.Idle, m.state)
     assertTrue(app.state.value.log.isEmpty())
     app.close()
@@ -80,7 +80,7 @@ class FarmAppTest {
       app.front(true)
       val o = app.command("robot", "routes/A/button")
       assertEquals("stopped", o.done, o.message)
-      assertEquals("finishRoute", app.state.value.robot.cleaning?.asks)
+      assertEquals("finishRoute", app.state.value.robot.asks)
       assertEquals(LogKind.Stopped, app.state.value.log.first().kind)
       if (answer != null) assertEquals(message, app.command("robot", "answer/$answer").message)
       app.close()
@@ -126,9 +126,9 @@ class FarmAppTest {
     val app = simulated(simulator("--schedule", "on"))
     app.front(true)   // one connection for both
     assertEquals("Tijdpad staat UIT", app.command("robot", "schedule/off").message)
-    assertEquals(false, app.state.value.robot.cleaning?.schedule)
+    assertEquals(false, app.state.value.robot.driving?.schedule)
     assertEquals("Tijdpad staat AAN", app.command("robot", "schedule/on").message)
-    assertEquals(true, app.state.value.robot.cleaning?.schedule)
+    assertEquals(true, app.state.value.robot.driving?.schedule)
     assertEquals(listOf(LogKind.Schedule, LogKind.Schedule), app.state.value.log.map { it.kind })
     app.close()
   }
@@ -163,7 +163,7 @@ class FarmAppTest {
 
     val again = simulator("--version", images)
     val next = FarmApp(app.host.let { DeviceHost(it.platform, again) }, store)
-    assertEquals(true, next.state.value.robot.cleaning?.schedule)   // as it was, before it is asked
+    assertEquals(true, next.state.value.robot.driving?.schedule)   // as it was, before it is asked
     assertFalse(next.state.value.robot.online)
     assertTrue(next.command("robot", "refresh").ok)
     next.close()
@@ -178,7 +178,7 @@ class FarmAppTest {
     assertEquals(503, app.call("GET", "/api", "").status)
     app.change { it.copy(alwaysOn = true) }
     assertEquals(200, app.call("GET", "/api", "").status)
-    app.until { machine("robot")?.cleaning?.schedule == true }   // the robot is asked by itself too
+    app.until { machine("robot")?.driving?.schedule == true }   // the robot is asked by itself too
     app.close()
     assertEquals(503, app.call("GET", "/api", "").status)
   }
@@ -247,7 +247,7 @@ class FarmAppTest {
     assertTrue(app.command("robot", "schedule/off").ok)
     before.await()
     val seen = mutableSetOf<Boolean?>()
-    val following = launch(Dispatchers.Default) { app.state.collect { seen += it.robot.cleaning?.schedule } }
+    val following = launch(Dispatchers.Default) { app.state.collect { seen += it.robot.driving?.schedule } }
     after.complete(Unit)
     delay(300)
     following.cancel()
@@ -258,7 +258,7 @@ class FarmAppTest {
   @Test fun theRoutesAreRead() = runBlocking {
     val app = simulated(simulator("--schedule", "off"))
     assertEquals("Routes gelezen", app.command("robot", "routes/read").message)
-    assertEquals(4, app.state.value.robot.cleaning!!.routes.count { it.runs != null })
+    assertEquals(4, app.state.value.robot.driving!!.routes.count { it.runs != null })
     app.close()
   }
 }

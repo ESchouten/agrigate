@@ -103,7 +103,7 @@ with JSON in it, names with a capital:
 | Call | For |
 |---|---|
 | `GET /api/Location/GetLocations?locationType=1` | The robots (one place each) and their current milking (`currentMilkRecordingId`) |
-| `GET /api/Milking/GetMilkRecording?id=` | That milking: the cow (`animal.animalNumber`, `name`), `milkingStartTime`, `merlinDecision`, `isFinished`. Its `tags` are empty on a real server, so there is no responder here: the farm service finds the cow by her number |
+| `GET /api/Milking/GetMilkRecording?id=` | That milking: the cow (`animal.animalNumber`, `name`), `milkingStartTime`, `merlinDecision`, `isFinished`. Its `tags` are empty on a real server, so there is no responder here: Agrigate finds the cow by her number |
 
 Once at the start and once on a new connection, for what was so before it. And every read when the
 server does not tell (no connection, a host that does not listen): then a read gives what happened

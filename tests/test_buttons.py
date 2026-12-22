@@ -284,7 +284,7 @@ def test_the_wifi_is_typed_with_three_buttons():
         assert m.settings()["wssid"] == "Stal" and m.settings()["wpass"] == "ab"
         until(lambda: api(m, "GET", "/api")[0] == 200)
         choose(m, "Wifi Stal", down=1)
-        m.shows("Scan dit met je telefoon", "agrigate-clean")
+        m.shows("Scan dit met je telefoon", "agrigate")
 
 
 def test_wps():
@@ -332,9 +332,9 @@ def test_the_api():
     with on_wifi() as m:
         ready(m)
         until(lambda: api(m, "GET", "/api")[0] == 200)
-        assert api(m, "GET", "/api")[1]["name"] == "agrigate-clean-1a2b"
+        assert api(m, "GET", "/api")[1]["name"] == "agrigate-1a2b"
         (robot,) = api(m, "GET", "/api/machines")[1]["machines"]
-        assert robot["id"] == "robot-1a2b" and robot["name"] == "Barn" and robot["cleaning"]["schedule"] is True and "manual" in robot["can"]
+        assert robot["id"] == "robot-1a2b" and robot["name"] == "Barn" and robot["driving"]["schedule"] is True and "manual" in robot["can"]
         at = "/api/machines/robot-1a2b"
         tag = api(m, "GET", at)[1]["tag"]
         # what five phones wait for, all at once, while another one starts a route
@@ -351,7 +351,7 @@ def test_the_api():
         m.shows("Route A gestart")
         assert api(m, "POST", at + "/routes/B/start")[1]["error"] == "busy"
         m.shows("De robot is bezig")
-        assert api(m, "POST", at + "/stop")[1]["machine"]["cleaning"]["asks"] == "finishRoute"
+        assert api(m, "POST", at + "/stop")[1]["machine"]["asks"] == "finishRoute"
         m.shows("Route afmaken?", "Antwoord geven")
         assert api(m, "POST", at + "/answer/no")[1]["done"] == "ended"
         m.shows("Route afgebroken")
@@ -371,12 +371,12 @@ def test_the_app_through_the_buttons():
         until(lambda: api(m, "GET", "/api")[0] == 200)
         with Farm([{"driver": "agrigate", "address": f"127.0.0.1:{m.port}", "password": "4321"}]) as app:
             (robot,) = app.machines()
-            assert robot["name"] == "Barn" and robot["online"] and robot["cleaning"]["nextRun"] == "21:00"
+            assert robot["name"] == "Barn" and robot["online"] and robot["driving"]["nextRun"] == "21:00"
             assert app.start(robot["id"], "A")["state"] == "working"
             m.shows("Route A gestart")
-            assert app.stop("Barn")["cleaning"]["asks"] == "finishRoute"
+            assert app.stop("Barn")["asks"] == "finishRoute"
             m.shows("Antwoord geven")
-            assert app.answer("Barn", finish=False)["cleaning"]["asks"] is None
+            assert app.answer("Barn", finish=False)["asks"] is None
             app.command("Barn", "manual/on")
             assert m.barn.robot.mode == "manual" and app.panel("Barn")["state"] == "open"
             app.command("Barn", "panel/startStop/down")
