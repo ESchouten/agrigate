@@ -181,6 +181,26 @@ class ScreensTest {
     page("home")
   }
 
+  @Test fun drivingByHand() = start("setup=done") {
+    page("home") { has("screen-by-hand") }.row("screen-by-hand").press()
+    val closed = panel { connect != null }
+    assertEquals(listOf("Left", "Direction", "Right", "Hold to drive"), closed.keys.flatten().map { it.label })
+    assertTrue(closed.keys.flatten().none { it.enabled } && closed.more?.enabled == false)
+    closed.connect!!.tap()
+    var live = panel { more?.enabled == true }   // with its schedule off, past the robot's own question
+    assertEquals(listOf("Off", "Forward", "Off"), live.cells.map { it.value })
+    live.keys.flatten().first { it.testId == "hand-left" }.run { hold(true); hold(false) }
+    live = panel { cells.first().value == "On" }
+    live.more!!.tap()
+    live = panel { more == null }
+    assertEquals(listOf(true, false, true, true), live.keys.flatten().map { it.enabled })   // no direction there
+    live.keys.flatten().first { it.testId == "hand-right" }.run { hold(true); hold(false) }
+    panel { cells.last().value == "Here" }.disconnect!!.tap()
+    panel { connect?.enabled == true }
+    shell.back()
+    page("home") { header!!.facts.first { it.testId == "fact-planning" }.value == "On" }   // as it was
+  }
+
   @Test fun theSettingsAndTheLogbook() = start("setup=done") {
     page("home") { has("route-A") }.press("home-settings")
     page("settings").row("row-logbook").press()

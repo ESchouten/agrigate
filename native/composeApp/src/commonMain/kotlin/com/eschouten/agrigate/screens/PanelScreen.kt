@@ -88,8 +88,9 @@ fun PanelScreen(v: PanelView, back: () -> Unit) {
       Lcd(v)
       if (v.cells.isNotEmpty()) Row(Modifier.padding(top = Space.m)) { for (cell in v.cells) CellView(cell, Modifier.weight(1f)) }
       Column(Modifier.padding(vertical = Space.l)) {
-        for (row in v.keys) Row { for (key in row) Key(key, Modifier.weight(1f)) }
+        for (row in v.keys) Row { for (key in row) Key(key, row.size, Modifier.weight(1f)) }
       }
+      v.more?.let { ActionButton(it, Modifier.padding(bottom = Space.l)) }
       v.error?.let { NoteView(Note(Glyph.BluetoothOff, it, Tone.Error), Modifier.padding(bottom = Space.m)) }
       v.connect?.let { ActionButton(it.copy(glyph = Glyph.Bluetooth), Modifier.padding(bottom = Space.m)) }
       Row {
@@ -138,15 +139,15 @@ private fun CellView(cell: PanelCell, modifier: Modifier) {
   }
 }
 
-/** Down for as long as a finger is on it. */
+/** Down for as long as a finger is on it. One of [across] in its row: all rows are as high. */
 @Composable
-private fun Key(k: PanelKey, modifier: Modifier) {
+private fun Key(k: PanelKey, across: Int, modifier: Modifier) {
   val shape = RoundedCornerShape(Radii.m)
   val haptic = LocalHapticFeedback.current
   var pressed by remember { mutableStateOf(false) }
   val hold by rememberUpdatedState(k.hold)
   Box(
-    modifier.padding(5.dp).aspectRatio(1.25f).alpha(if (k.enabled) 1f else 0.45f).shadow(6.dp, shape).clip(shape)
+    modifier.padding(5.dp).aspectRatio(1.25f * 3 / across).alpha(if (k.enabled) 1f else 0.45f).shadow(6.dp, shape).clip(shape)
       .background(Brush.verticalGradient(listOf(Color(0xFFD8283F), Brand.red, Brand.redDeep)))
       .pointerInput(k.enabled) {
         if (k.enabled) detectTapGestures(onPress = {
@@ -188,5 +189,5 @@ private fun Face(k: PanelKey) = when (val key = k.testId.removePrefix("key-")) {
   }
   "prog" -> Icon(Icons.AutoMirrored.Rounded.List, null, Modifier.size(36.dp), tint = Color.White)
   "enter" -> Icon(Icons.AutoMirrored.Rounded.KeyboardReturn, null, Modifier.size(36.dp), tint = Color.White)
-  else -> Text(k.label, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+  else -> Text(k.label, Modifier.padding(horizontal = Space.xs), Color.White, autoSize = TextAutoSize.StepBased(11.sp, 18.sp), fontWeight = FontWeight.ExtraBold, maxLines = 1)
 }

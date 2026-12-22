@@ -203,6 +203,22 @@ final class ScenarioTests: XCTestCase {
     waitFor("home")
   }
 
+  func test_drive_by_hand() {
+    launch("setup=done")
+    tapInList("screen-by-hand")
+    tap("panel-connect")
+    waitText("manual-left", "Off")
+    wait(waitFor("panel-charger"), "isEnabled == true")
+    tap("hand-left")
+    waitText("manual-left", "On")
+    tapInList("panel-charger")
+    waitText("charger-left", "Here")
+    tap("panel-disconnect")
+    waitFor("panel-connect")
+    back()
+    waitText("fact-planning", "On")
+  }
+
   func test_settings_language() {
     launch("setup=done", lang: "nl")
     tap("home-settings")
@@ -323,6 +339,14 @@ final class ScenarioTests: XCTestCase {
     waitFor("panel-disconnect")
     wait(waitFor("lcd"), "label != ''")
     shot("08-panel", lang)
+    app.terminate()
+    launch("setup=done", lang: lang)
+    tapInList("screen-by-hand")
+    tap("panel-connect")
+    wait(waitFor("panel-charger"), "isEnabled == true")
+    tap("hand-left")
+    waitText("manual-left", lang == "nl" ? "Aan" : "On")
+    shot("08-by-hand", lang)
     app.terminate()
     launch("setup=done farm=on", lang: lang)
     waitText("fact-machines", "4")

@@ -12,9 +12,10 @@ struct PanelScreen: View {
         if !v.cells.isEmpty { HStack(spacing: 10) { ForEach(v.cells, id: \.testId) { CellView(cell: $0) } } }
         VStack(spacing: 10) {
           ForEach(Array(v.keys.enumerated()), id: \.offset) { _, row in
-            HStack(spacing: 10) { ForEach(row, id: \.testId) { KeyView(k: $0) } }
+            HStack(spacing: 10) { ForEach(row, id: \.testId) { KeyView(k: $0, across: row.count) } }
           }
         }
+        if let a = v.more { ActionButton(a: a) }
         if let e = v.error {
           HStack(alignment: .top, spacing: Space.m) {
             Glyph.bluetoothoff.image.foregroundStyle(C.error)
@@ -106,9 +107,10 @@ private struct CellView: View {
 }
 
 /// Down for as long as a finger is on it. A press too quick to be drawn, or VoiceOver's, only calls the button's
-/// action: that one is sent here.
+/// action: that one is sent here. One of [across] in its row: all rows are as high.
 private struct KeyView: View {
   let k: Shared.PanelKey
+  let across: Int
   @State private var down = false
   @State private var up = Date.distantPast
 
@@ -119,9 +121,9 @@ private struct KeyView: View {
         hold(false)
       }
     } label: {
-      // A flexible shape has the key's size (a third of the row, 1.25 : 1) and the face sits on it: aspectRatio on the
+      // A flexible shape has the key's size (three in a row: 1.25 : 1) and the face sits on it: aspectRatio on the
       // face itself makes every key as small as its icon in a ScrollView.
-      Color.clear.aspectRatio(1.25, contentMode: .fit).frame(maxWidth: .infinity).overlay(face).contentShape(Rectangle())
+      Color.clear.aspectRatio(1.25 * 3 / CGFloat(across), contentMode: .fit).frame(maxWidth: .infinity).overlay(face).contentShape(Rectangle())
         .background(LinearGradient(colors: [Color(hex: 0xD8283F), Brand.red, Brand.redDeep], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: Radii.m, style: .continuous))
         .shadow(color: .black.opacity(0.18), radius: 4, y: 3)
     }
@@ -164,7 +166,7 @@ private struct KeyView: View {
         }
       case "prog": Image(systemName: "list.bullet").font(.system(size: 28, weight: .semibold))
       case "enter": Image(systemName: "return").font(.system(size: 28, weight: .semibold))
-      default: Text(k.label).font(.system(size: 24, weight: .heavy))
+      default: Text(k.label).font(.system(size: 18, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6)
       }
     }
     .foregroundStyle(.white)

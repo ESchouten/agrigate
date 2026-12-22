@@ -21,6 +21,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -184,6 +185,26 @@ class FarmAppTest {
     val seen = robot.saw()
     val events = seen.getValue("drive").jsonArray.map { it.jsonPrimitive.int }   // 0 down, 1 still, 7 up
     assertTrue(events.first() == 0 && events.last() == 7 && events.count { it == 1 } > 3 && events.count { it != 1 } == 2, events.toString())
+  }
+
+  /** Its screen for that opens while the panel is looked at; done with it, the schedule is on as it was. */
+  @Test fun drivingByHand() = runBlocking {
+    val robot = simulator()
+    val app = simulated(robot)
+    app.front(true)
+    app.until { machine("robot") != null }
+    app.using(app.state.value.connection("robot")) { farm ->
+      val id = app.state.value.robot.id
+      coroutineScope {
+        val on = async { farm.command(id, "manual/on").done }
+        var panel = farm.panel(id, "", 5)
+        while (panel.manual == null) panel = farm.panel(id, panel.tag, 5)
+        assertEquals("manualOn", on.await())
+      }
+      assertEquals("manualOff", farm.command(id, "manual/off").done)
+    }
+    app.close()
+    assertEquals("true", robot.saw().word("planning"))
   }
 
   @Test fun theRoutesAreRead() = runBlocking {

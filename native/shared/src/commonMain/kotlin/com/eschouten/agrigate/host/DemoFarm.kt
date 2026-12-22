@@ -209,15 +209,17 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
   data class Seen(val at: String? = null, val schedule: Boolean? = null, val screen: String = "", val runs: Boolean = false)
 
   private val english = (words["lang"] ?: tr.code) == "en"
+  private val language = if (english) "en" else "nl"
   private val pause = words["delay"]?.toLongOrNull() ?: 250L
   private var planning = words["planning"] != "off"
-  private var mode = words["mode"] ?: "home"   // home, menu, main, safety, manual, driving, question, abort
-  private var resume = false                   // the schedule comes back on after the route
+  private var mode = words["mode"] ?: "home"   // home, menu, main, safety, manual, charger, driving, question, abort
+  private var resume = false                   // the schedule comes back on after the route, or driving by hand
   private var route = 0
   private var item = 3
   private var left = false
   private var right = false
   private var forward = true
+  private var chargerLeft = true
   private val one = Mutex()
   private var cancelled = false
   private var open = false
@@ -232,10 +234,10 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
     return Machine(
       machineId(c), c.name.ifEmpty { machineId(c) }, MachineKind.ManureRobot, online = s.at != null, updated = s.at,
       state = when (s.screen) { "" -> MachineState.Unknown; "driving" -> MachineState.Working; "abort" -> MachineState.Assistance; else -> MachineState.Idle },
-      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "panel"), running = running.value, sources = listOf(KnownBy(c.id, machineId(c))),
+      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"), running = running.value, sources = listOf(KnownBy(c.id, machineId(c))),
       cleaning = Cleaning(
         s.schedule, if (s.at == null) null else "21:00", if (s.screen == "driving") "1" else null, if (s.screen == "driving") "WANDVOLG_DST" else null,
-        if (s.at == null) null else 13.5, if (s.screen == "abort") "finishRoute" else null,
+        if (s.at == null) null else 13.5, if (s.screen == "abort") "finishRoute" else null, if (s.at == null) null else language,
         RUNS.mapIndexed { i, runs -> ("ABCD"[i].toString()).let { Route(it, c.routes[it], if (s.runs) runs.filter(Char::isDigit).toList().joinToString(" ") else null) } },
       ),
     )
@@ -298,6 +300,24 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
         if (mode == "home") planning = false
         if (mode == "home") "ended" else "continued"
       }
+      what == "manual/off" -> {
+        if (mode == "manual" || mode == "charger") {
+          mode = "home"
+          planning = resume
+        }
+        "manualOff"
+      }
+      parts[0] == "manual" -> {
+        val byHand = mode == "manual" || mode == "charger"
+        busyUnless(mode == "home" || mode == "abort" || byHand)
+        if (!byHand) {
+          resume = planning && mode == "home"
+          planning = false
+          step("menu")
+        }
+        mode = if (parts[1] == "charger") "charger" else "manual"
+        if (mode == "charger") "charger" else "manualOn"
+      }
       what == "routes/read" -> {
         step("menu")
         seen.update { it.copy(runs = true) }
@@ -336,8 +356,9 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
   fun panel(): Panel {
     look()
     val p = Panel(
-      open, null, screen(), when (mode) { "menu" -> "${"ABCD"[route]} ->  ${RUNS[route]}"; "main" -> main()[item]; else -> null }, if (english) "en" else "nl",
+      open, null, screen(), when (mode) { "menu" -> "${"ABCD"[route]} ->  ${RUNS[route]}"; "main" -> main()[item]; else -> null }, language,
       listOf("soft1", "soft2", "soft3", "up", "startStop", "back", "down", "prog", "enter"), if (mode == "manual") Panel.Manual(left, right, forward) else null,
+      if (mode == "charger") Panel.Charger(chargerLeft, !chargerLeft, 13.5, 0.1) else null,
     )
     return p.copy(tag = p.hashCode().toUInt().toString(16))
   }
@@ -352,6 +373,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
     "menu" -> t("HANDM. ROUTE", "MANUAL ROUTE") + RUNS.mapIndexed { i, runs -> "\n${"ABCD"[i]} ->  $runs" }.joinToString("") + "\nReset Save >"
     "safety" -> t("VEILIGHEIDWAARSCHUW.\nHandmatige bediening\nis alleen toegestaan\nmet zicht op het\nvoertuig. Bevestig?\nJa Nee", "SAFETY WARNING\nManual operation is\npermitted only with a\nclear overview of the\nvehicle. Confirm?\nYes No")
     "manual" -> t("HANDBEDIENING", "MANUAL CONTROL") + "\nL R"
+    "charger" -> t("HANDM. LADER", "MANUAL CHARGER") + "\n13.5 V\n0.1 A\nL R"
     "question" -> t("HANDM. ROUTE\nTijdpad na rijden\nroute aanzetten?\nJa Nee", "MANUAL ROUTE\nTimepath on after\ndriving route?\nYes No")
     "abort" -> t("ROUTE GESTOPT\nRoute stop gezet:\nroute afmaken?\nHAND\nJa Pauze Nee", "ROUTE STOPPED\nRoute stopped:\nfinish route?\nHAND\nYes Pause No")
     else -> t("ROUTE->TIJDPAD\nRoute  : 1\nRitnr  : 11\nActie  : WANDVOLG_DST", "ROUTE->TIMEPATH\nRoute  : 1\nRunnr  : 11\nAction : WANDVOLG_DST")
@@ -386,7 +408,12 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
         "soft1" -> left = !left
         "soft2" -> forward = !forward
         "soft3" -> right = !right
+        "enter" -> mode = "charger"
         "back" -> mode = "menu"
+      }
+      "charger" -> when (key) {
+        "soft1", "soft3" -> chargerLeft = key == "soft1"
+        "back" -> mode = "manual"
       }
       "question" -> if (key == "soft1" || key == "soft3") {
         resume = key == "soft1"
