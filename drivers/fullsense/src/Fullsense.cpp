@@ -436,6 +436,6 @@ class Fullsense : public HttpSource {
 
 }  // namespace
 
-extern const Driver fullsense{"fullsense", "FULLSENSE", {Machines, Animals, Presence}, "http", 12080, "user", Kind::Unknown, true, make<Fullsense>};
+extern const Driver fullsense{"fullsense", "Fullwood FULLSENSE", {Machines, Animals, Presence}, "http", 12080, "user", Kind::Unknown, true, make<Fullsense>};
 
 }  // namespace agrigate

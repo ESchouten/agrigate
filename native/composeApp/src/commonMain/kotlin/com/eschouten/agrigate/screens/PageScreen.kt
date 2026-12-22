@@ -223,7 +223,7 @@ private fun PillView(p: Pill) {
         else -> Dot(when (p.tone) { Tone.Ok -> Color(0xFF7EF0A6); Tone.Warn -> Color(0xFFFFD27A); else -> Color.White.copy(alpha = 0.6f) })
       }
       Text(p.text, Modifier.padding(start = Space.s).weight(1f, fill = false), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-      if (p.tap != null) Icon(Glyph.Refresh.icon, tr.readAgain, Modifier.padding(start = 6.dp).size(15.dp))
+      if (p.tap != null) Icon(Glyph.Refresh.icon, tr.refreshAll, Modifier.padding(start = 6.dp).size(15.dp))
     }
   }
 }

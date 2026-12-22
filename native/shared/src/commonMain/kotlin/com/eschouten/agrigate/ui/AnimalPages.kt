@@ -35,7 +35,7 @@ internal fun Shell.animalsPage(s: FarmState, u: Ui): Page {
     listOf(
       Field("search", tr.searchAnimal, u.search, Field.Kind.Search) { text -> ui.update { it.copy(search = text) } },
       if (found.isEmpty()) Empty(Glyph.Search, tr.noAnimalFound, "", "animals-empty")
-      else Rows(if (words.isEmpty()) tr.herdOf(found.size) else tr.foundOf(found.size), found.map { animalRow(s, u, it, it.at?.name.orEmpty()) }),
+      else Rows(if (words.isEmpty()) tr.herdOf(found.size) else tr.foundOf(found.size), found.map { animalRow(s, u, it, it.at?.let { at -> title(at.id, at.name, at.kind) }.orEmpty()) }),
     ),
   )
 }
@@ -47,7 +47,7 @@ internal fun Shell.animalPage(s: FarmState, u: Ui, a: Animal, now: Long): Page {
   val at = a.at?.let { at -> s.machines.firstOrNull { it.id == at.id } }
   val sections = listOf(
     Rows(tr.seen, listOfNotNull(a.at?.let { place ->
-      Row("at", place.name, moment(place.since)?.let { Fmt.whenText(it, now) }.orEmpty(), glyph = glyph(place.kind), tap = at?.let { { open(u, Screen.OfMachine(s.ref(it))) } })
+      Row("at", title(place.id, place.name, place.kind), moment(place.since)?.let { Fmt.whenText(it, now) }.orEmpty(), glyph = glyph(place.kind), tap = at?.let { { open(u, Screen.OfMachine(s.ref(it))) } })
     }), cards = true),
     Rows(tr.milkAndCalving, listOfNotNull(
       row("production", tr.status, tr.production(a.production).takeIf { a.production != "unknown" }), row("lactation", tr.lactation, a.lactation?.let { Fmt.number(it) }),
