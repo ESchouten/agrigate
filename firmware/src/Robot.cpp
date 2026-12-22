@@ -2,19 +2,22 @@
 
 #include <Arduino.h>
 #include <esp_pthread.h>
-#include <sys/time.h>
 
 #include <atomic>
 #include <cstring>
 #include <mutex>
+#include <utility>
 
 #include "BtLink.h"
+#include "Bytes.h"
 #include "Config.h"
 #include "Json.h"
 #include "Log.h"
+#include "Moment.h"
 #include "WifiLink.h"
 
 using agrigate::Json;
+using agrigate::clockMs;
 
 namespace agrigate {
 extern const Driver discovery;
@@ -25,8 +28,6 @@ const std::vector<const Driver*>& drivers() {
 }
 }  // namespace agrigate
 
-extern const char* const kVersion;   // main.cpp
-
 namespace robot {
 
 std::function<void()> beat = [] {};
@@ -36,19 +37,13 @@ static std::shared_ptr<agrigate::Farm> farm;   // null while it is off
 static std::atomic<bool> running{false};
 static std::atomic<bool> line{false};    // there is a connection, or one is being made
 
-static int64_t clockMs() {
-  timeval t;
-  gettimeofday(&t, nullptr);
-  return t.tv_sec * 1000LL + t.tv_usec / 1000;
-}
-
 static std::shared_ptr<agrigate::Farm> now() {
   std::lock_guard<std::mutex> lock(mutex);
   return farm;
 }
 
 // ---- what the core gives to keep: all of it in memory that a crash or restart does not wipe, as it
-// holds what the robot is owed; what stays true for months in the flash too
+// holds what the robot is owed; what is lasting in the flash too, that wears when it is written often
 
 struct Kept {
   static constexpr uint32_t kMagic = 0x4b455054;
@@ -71,24 +66,18 @@ struct Kept {
   std::string get() const { return magic == kMagic && size <= sizeof text && sum == sumOf(text, size) ? std::string(text, size) : ""; }
 };
 RTC_NOINIT_ATTR static Kept kept;
-static std::atomic<bool> owed{false};
 
 static void keep(const Json& memory) {
   kept.set(memory.dump());
-  owed = !memory["owedPlanning"].isNull();
-  Json lasting = Json::object({});
-  for (const char* what : {"image", "runs"})
-    if (!memory[what].isNull()) lasting.set(what, memory[what]);
-  configure([memory = lasting.dump()](Config& c) { c.memory = memory; });
+  configure([&memory](Config& c) { c.memory = memory["lasting"].dump(); });
+}
+
+static Json before() {
+  const std::string all = kept.get();
+  return all.empty() ? Json::object({{"lasting", Json::parse(config().memory)}}) : Json::parse(all);
 }
 
 // ---- carrying its bytes, as every host of the core does
-
-static std::string unhex(const std::string& hex) {
-  std::string bytes;
-  for (size_t i = 0; i + 1 < hex.size(); i += 2) bytes += (char)strtol(hex.substr(i, 2).c_str(), nullptr, 16);
-  return bytes;
-}
 
 static bool open(const Json& line) {
   const Config before = config();
@@ -112,15 +101,18 @@ static bool open(const Json& line) {
 /** What it does, into the log as it goes. */
 static void log() {
   static std::string what;
-  static size_t steps = 0;
+  static size_t done = 0;
+  static int64_t ended = 0;
   farm->look(0, [](const agrigate::Source& s) {
-    const auto& running = s.machines.front().running;
-    if ((running ? running->what : "") != what) {
-      what = running ? running->what : "";
-      steps = 0;
-      if (running) say("robot: %s", what.c_str());
+    const agrigate::Machine& m = s.machines.front();
+    if ((m.running ? m.running->what : "") != what) {
+      what = m.running ? m.running->what : "";
+      done = 0;
+      if (m.running) say("robot: %s", what.c_str());
     }
-    for (; running && steps < running->steps.size(); steps++) say("robot:   %s", running->steps[steps].c_str());
+    for (; m.running && done < m.running->done; done++) say("robot:   %s", m.running->steps[done].c_str());
+    if (m.lastCommand && std::exchange(ended, m.lastCommand->at) != m.lastCommand->at)
+      say("robot: %s: %s", m.lastCommand->what.c_str(), (m.lastCommand->error.empty() ? m.lastCommand->done : m.lastCommand->message).c_str());
   });
 }
 
@@ -153,7 +145,7 @@ static void carry(void*) {
       line = true;
       line = open(task["line"]);
     } else if (what == "send" && line) {
-      bt::write(unhex(task["hex"].str()));
+      bt::write(agrigate::unhex(task["hex"].str()).value_or(""));
     } else if (what == "close") {
       if (line) bt::close();
       line = false;
@@ -173,9 +165,7 @@ static std::string id() { return "robot-" + network::name().substr(network::name
 
 void on() {
   const Config c = config();
-  const std::string memory = kept.get().empty() ? c.memory : kept.get();
-  owed = !Json::parse(memory)["owedPlanning"].isNull();
-  Json source = Json::object({{"driver", agrigate::discovery.id}, {"id", id()}, {"name", c.name}, {"password", c.pin}, {"memory", Json::parse(memory)},
+  Json source = Json::object({{"driver", agrigate::discovery.id}, {"id", id()}, {"name", c.name}, {"password", c.pin}, {"memory", before()},
                               {"refreshSeconds", c.pin.empty() ? 0 : 900}});
   Json sources = Json::array();
   sources.add(std::move(source));
@@ -204,27 +194,10 @@ Json bluetooth() { return agrigate::discovery.bluetooth(); }
 
 // ---- asking
 
-static Did last;   // with the lock
-
 void ask(const std::string& method, const std::string& target, const std::string& body, std::function<void(const agrigate::Answer&)> then) {
   const auto it = now();
   if (!it) return then({503, Json::object({{"error", "closed"}, {"message", "The buttons are busy with their settings or an update."}})});
-  if (method == "GET" || target.find("/panel/") != std::string::npos) return it->ask(method, target, body, std::move(then));
-  it->ask(method, target, body, [target, t0 = millis(), then = std::move(then)](const agrigate::Answer& a) {
-    if (a.status == 202) return then(a);   // whoever asked did not want to wait for it
-    say("%s: %d %s", target.c_str(), a.status, (a.status < 300 ? a.body["done"] : a.body["message"]).str().c_str());
-    const size_t machine = target.find('/', strlen("/api/machines/"));   // what follows its id
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      last = {last.count + 1, machine == std::string::npos ? "" : target.substr(machine + 1), millis() - t0, a};
-    }
-    then(a);
-  });
-}
-
-Did did() {
-  std::lock_guard<std::mutex> lock(mutex);
-  return last;
+  it->ask(method, target, body, std::move(then));
 }
 
 std::string path(const std::string& what) { return "/api/machines/" + id() + "/" + what; }
@@ -248,7 +221,11 @@ int Seen::wait() const {
   return !at || age() < 0 || wait < 0 ? -1 : (int)(wait / 60000);
 }
 
-bool owes() { return owed; }
+bool owes() {
+  bool owes = false;
+  if (const auto it = now()) it->look(0, [&owes](const agrigate::Source& source) { owes = source.owes(); });
+  return owes;
+}
 bool connected() { return line; }
 
 }  // namespace robot

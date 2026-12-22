@@ -10,9 +10,6 @@
 #include "TextEditor.h"
 #include "Texts.h"
 
-/** The words on the screen: in the robot's language. */
-inline const Texts* tx = &kNl;
-
 namespace screens {
 
 // ---- the robot
@@ -29,7 +26,7 @@ struct Note {
   bool good = true;
 };
 void home(const robot::Seen& robot, const Note& note);
-/** The same screen gives the same text: for who draws it again when it changed. */
+/** The same text as long as that screen is the same: for who draws it again when it changed. */
 std::string homeText(const robot::Seen& robot, const Note& note);
 
 /** Any button cancels it, when it can be. */

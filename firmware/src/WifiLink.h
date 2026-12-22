@@ -8,7 +8,7 @@
 namespace network {
 
 /** "agrigate-clean-1a2b", with ".local" behind it on the network: a name of its own that never changes (the
- *  end of its address), so two never swap names after a restart (Erik 2026-11-16). */
+ *  end of its address), so two never swap names after a restart. */
 std::string name();
 bool up();
 
@@ -33,8 +33,7 @@ bool join(const std::string& name, const std::string& password);
 int wps(bool (*stop)(), std::string& name, std::string& password);
 
 /** As long as one of these is there the device does nothing else: the robot is let go, the API is off, and
- *  Bluetooth's memory is free. For wifi searches and https: with the screen they do not fit next to
- *  Bluetooth (updates crashed, Erik 2026-11-13). */
+ *  Bluetooth's memory is free. For wifi searches and https: with the screen they do not fit next to it. */
 struct Alone {
   Alone();
   ~Alone();

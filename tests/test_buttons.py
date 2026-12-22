@@ -357,11 +357,11 @@ def test_the_api():
         m.shows("Route afgebroken")
         assert api(m, "POST", at + "/fly")[0] == 404 and api(m, "GET", "/api/nothing")[0] == 404
         log = api(m, "GET", "/api/log")[1]
-        assert "/routes/A/start: 200 started" in log and api(m, "GET", "/api/crash")[0] == 404
+        assert "robot: routes/A/start: started" in log and api(m, "GET", "/api/crash")[0] == 404
         with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{m.port}/api/log/live", headers={"Authorization": "Bearer 4321"})) as live:
             assert b"start dev" in live.readline() + live.readline()
             api(m, "POST", at + "/schedule/on")
-            until(lambda: b"schedule/on: 200" in live.readline())
+            until(lambda: b"robot: schedule/on: scheduleOn" in live.readline())
 
 
 def test_the_app_through_the_buttons():
@@ -378,7 +378,7 @@ def test_the_app_through_the_buttons():
             m.shows("Antwoord geven")
             assert app.answer("Barn", finish=False)["cleaning"]["asks"] is None
             app.command("Barn", "manual/on")
-            assert m.barn.robot.mode == "manual" and app.panel("Barn")["connected"]
+            assert m.barn.robot.mode == "manual" and app.panel("Barn")["state"] == "open"
             app.command("Barn", "panel/startStop/down")
             until(lambda: m.barn.robot.drive_events.count(1) > 2)
             app.command("Barn", "panel/startStop/up")

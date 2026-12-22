@@ -1,6 +1,6 @@
 // The robot does something: the screen shows how it goes. What came of it is a line on the home screen, that
 // shows the robot as it is then; only what went wrong gets a screen of its own. Whatever runs can be cancelled
-// with any button, until the robot was told to start (Erik 2026-11-18).
+// with any button, until the robot was told to start.
 #pragma once
 #include "Screens.h"
 

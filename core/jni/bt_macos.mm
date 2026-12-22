@@ -67,7 +67,7 @@ struct Done {
 @implementation AgrigateBt {
 @public
   std::mutex foundMu;
-  std::map<std::string, std::pair<std::string, int>> found;   // address -> name, rssi
+  std::map<std::string, btserial::Nearby> found;   // by address
   std::string prefix;
   Done* sdpDone;
   Done* openDone;
@@ -82,7 +82,7 @@ struct Done {
   std::string a = ours(d.addressString);
   if (a.rfind(prefix, 0) != 0) return;
   std::lock_guard<std::mutex> g(foundMu);
-  found[a] = {text(d.name), d.RSSI == 127 ? -127 : (int)d.RSSI};
+  found[a] = {a, text(d.name), d.RSSI == 127 ? btserial::kUnknown : (int)d.RSSI};
 }
 
 - (void)deviceInquiryDeviceFound:(IOBluetoothDeviceInquiry*)sender device:(IOBluetoothDevice*)device {
@@ -144,7 +144,7 @@ namespace btserial {
 
 bool supported() { return IOBluetoothHostController.defaultController != nil; }
 
-std::string find(const std::string& prefix, int ms) {
+std::vector<Nearby> find(const std::string& prefix, int ms) {
   AgrigateBt* f = [AgrigateBt new];
   f->prefix = prefix;
   __block IOBluetoothDeviceInquiry* inquiry = nil;
@@ -160,13 +160,10 @@ std::string find(const std::string& prefix, int ms) {
     [inquiry stop];
     inquiry.delegate = nil;   // no late callbacks into f
   });
-  std::string out = "[";
+  std::vector<Nearby> all;
   std::lock_guard<std::mutex> g(f->foundMu);
-  for (auto& [a, v] : f->found) {
-    if (out.size() > 1) out += ",";
-    out += "{\"address\":" + jsonString(a) + ",\"name\":" + jsonString(v.first) + ",\"rssi\":" + std::to_string(v.second) + "}";
-  }
-  return out + "]";
+  for (const auto& [address, one] : f->found) all.push_back(one);
+  return all;
 }
 
 int64_t open(const std::string& address, const std::string& service, std::string& error) {

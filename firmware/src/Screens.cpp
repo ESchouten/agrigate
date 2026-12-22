@@ -24,7 +24,7 @@ static std::string figure(double v, const char* unit) {
   char b[16];
   snprintf(b, sizeof b, "%.1f %s", v, unit);
   std::string s = b;
-  if (tx == &kNl) s[s.find('.')] = ',';
+  if (tx::dutch) s[s.find('.')] = ',';
   return s;
 }
 
@@ -32,7 +32,7 @@ static std::string figure(double v, const char* unit) {
 static int words(const std::string& s, int y, Font f, Color c = kWhite, int maxY = kHold) { return wrap(s, kMargin, y, kRight - kMargin, f, c, maxY); }
 /** Large, when that takes no more than two lines. */
 static void message(const std::string& s) { words(s, kTitleY, textW(s, kTitle) < 1.8 * (kRight - kMargin) ? kTitle : kBold, kWhite, kTap); }
-static void hold(int i, const std::string& word, uint32_t ms = kHoldMs, int end = kTap) { holdKey(i, kHold, end, tx->holdWord, word, ms); }
+static void hold(int i, const std::string& word, uint32_t ms = kHoldMs, int end = kTap) { holdKey(i, kHold, end, tx::holdWord, word, ms); }
 /** A key above all three buttons: whichever is pressed. */
 static void anyKey(Look look, const std::string& label, int y = kTap) { key(0, 2, y, look, label, kTitle); }
 
@@ -43,25 +43,26 @@ Home about(const robot::Seen& s) {
   return s.machine.cleaning && s.machine.cleaning->finishRoute ? Home::Asks : Home::Routes;
 }
 
-static std::string of(const char* format, int n) {
+/** [format] with a number in it. */
+static std::string of(const tx::Text& format, int n) {
   char b[32];
-  snprintf(b, sizeof b, format, n);
+  snprintf(b, sizeof b, format.c_str(), n);
   return b;
 }
 
 static std::string ago(const robot::Seen& s) {
-  if (s.machine.running && s.machine.running->what == "refresh") return tx->reading;
+  if (s.machine.running && s.machine.running->what == "refresh") return tx::reading;
   if (s.age() < 0) return "";
   const int minutes = (int)(s.age() / 60000);
-  return minutes < 1 ? tx->justNow : minutes < 60 ? of(tx->minAgo, minutes) : of(tx->hourAgo, minutes / 60);
+  return minutes < 1 ? tx::justNow : minutes < 60 ? of(tx::minAgo, minutes) : of(tx::hourAgo, minutes / 60);
 }
 
 /** "over 6 uur"; "" when that is not known. */
-static std::string until(int wait) { return wait < 0 ? "" : wait < 100 ? of(tx->inMinutes, wait) : of(tx->inHours, (wait + 30) / 60); }
+static std::string until(int wait) { return wait < 0 ? "" : wait < 100 ? of(tx::inMinutes, wait) : of(tx::inHours, (wait + 30) / 60); }
 
 std::string homeText(const robot::Seen& s, const Note& note) {
   const Cleaning c = s.machine.cleaning.value_or(Cleaning());
-  return std::string(tx->code) + std::to_string((int)about(s)) + (c.schedule ? *c.schedule ? "+" : "-" : "?") + c.nextRun + "|" + until(s.wait()) + "|" + (c.batteryVolt ? figure(*c.batteryVolt, "V") : "") + "|" + ago(s) + "|" + note.text;
+  return (tx::dutch ? "nl" : "en") + std::to_string((int)about(s)) + (c.schedule ? *c.schedule ? "+" : "-" : "?") + c.nextRun + "|" + until(s.wait()) + "|" + (c.batteryVolt ? figure(*c.batteryVolt, "V") : "") + "|" + ago(s) + "|" + note.text;
 }
 
 /** How long ago it was read, and its battery: small, at the top right. */
@@ -78,28 +79,28 @@ void home(const robot::Seen& s, const Note& note) {
   else light(asks || off ? kAmber : c.schedule ? kWhite : kNone);
   small(ago(s), s.age() >= 60 * 60000, c.batteryVolt ? figure(*c.batteryVolt, "V") : "");   // it is read every 15 minutes
   if (drives) {
-    text(tx->drives, kMargin - 3, 34, kHuge, kWhite);
+    text(tx::drives, kMargin - 3, 34, kHuge, kWhite);
   } else if (off && !asks) {
-    text(tx->scheduleOff, kMargin - 2, 34, kBig, kWhite);
-    text(tx->drivesNotByItself, kMargin, 76, kBody, kMuted);
+    text(tx::scheduleOff, kMargin - 2, 34, kBig, kWhite);
+    text(tx::drivesNotByItself, kMargin, 76, kBody, kMuted);
   } else if (asks || !c.schedule) {
-    words(asks ? tx->waitsForYou : tx->readEvery, words(asks ? tx->finishRoute : tx->notReadYet, kTitleY, kTitle), kBody, kMuted);
+    words(asks ? tx::waitsForYou : tx::readEvery, words(asks ? tx::finishRoute : tx::notReadYet, kTitleY, kTitle), kBody, kMuted);
   } else {
     const std::string time = c.nextRun.empty() ? "--:--" : c.nextRun, in = until(s.wait());
     const int x = kMargin - 3, next = x + textW(time, kHuge) + 16;
     dot(kMargin + 5, 21, 5, kGreen);
-    text(tx->scheduleOn, kMargin + 18, 10, kBold, kWhite);
+    text(tx::scheduleOn, kMargin + 18, 10, kBold, kWhite);
     text(time, x, 43, kHuge, kWhite);
-    text(tx->nextRide, next, in.empty() ? 57 : 46, kBody, kMuted);
+    text(tx::nextRun, next, in.empty() ? 57 : 46, kBody, kMuted);
     if (!in.empty()) text(in, next, 69, kBold, kWhite);
   }
   if (!note.text.empty()) text(fit(note.text, kBold, kRight - kMargin), kMargin, drives ? 112 : 99, kBold, note.good ? kWhite : kRed);
 
-  if (drives) return key(0, 2, 146, Look::Stop, "STOP", kBig, tx->anyButton);
-  hold(0, tx->planning);
-  hold(1, tx->byHand);
-  hold(2, tx->settings);
-  if (asks) return anyKey(Look::Start, tx->answerIt);
+  if (drives) return key(0, 2, 146, Look::Stop, "STOP", kBig, tx::anyButton);
+  hold(0, tx::schedule);
+  hold(1, tx::byHand);
+  hold(2, tx::settings);
+  if (asks) return anyKey(Look::Start, tx::answerIt);
   for (int i = 0; i < 3; i++) key(i, kTap, Look::Start, std::string(1, "ABC"[i]), kBig);
 }
 
@@ -107,7 +108,7 @@ void progress(const std::string& title, const std::string& now, int done, int to
   Screen s("progress " + title);
   ui::share(drives ? kGreen : kWhite, done, total);
   words(now, words(title, kTitleY, kTitle), kBody, kMuted, kTap);
-  if (cancellable) anyKey(Look::Plain, tx->cancelWord);
+  if (cancellable) anyKey(Look::Plain, tx::cancelWord);
 }
 
 void failed(const std::string& what, const std::string& why) {
@@ -121,10 +122,10 @@ void finishRoute() {
   Screen s("question");
   static constexpr int kTop = 124;
   light(kAmber);
-  words(tx->finishRouteWhy, words(tx->finishRoute, kSmallY + 6, kTitle), kBody, kMuted, kTop);
-  key(0, kTop, Look::Go, tx->yesWord, kTitle, tx->yesComes);
-  key(1, kTop, Look::Plain, tx->laterWord, kBold, tx->laterComes);
-  key(2, kTop, Look::Stop, tx->noWord, kTitle, tx->noComes);
+  words(tx::finishRouteWhy, words(tx::finishRoute, kSmallY + 6, kTitle), kBody, kMuted, kTop);
+  key(0, kTop, Look::Go, tx::yesWord, kTitle, tx::yesComes);
+  key(1, kTop, Look::Plain, tx::laterWord, kBold, tx::laterComes);
+  key(2, kTop, Look::Stop, tx::noWord, kTitle, tx::noComes);
 }
 
 // ---- driving by hand
@@ -139,15 +140,15 @@ void manual(const Json& m, bool drives) {
   const Color on = drives ? kGreen : kWhite;
   light(left ? on : kNone, right ? on : kNone);
   if (!forward.isNull()) before(forward.isTrue() ? ICON_UP : ICON_DOWN, kRight, 34, kIcon, on);
-  const int y = words(!drives ? tx->manual : forward.isTrue() ? tx->drivesForward : tx->drivesBackward, kTitleY, kTitle);
-  words(drives ? tx->letGo : left || right ? tx->holdToDrive : tx->motorFirst, y, kBody, kMuted);
-  hold(0, tx->done);
-  hold(1, tx->drive, kDriveAfterMs);
-  hold(2, tx->chargerWord);
-  const auto state = [](const Json& on) { return on.isNull() ? "?" : on.isTrue() ? tx->on : tx->off; };
-  toggle(0, left, state(m["left"]), tx->motorL);
-  toggle(1, false, forward.isNull() ? "?" : forward.isTrue() ? tx->forward : tx->backward, tx->direction);
-  toggle(2, right, state(m["right"]), tx->motorR);
+  const int y = words(!drives ? tx::manual : forward.isTrue() ? tx::drivesForward : tx::drivesBackward, kTitleY, kTitle);
+  words(drives ? tx::letGo : left || right ? tx::holdToDrive : tx::motorFirst, y, kBody, kMuted);
+  hold(0, tx::done);
+  hold(1, tx::drive, kDriveAfterMs);
+  hold(2, tx::chargerWord);
+  const auto state = [](const Json& on) { return on.isNull() ? std::string("?") : on.isTrue() ? tx::on : tx::off; };
+  toggle(0, left, state(m["left"]), tx::motorL);
+  toggle(1, false, forward.isNull() ? std::string("?") : forward.isTrue() ? tx::forward : tx::backward, tx::direction);
+  toggle(2, right, state(m["right"]), tx::motorR);
 }
 
 void charger(const Json& c, bool drives) {
@@ -155,11 +156,11 @@ void charger(const Json& c, bool drives) {
   if (drives) moving(kGreen);
   else light(kWhite);
   if (!drives && !c["volt"].isNull()) small("", false, figure(c["volt"].num(0), "V") + "   " + figure(c["amp"].num(0), "A"));
-  words(drives ? tx->letGo : tx->chargerSide, words(tx->charger, kTitleY, kTitle), kBody, kMuted);
-  hold(0, tx->done);
-  hold(1, tx->startWord, kDriveAfterMs, kKeyEnd);
-  toggle(0, c["left"].isTrue(), tx->left, tx->chargerIs);
-  toggle(2, c["right"].isTrue(), tx->right, tx->chargerIs, kHold);
+  words(drives ? tx::letGo : tx::chargerSide, words(tx::charger, kTitleY, kTitle), kBody, kMuted);
+  hold(0, tx::done);
+  hold(1, tx::startWord, kDriveAfterMs, kKeyEnd);
+  toggle(0, c["left"].isTrue(), tx::left, tx::chargerIs);
+  toggle(2, c["right"].isTrue(), tx::right, tx::chargerIs, kHold);
 }
 
 // ---- settings
@@ -180,9 +181,9 @@ void list(const std::string& title, const std::vector<Row>& rows, int chosen) {
     text(fit(row.text, kBold, right - 14 - 8), 14, y + 3, kBold, here ? kInk : kWhite);
     if (!row.value.empty()) before(fit(row.value, kBody, right - w - 14 - 16), right, y + 3, kBody, here ? kInk : kMuted);
   }
-  key(0, kLow, Look::Plain, tx->next);
-  key(1, kLow, Look::Start, tx->choose);
-  key(2, kLow, Look::Plain, tx->back);
+  key(0, kLow, Look::Plain, tx::next);
+  key(1, kLow, Look::Start, tx::choose);
+  key(2, kLow, Look::Plain, tx::back);
 }
 
 void pin(const PinEditor& e, const std::string& why) {
@@ -200,15 +201,15 @@ void pin(const PinEditor& e, const std::string& why) {
     centred(i < n ? std::string(1, digits[i]) : "OK", x + bw / 2, 77 - fontH(f) / 2, f, here ? kInk : kWhite);
     x += bw + gap;
   }
-  hold(1, tx->cancelWord);
-  key(0, kTap, Look::Plain, ICON_MINUS, kTitle, e.onOk() ? tx->digit : "");
-  key(1, kTap, Look::Start, e.onOk() ? "OK" : tx->next);
-  key(2, kTap, Look::Plain, ICON_PLUS, kTitle, e.onOk() ? tx->digit : "");
+  hold(1, tx::cancelWord);
+  key(0, kTap, Look::Plain, ICON_MINUS, kTitle, e.onOk() ? tx::digit : std::string());
+  key(1, kTap, Look::Start, e.onOk() ? std::string("OK") : tx::next);
+  key(2, kTap, Look::Plain, ICON_PLUS, kTitle, e.onOk() ? tx::digit : std::string());
 }
 
 void typing(const TextEditor& e, const std::string& network) {
   Screen s("typing");
-  text(fit(std::string(tx->passwordFor) + " " + network, kBody, kRight - kMargin), kMargin, 8, kBody, kMuted);
+  text(fit(tx::passwordFor + " " + network, kBody, kRight - kMargin), kMargin, 8, kBody, kMuted);
   std::string end = e.text() + "_";   // of it, when it is long
   while (textW(end, kBold) > kRight - kMargin) end.erase(0, 1);
   text(end, kMargin, 32, kBold, kWhite);
@@ -219,11 +220,11 @@ void typing(const TextEditor& e, const std::string& network) {
     tile(cx - w / 2, 64, w, 48, 11, here);
     const std::string label = e.label((e.cursor() + k + e.size()) % e.size());
     const Font f = label.size() == 1 && label != " " ? kTitle : kBold;
-    centred(label == " " ? tx->spaceWord : label == "<-" ? ICON_DELETE : label, cx, 88 - fontH(f) / 2, f, here ? kInk : kWhite);
+    centred(label == " " ? tx::spaceWord : label == "<-" ? std::string(ICON_DELETE) : label, cx, 88 - fontH(f) / 2, f, here ? kInk : kWhite);
   }
-  hold(1, tx->cancelWord);
+  hold(1, tx::cancelWord);
   key(0, kTap, Look::Plain, ICON_PREV, kTitle);
-  key(1, kTap, Look::Start, tx->choose);
+  key(1, kTap, Look::Start, tx::choose);
   key(2, kTap, Look::Plain, ICON_NEXT, kTitle);
 }
 
@@ -231,19 +232,19 @@ void link(const std::string& name, const std::string& pin) {
   Screen s("link");
   static constexpr int kSize = 184;
   qr("agrigate-clean://add?via=" + name + ".local&pin=" + pin, 14, (kH - kSize) / 2, kSize);
-  wrap(tx->linkApp, kKeyX[2], 24, kRight - kKeyX[2], kBold, kWhite, 100);
+  wrap(tx::linkApp, kKeyX[2], 24, kRight - kKeyX[2], kBold, kWhite, 100);
   wrap(name + ".local", kKeyX[2], 104, kRight - kKeyX[2], kSmall, kMuted, kLow);
-  key(2, kLow, Look::Plain, tx->back);
+  key(2, kLow, Look::Plain, tx::back);
 }
 
 void update(const std::string& to, const std::string& from) {
   Screen s("update");
   light(kWhite);
-  text(tx->newVersion, kMargin, 20, kBody, kMuted);
+  text(tx::newVersion, kMargin, 20, kBody, kMuted);
   text(to, kMargin, 52, kBig, kWhite);
-  text(std::string(tx->versionNow) + " " + from, kMargin, 102, kBody, kMuted);
-  key(0, 1, kTap, Look::Start, tx->install, kTitle);
-  key(2, kTap, Look::Plain, tx->back);
+  text(tx::versionNow + " " + from, kMargin, 102, kBody, kMuted);
+  key(0, 1, kTap, Look::Start, tx::install, kTitle);
+  key(2, kTap, Look::Plain, tx::back);
 }
 
 // ---- messages
@@ -252,7 +253,7 @@ void busy(const std::string& what, bool stop) {
   Screen s("busy");
   moving(kWhite);
   message(what);
-  if (stop) anyKey(Look::Plain, tx->stopWord);
+  if (stop) anyKey(Look::Plain, tx::stopWord);
 }
 
 void share(int done, int total) { ui::share(kWhite, done, total); }

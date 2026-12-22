@@ -313,7 +313,7 @@ void key(int i, int last, int y, Look look, const std::string& what, Font font, 
   for (; i <= last; i++) now().key[i] = o;
 }
 
-void holdKey(int i, int y, int end, const char* caption, const std::string& word, uint32_t ms) {
+void holdKey(int i, int y, int end, const std::string& caption, const std::string& word, uint32_t ms) {
   Lock l;
   const int x = kKeyX[i], cx = x + kKeyW / 2;
   box(x, y, kKeyW, kKeyEnd - y, kRound, kTile, kLine, kTileLow);   // the key for a tap comes over the lower part of it
@@ -382,10 +382,9 @@ void begin() {
   lv_display_set_buffers(d, drawBuf, nullptr, sizeof drawBuf, LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_obj_set_style_bg_color(lv_screen_active(), col(kBg), 0);
   lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
-  // On core 0, at the firmware's own priority: the robot logic (loop task, core 1) is never
-  // held up by drawing. A key press is "down, 80 ms, up" and the robot's answer has to be read
-  // in time; with this task above the loop task on the same core, a screen being drawn stretched
-  // both and the robot stopped following the keys (seen 2026-11-12: planning did not switch).
+  // On core 0, at a low priority: the robot's own logic (core 1) is never held up by drawing. A key press is
+  // "down, 80 ms, up" and the robot's answer has to be read in time; drawn on the same core and before it, a
+  // screen stretched both, and the robot no longer followed its keys.
   xTaskCreatePinnedToCore(task, "lvgl", 6144, nullptr, 1, nullptr, 0);
 }
 

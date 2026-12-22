@@ -147,8 +147,3 @@ class M5:
         assert self.it.wait(5) == 43
         time.sleep(1)   # a restart takes a while
         self.on()
-
-    def restarted(self):
-        """It restarted by itself, and is on again."""
-        assert self.it.wait(30) == 42
-        self.on()

@@ -8,10 +8,8 @@
 // only a signed build that is newer than its own, for its own board. Only update.ini has a
 // fixed name: the firmware files can be renamed from release to release.
 #pragma once
-#include <cstdint>
 #include <cstdlib>
 #include <string>
-#include <vector>
 
 struct Manifest {
   std::string board, file, version, sha256, sig;
@@ -61,26 +59,6 @@ inline Manifest parseManifest(const std::string& text, const std::string& board)
 // The prefix is part of every signature the devices in the field check: it stays as it is.
 inline std::string signedMessage(const Manifest& m) {
   return "scraper-knop|" + m.board + "|" + m.version + "|" + std::to_string(m.build) + "|" + std::to_string(m.size) + "|" + m.sha256;
-}
-
-inline bool fromHex(const std::string& hex, std::vector<uint8_t>& out) {
-  if (hex.size() % 2) return false;
-  out.clear();
-  for (size_t i = 0; i < hex.size(); i += 2) {
-    char* end = nullptr;
-    std::string b = hex.substr(i, 2);
-    long v = std::strtol(b.c_str(), &end, 16);
-    if (*end) return false;
-    out.push_back(uint8_t(v));
-  }
-  return true;
-}
-
-inline std::string toHex(const uint8_t* p, size_t n) {
-  static const char* d = "0123456789abcdef";
-  std::string s;
-  for (size_t i = 0; i < n; i++) { s += d[p[i] >> 4]; s += d[p[i] & 15]; }
-  return s;
 }
 
 // Install only for this board and only a newer build.

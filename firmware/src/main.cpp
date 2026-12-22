@@ -5,7 +5,7 @@
 //   Robot       the robot, through the same core as the apps (core/agrigate.h); BtLink its Bluetooth
 //   Commands    what it does, on the screen          Menus     the settings
 //   Screens     every screen; Ui how they are drawn  Buttons   the three of them, and the light
-//   Network     the wifi; Server the API on it       Updates   the device's own
+//   WifiLink    the wifi; ApiServer the API on it    Updates   the device's own
 //   Config      what it keeps in its flash           Log       what it did
 #include <M5Unified.h>
 
@@ -26,13 +26,9 @@
 #define FW_VERSION "dev"
 #define FW_BUILD 0
 #endif
-extern const char* const kVersion;
-extern const long kBuild;
 const char* const kVersion = FW_VERSION;
 const long kBuild = FW_BUILD;
 
-/** Arduino asks this before setup(): Bluetooth starts with its classic side only for a robot that needs it, or
- *  when none is chosen yet. Without it there is 20 KB more for the wifi. */
 bool btClassicInUse() {
   const Config c = config();
   return c.classic || c.address.empty();
@@ -60,9 +56,9 @@ static bool home() {
 static void language() {
   const robot::Seen s = robot::seen();
   const std::string of = s.machine.cleaning ? s.machine.cleaning->language : "";
-  if (of.empty() || s.machine.running || &textsFor(of.c_str()) == tx) return;
-  tx = &textsFor(of.c_str());
-  configure([](Config& c) { c.language = tx->code; });
+  if (of.empty() || s.machine.running || (of == "nl") == tx::dutch) return;
+  tx::dutch = of == "nl";
+  configure([](Config& c) { c.language = tx::dutch ? "nl" : "en"; });
   robot::off();
   robot::on();
 }
@@ -72,10 +68,10 @@ void setup() {
   ui::begin();
   Serial.begin(115200);
   logged::start(kVersion);
-  tx = &textsFor(config().language.c_str());
+  tx::dutch = config().language == "nl";
   buttons::wake();
-  // Bluetooth first, and it stays on: next to the wifi and the API there is no room for its start (core dump
-  // of 2026-11-17). When it has to start again, the wifi goes off for it and comes back.
+  // Bluetooth first, and it stays on: next to the wifi and the API there is no room for its start. When it has to
+  // start again, the wifi goes off for it and comes back.
   bt::makeRoom = network::off;
   bt::quiet = network::quiet;
   bt::start();
@@ -83,11 +79,11 @@ void setup() {
   robot::beat = server::live;
   if (const std::string to = config().updated; !to.empty()) {   // the first start after an update
     configure([](Config& c) { c.updated.clear(); });
-    screens::notice(std::string(tx->updatedTo) + " " + to);
+    screens::notice(tx::updatedTo + " " + to);
     buttons::wait(3000);
   }
   robot::on();
-  if (config().pin.empty()) menus::pin(tx->enterPin);
+  if (config().pin.empty()) menus::pin(tx::enterPin);
 }
 
 void loop() {

@@ -11,20 +11,14 @@ file(GLOB CORE_SOURCES ${CMAKE_CURRENT_LIST_DIR}/src/*.cpp ${CMAKE_CURRENT_LIST_
 set(JNI_SOURCES ${CMAKE_CURRENT_LIST_DIR}/jni/agrigate_jni.cpp)
 if(NOT ANDROID)   # classic Bluetooth serial for the desktop app (Android has its own API)
   if(WIN32)
-    set(BT_OS windows)
-    set(BT_EXT .cpp)
+    set(BT_SYSTEM bt_windows.cpp)
   elseif(APPLE)
-    set(BT_OS macos)
-    set(BT_EXT .mm)   # IOBluetooth is Objective-C
+    set(BT_SYSTEM bt_macos.mm)   # IOBluetooth is Objective-C
     enable_language(OBJCXX)
-  elseif(UNIX)
-    set(BT_OS linux)
-    set(BT_EXT .cpp)
   else()
-    set(BT_OS none)
-    set(BT_EXT .cpp)
+    set(BT_SYSTEM bt_linux.cpp)
   endif()
-  list(APPEND JNI_SOURCES ${CMAKE_CURRENT_LIST_DIR}/jni/bt_jni.cpp ${CMAKE_CURRENT_LIST_DIR}/jni/bt_${BT_OS}${BT_EXT})
+  list(APPEND JNI_SOURCES ${CMAKE_CURRENT_LIST_DIR}/jni/bt_jni.cpp ${CMAKE_CURRENT_LIST_DIR}/jni/${BT_SYSTEM})
 endif()
 # Updates of the desktop app on Windows and macOS: Velopack's C library, linked in
 # (jni/updates_jni.cpp). Linux updates through apt (.deb).
