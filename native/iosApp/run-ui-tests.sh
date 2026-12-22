@@ -31,6 +31,7 @@ rc=$?
 grep -E "^/.*error:" $WORK/test.log | sed 's#.*/iosApp/##' | sort -u | head -20
 grep -E "Test Case .*(passed|failed)" $WORK/test.log | sed -E "s/.*ScenarioTests (test_[a-z_]+)\]' (passed|failed).*/\2 \1/" | sort -u
 grep -E "error: -\[AgrigateUITests" $WORK/test.log | sed -E 's#.*ScenarioTests.swift:([0-9]+): error: -\[AgrigateUITests.ScenarioTests (test_[a-z_]+)\] : (.*)#\2 (line \1): \3#' | sort -u
+[ $rc -ne 0 ] && sed -n '/^UI TREE/,/^Path to element/p' $WORK/test.log | head -400   # what was on the screen instead
 mkdir -p $WORK/att $SHOTS/nl $SHOTS/en
 xcrun xcresulttool export attachments --path $WORK/result.xcresult --output-path $WORK/att >/dev/null 2>&1
 python3 - $WORK/att $SHOTS <<'EOF'

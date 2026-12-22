@@ -34,8 +34,11 @@ final class ScenarioTests: XCTestCase {
     return e
   }
 
-  private func wait(_ e: XCUIElement, _ format: String, _ args: Any...) {
-    wait(for: [expectation(for: NSPredicate(format: format, argumentArray: args), evaluatedWith: e)], timeout: patience)
+  private func wait(_ e: XCUIElement, _ format: String, _ args: Any..., line: UInt = #line) {
+    let there = expectation(for: NSPredicate(format: format, argumentArray: args), evaluatedWith: e)
+    if XCTWaiter.wait(for: [there], timeout: patience) == .completed { return }
+    print("UI TREE without \(format) \(args) of \(e):\n\(app.debugDescription)")
+    XCTFail("not \(format) \(args): \(e)", line: line)
   }
   private func waitGone(_ id: String) { wait(el(id), "exists == false") }
   private func waitEnabled(_ id: String) { wait(waitFor(id), "isEnabled == true") }
@@ -61,6 +64,13 @@ final class ScenarioTests: XCTestCase {
     for _ in 0..<8 where !(e.exists && e.isHittable && visible.contains(e.frame)) { app.swipeUp() }
     XCTAssertTrue(e.waitForExistence(timeout: patience), "not in the list")
     e.tap()
+  }
+
+  /// The switch itself: its element is around it, and not always as wide.
+  private func flip(_ id: String, to on: Bool) {
+    let e = el(id), inner = e.switches.firstMatch
+    tapInList(inner.exists ? inner : e)
+    wait(e, "value == %@", on ? "1" : "0")
   }
 
   private func back() { app.navigationBars.buttons.element(boundBy: 0).tap() }
@@ -208,7 +218,7 @@ final class ScenarioTests: XCTestCase {
     type("field-dialog", "Feed alley", replace: true)
     tap("dialog-save")
     waitGone("field-dialog")
-    tapInList("row-route-D-switch")
+    flip("row-route-D-switch", to: false)
     back()
     waitText("route-A", "Feed alley")
     waitGone("route-D")
