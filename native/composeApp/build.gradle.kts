@@ -7,7 +7,6 @@ plugins {
   id("org.jetbrains.compose")
 }
 
-
 kotlin {
   jvm {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
@@ -42,11 +41,17 @@ kotlin {
   }
 }
 
+val hostOs = System.getProperty("os.name").lowercase()
+val velopackOs = hostOs.startsWith("mac") || hostOs.startsWith("windows")
+
 compose.desktop {
   application {
-    mainClass = "com.eschouten.agrigate.clean.app.MainKt"
+    mainClass = "com.eschouten.agrigate.screens.MainKt"
     nativeDistributions {
-      packageName = "Agrigate Clean"   // Linux: the package agrigate-clean
+      // An installed app updates itself in the place it has, by the names it was installed with: on Windows and
+      // macOS the program's, on Linux the package's.
+      packageName = if (velopackOs) "Agrigate Clean" else "Agrigate"
+      linux { packageName = "agrigate-clean" }
       // beyond what is found by itself: the web API (api/ApiServer), updates (app/DesktopUpdates)
       modules("jdk.httpserver", "java.net.http", "jdk.crypto.ec")
       // the app icon (from the iOS/Android icon), per system
@@ -57,7 +62,7 @@ compose.desktop {
         infoPlist {
           extraKeysRawXml = """
             <key>NSBluetoothAlwaysUsageDescription</key>
-            <string>To control the robot over Bluetooth.</string>
+            <string>To operate machines over Bluetooth.</string>
           """.trimIndent()
         }
       }
@@ -82,8 +87,6 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(we
 // on Windows and macOS, in build/velopack: the installer (.exe / .pkg), the full package and its
 // feed releases.<channel>.json, which a release signs (firmware/sign_release.py --feed) for
 // app/DesktopUpdates. Linux: packageDeb, updated through apt.
-val hostOs = System.getProperty("os.name").lowercase()
-val velopackOs = hostOs.startsWith("mac") || hostOs.startsWith("windows")
 val vpkTool by tasks.registering(Exec::class) {   // the version core/CMakeLists.txt links
   onlyIf { velopackOs }
   commandLine("dotnet", "tool", "update", "-g", "vpk", "--version", "1.2.161", "--allow-downgrade")
@@ -101,7 +104,7 @@ val velopack by tasks.registering(Exec::class) {
     listOf("vpk", "vpk.exe").map { File(tools, it) }.firstOrNull { it.exists() }?.let { executable = it.path }
   }
   commandLine(
-    "vpk", "pack", "--packId", "AgrigateClean", "--packTitle", "Agrigate Clean",
+    "vpk", "pack", "--packId", "AgrigateClean", "--packTitle", "Agrigate",
     "--packVersion", rootProject.extra["appVersion"] as String, "--packDir", dir.path, "--mainExe", exe,
     "--delta", "None", "--outputDir", out.path, "--yes",
   )

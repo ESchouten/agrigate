@@ -1,4 +1,4 @@
-headers = session_c.h clean_c.h discovery_c.h
-package = com.eschouten.agrigate.clean.core.c
+headers = agrigate.h
+package = com.eschouten.agrigate.core
 staticLibraries = libcore.a
 linkerOpts = -lc++

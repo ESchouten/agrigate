@@ -1,0 +1,150 @@
+// What the app remembers: its connections, a few choices. Immutable: FarmApp.change() makes the next one,
+// so a screen never sees half a change.
+package com.eschouten.agrigate.app
+
+import com.eschouten.agrigate.api.json
+import com.eschouten.agrigate.host.Device
+import com.eschouten.agrigate.texts.tr
+import kotlin.random.Random
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.json.addJsonObject
+
+/** The driver of a manure robot over Bluetooth, and of another Agrigate (GET /api/drivers has them all). */
+const val ROBOT = "discovery"
+const val ANOTHER = "agrigate"
+
+/** One source of the farm, as core/agrigate.h has it. */
+@Serializable
+data class Connection(
+  val id: String = newId(),   // its source's in the API; the widgets refer to it
+  val driver: String = ROBOT,
+  val address: String = "",
+  val user: String = "",
+  @Transient val password: String = "",   // kept as a secret
+  val name: String = "",
+  /** What the farm calls a manure robot's routes, and those this app does not show. */
+  val routes: Map<String, String> = emptyMap(),
+  val hidden: Set<String> = emptySet(),
+  val device: Device? = null,
+  /** What its driver wants to know the next time. */
+  val memory: JsonObject? = null,
+) {
+  companion object {
+    fun newId(): String = (1..8).joinToString("") { Random.nextInt(16).toString(16) }
+  }
+}
+
+@Serializable
+data class AppSettings(
+  val connections: List<Connection> = emptyList(),
+  val onboarded: Boolean = false,
+  val widgetTipSeen: Boolean = false,
+  val language: String = "",   // "" = as the phone, or "nl" / "en"
+  /** On a computer: serve the web page and the API on [port], to who knows the [code]. The web page: the code it was given. */
+  val serving: Boolean = false,
+  val port: Int = 8080,
+  @Transient val code: String = "",
+) {
+  fun connection(id: String) = connections.firstOrNull { it.id == id }
+
+  fun with(c: Connection) = copy(connections = if (connection(c.id) == null) connections + c else connections.map { if (it.id == c.id) c else it })
+
+  /** For agrigate_open. A robot over Bluetooth is only spoken to when somebody asks for something. */
+  fun core(version: String): String = buildJsonObject {
+    put("version", version)
+    put("language", tr.code)
+    put("refreshSeconds", 60)
+    putJsonArray("sources") {
+      for (c in connections) addJsonObject {
+        put("id", c.id)
+        put("driver", c.driver)
+        put("address", c.address)
+        put("user", c.user)
+        put("password", c.password)
+        put("name", c.name)
+        putJsonObject("routes") { c.routes.forEach { (route, name) -> put(route, name) } }
+        if (c.driver == ROBOT) put("refreshSeconds", 0)
+        c.memory?.let { put("memory", it) }
+      }
+    }
+  }.toString()
+
+  /** Saves it; of the secrets only those that [before] had otherwise. */
+  fun save(store: Store, before: AppSettings = AppSettings()) {
+    for (c in connections) if (before.connection(c.id)?.password.orEmpty() != c.password) store.putSecret(secret(c.id), c.password.ifEmpty { null })
+    for (c in before.connections) if (connection(c.id) == null) store.putSecret(secret(c.id), null)
+    if (code != before.code) store.putSecret(CODE, code.ifEmpty { null })
+    store.putString(KEY, json.encodeToString(this))
+  }
+
+  companion object {
+    private const val KEY = "settings"
+    private const val CODE = "code"
+    private fun secret(id: String) = "pin.$id"
+
+    /** An access code to begin with: short enough to type on a phone. */
+    fun newCode() = Random.nextInt(100_000, 1_000_000).toString()
+
+    fun load(store: Store): AppSettings {
+      val saved = store.getString(KEY)?.let { runCatching { json.decodeFromString<AppSettings>(it) }.getOrNull() }
+        ?: return before(store)?.also { it.save(store) } ?: AppSettings()
+      return saved.copy(connections = saved.connections.map { it.copy(password = store.getSecret(secret(it.id)).orEmpty()) }, code = store.getSecret(CODE).orEmpty())
+    }
+
+    /** What Agrigate Clean kept (up to 1.6), a list of robots and flags of their own. */
+    private fun before(store: Store): AppSettings? {
+      val robots = store.getString("robots")?.let { runCatching { json.decodeFromString<List<OldRobot>>(it) }.getOrNull() } ?: return null
+      val known = robots.filter { it.robotId != null || it.via.isNotEmpty() }
+      val connections = known.map { it.connection(store.getSecret(secret(it.uid)).orEmpty()) }
+      val active = store.getString("activeRobot")
+      return AppSettings(
+        connections = connections.sortedByDescending { it.id == active },
+        onboarded = store.getString("onboarded") == "true",
+        widgetTipSeen = store.getString("widgetTipSeen") == "true",
+        language = store.getString("language").orEmpty(),
+        serving = store.getString("api.on") == "true",
+        port = store.getString("api.port")?.toIntOrNull() ?: 8080,
+        code = connections.maxByOrNull { it.id == active }?.password.orEmpty().ifEmpty { newCode() },   // who knew the robot's PIN gets in as before
+      )
+    }
+  }
+}
+
+@Serializable
+private data class OldRobot(
+  val uid: String = "", val robotId: String? = null, val link: String = "", val robotName: String = "", val label: String = "", val via: String = "",
+  val routes: String = "ABCD", val routeNames: Map<String, String> = emptyMap(), val routeParts: Map<String, String> = emptyMap(),
+  val extra: Map<String, String> = emptyMap(), val snapshot: Snapshot? = null,
+) {
+  @Serializable data class Snapshot(val at: Long = 0, val planning: Boolean? = null, val nextRide: String = "", val batteryMv: Int? = null)
+
+  fun connection(password: String) = Connection(
+    id = uid, driver = if (via.isEmpty()) ROBOT else ANOTHER, address = via.ifEmpty { robotId.orEmpty() }, password = password,
+    name = label.trim().ifEmpty { robotName }, routes = routeNames, hidden = listOf("A", "B", "C", "D").filter { it !in routes }.toSet(),
+    device = if (via.isEmpty()) Device(robotName, when (link) { "ble-serial" -> "ble"; "bt-serial" -> "classic"; else -> "" }) else null,
+    memory = if (via.isEmpty()) memory() else null,
+  )
+
+  private fun memory(): JsonObject {
+    val kept = extra["memory"]?.let { runCatching { json.parseToJsonElement(it) as JsonObject }.getOrNull() }
+    return buildJsonObject {
+      extra["imageVersion"]?.let { put("image", it) }
+      kept?.forEach { (key, value) -> put(key, value) }
+      putJsonObject("runs") { routeParts.forEach { (route, runs) -> put(route, runs) } }
+      snapshot?.let { s ->
+        putJsonObject("seen") {
+          put("schedule", s.planning)
+          put("nextRun", s.nextRide)
+          put("batteryVolt", s.batteryMv?.let { it / 1000.0 })
+          put("at", s.at)
+        }
+      }
+    }
+  }
+}

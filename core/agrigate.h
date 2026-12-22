@@ -83,7 +83,8 @@ typedef struct agrigate_farm agrigate_farm;
  *        every 15 minutes); 0: only when it is asked for ("refresh" in the API),
  *    "sources": [{"driver", "address", "user", "password",      see GET /api/drivers
  *        "id": of the source in the API (default: its driver's, with a number when there are more),
- *        "name": of the machine at this address, or of this source,
+ *        "name": of the machine at this address (another Agrigate with one machine: of that), or of
+ *            this source,
  *        "read": only these of what the driver reads: "machines", "animals", "presence" (which
  *            animal is where),
  *        "refreshSeconds": of this source,

@@ -47,6 +47,18 @@ const char* name(Step s) {
   return words[(int)s];
 }
 
+/** What the robot's logic says ("the robot is busy; nothing was pressed") for people: "The robot is busy. Nothing was pressed." */
+std::string sentences(const std::string& said) {
+  std::string all;
+  bool first = true;
+  for (const char c : said) {
+    if (first && c == ' ') all += c;
+    else all += c == ';' ? '.' : first && c >= 'a' && c <= 'z' ? (char)(c - 32) : c;
+    first = c == ';' || (first && c == ' ');
+  }
+  return all.empty() || all.back() == '.' ? all : all + '.';
+}
+
 /** The robot as it was last seen. */
 struct Seen {
   Status status;
@@ -173,9 +185,11 @@ class Connection : private Transport {
       const Result r = act(robot_, done);
       acting_ = false;
       look();
-      std::string why = r == Result::Ok ? "" : resultText(r, robot_.lang);
-      const std::string& more = robot_.lastError();   // the first line: after it is the screen
-      if (r != Result::Ok && !more.empty()) why += ": " + more.substr(0, more.find('\n'));
+      std::string why;
+      if (r != Result::Ok) {
+        const std::string& more = robot_.lastError();   // the first line: after it is the screen
+        why = more.empty() ? resultText(r, robot_.lang) : more.substr(0, more.find('\n'));
+      }
       tell([&] {
         news_.result = r;
         news_.done = done;
@@ -630,17 +644,17 @@ class Discovery : public Source {
       found.machines = machines;
       if (r == Result::Ok) Source::done();
       else if (r == Result::Cancelled) drop();
-      else fail(r == Result::ConnectFailed ? Fault::Unreachable : Fault::Unexpected, why);
+      else fail(r == Result::ConnectFailed ? Fault::Unreachable : Fault::Unexpected, sentences(why));
       return;
     }
     switch (r) {
       case Result::Ok: return t.from->done(done.c_str());
-      case Result::Busy: return t.from->refuse(409, "busy", why);
-      case Result::Cancelled: return t.from->refuse(409, "cancelled", why);
-      case Result::ConnectFailed: return t.from->refuse(502, "unreachable", why);
-      case Result::PinRejected: return t.from->refuse(502, "loginRejected", why);
-      case Result::StartedNoAnswer: return t.from->refuse(502, "noConfirmation", why);
-      default: return t.from->refuse(502, "unexpected", why);
+      case Result::Busy: return t.from->refuse(409, "busy", sentences(why));
+      case Result::Cancelled: return t.from->refuse(409, "cancelled", sentences(why));
+      case Result::ConnectFailed: return t.from->refuse(502, "unreachable", sentences(why));
+      case Result::PinRejected: return t.from->refuse(502, "loginRejected", sentences(why));
+      case Result::StartedNoAnswer: return t.from->refuse(502, "noConfirmation", sentences(why));
+      default: return t.from->refuse(502, "unexpected", sentences(why));
     }
   }
 
@@ -656,11 +670,11 @@ class Discovery : public Source {
   void giveUp(Fault fault, const std::string& why) {
     report_.tried = true;
     report_.fault = fault;
-    report_.message = why;
+    report_.message = sentences(why);
     const Result r = fault == Fault::Unreachable ? Result::ConnectFailed : fault == Fault::LoginRejected ? Result::PinRejected : Result::Unexpected;
     for (const Task& t : std::exchange(tasks_, {})) end(t, r, "", why);
-    for (const Watcher& w : watchers_) w.from->refuse(502, agrigate::name(fault), why);
-    if (watchers_.empty() && watched()) panelFault_ = why;   // for who asks next
+    for (const Watcher& w : watchers_) w.from->refuse(502, agrigate::name(fault), report_.message);
+    if (watchers_.empty() && watched()) panelFault_ = report_.message;   // for who asks next
     watchers_.clear();
     whys_.clear();
     tries_ = 0;

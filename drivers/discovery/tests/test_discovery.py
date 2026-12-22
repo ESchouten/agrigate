@@ -185,7 +185,7 @@ def test_bluetooth_that_fails_is_tried_again():
         assert farm.command("Barn", "refresh")["online"] and Air.tries == 3
     with barn(refuse=9) as farm:
         assert refused(farm.command, "Barn", "refresh") == "unreachable" and Air.tries == 3
-        assert farm.sources()[0]["message"] == "connection failed"
+        assert farm.sources()[0]["message"] == "Connection failed."
 
 
 def test_what_the_robot_is_owed_is_paid_back():

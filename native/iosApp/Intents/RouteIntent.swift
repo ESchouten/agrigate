@@ -8,15 +8,6 @@ import Shared
 import UserNotifications
 import WidgetKit
 
-let appGroup = "group.com.eschouten.agrigate.clean"
-
-/// The store the app and its widgets share (App Group); also sets the app's language.
-func widgetStore() -> DefaultsStore {
-  let s = DefaultsStore(suiteName: appGroup)
-  _ = Shared.Settings.Companion.shared.load(store: s)
-  return s
-}
-
 struct RouteIntent: AppIntent {
   static var title: LocalizedStringResource = "Start route"
   static var description = IntentDescription("Connects to the robot, starts a manual route and disconnects.")
@@ -35,9 +26,9 @@ struct RouteIntent: AppIntent {
   }
 
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    let store = widgetStore()
+    let store = IosKt.sharedStore()
     let robotUid: String? = robot.isEmpty ? nil : robot
-    let o = try await WidgetBridge.shared.tap(store: store, robotUid: robotUid, route: route) {
+    let o = try await WidgetBridge.shared.tap(host: IosKt.device, store: store, robotUid: robotUid, route: route) {
       WidgetCenter.shared.reloadAllTimelines()
     }
     // A widget button shows no dialog: a start that did not work also comes as a notification.
@@ -68,7 +59,7 @@ struct PlanningIntent: AppIntent {
   }
 
   func perform() async throws -> some IntentResult {
-    let o = try await WidgetBridge.shared.setPlanning(store: widgetStore(), robotUid: robot.isEmpty ? nil : robot, on: on) {
+    let o = try await WidgetBridge.shared.setPlanning(host: IosKt.device, store: IosKt.sharedStore(), robotUid: robot.isEmpty ? nil : robot, on: on) {
       WidgetCenter.shared.reloadAllTimelines()
     }
     if let n = WidgetBridge.shared.planningNotice(out: o) { await notifyFailure(n) }
@@ -88,7 +79,7 @@ func notifyFailure(_ n: WidgetNotice) async {
   try? await center.add(UNNotificationRequest(identifier: "widget-failure", content: content, trigger: nil))
 }
 
-/// "Start route A with Agrigate Clean" in Siri and Shortcuts.
+/// "Start a route with Agrigate" in Siri and Shortcuts.
 struct RouteShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(

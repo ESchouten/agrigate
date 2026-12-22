@@ -97,6 +97,27 @@ def test_events_are_numbered_upwards_also_after_a_restart():
     assert len(farm.get("/api/events")["events"]) == 1000
 
 
+def test_one_tag_tells_what_is_new():
+    farm = Bench(ROBOT, HERD)
+    farm.opened(T0, 0), farm.tasks(T0, 1)
+    was = farm.get("/api")["tags"]
+
+    def new():
+        """What of the farm says something else than the last time, as the tags have it; each is the tag the thing itself carries."""
+        nonlocal was
+        now, then = farm.get("/api")["tags"], was
+        assert now == {what: farm.get("/api/" + what)["tag"] for what in now}
+        was = now
+        return [what for what in now if now[what] != then[what]]
+
+    farm.answer(T0, 200, dpdairy(), 1)
+    assert new() == ["animals", "sources"]
+    farm.received(T0 + 1000, cow(43, 2119, "BERTHA 4"), 0)
+    assert new() == ["machines", "animals", "sources"]   # where she is, and that the robot tells
+    farm.received(T0 + 2000, cow(43, 2119, "BERTHA 4"), 0)   # still she
+    assert new() == [] and farm.get(f"/api?tag={farm.get('/api')['tag']}")["tags"] == was
+
+
 def test_a_source_that_does_not_answer_is_left_alone_for_a_while():
     farm = Bench({**SERVER, "read": ["machines"]})
     asked, t = [], T0

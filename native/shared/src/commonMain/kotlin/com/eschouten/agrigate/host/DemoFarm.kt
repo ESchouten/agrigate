@@ -1,0 +1,407 @@
+// A farm that is made up, for the demo, the UI tests of both apps and the pictures: it answers the API as
+// the core does, with the texts of a real robot. Two manure robots in reach over Bluetooth (PIN 4321),
+// and a farm server with milking robots and a herd, at whatever address is given.
+package com.eschouten.agrigate.host
+
+import com.eschouten.agrigate.api.About
+import com.eschouten.agrigate.api.Alarm
+import com.eschouten.agrigate.api.Animal
+import com.eschouten.agrigate.api.Animals
+import com.eschouten.agrigate.api.Answer
+import com.eschouten.agrigate.api.Bluetooth
+import com.eschouten.agrigate.api.Cleaning
+import com.eschouten.agrigate.api.Done
+import com.eschouten.agrigate.api.Driver
+import com.eschouten.agrigate.api.Drivers
+import com.eschouten.agrigate.api.Event
+import com.eschouten.agrigate.api.EventKind
+import com.eschouten.agrigate.api.Events
+import com.eschouten.agrigate.api.Farm
+import com.eschouten.agrigate.api.FarmError
+import com.eschouten.agrigate.api.Insemination
+import com.eschouten.agrigate.api.KnownBy
+import com.eschouten.agrigate.api.Machine
+import com.eschouten.agrigate.api.MachineKind
+import com.eschouten.agrigate.api.MachineState
+import com.eschouten.agrigate.api.Machines
+import com.eschouten.agrigate.api.Milking
+import com.eschouten.agrigate.api.Panel
+import com.eschouten.agrigate.api.Place
+import com.eschouten.agrigate.api.PregnancyCheck
+import com.eschouten.agrigate.api.Read
+import com.eschouten.agrigate.api.Route
+import com.eschouten.agrigate.api.Running
+import com.eschouten.agrigate.api.Source
+import com.eschouten.agrigate.api.Sources
+import com.eschouten.agrigate.api.Tags
+import com.eschouten.agrigate.api.json
+import com.eschouten.agrigate.api.refused
+import com.eschouten.agrigate.app.ANOTHER
+import com.eschouten.agrigate.app.AppSettings
+import com.eschouten.agrigate.app.Connection
+import com.eschouten.agrigate.app.ROBOT
+import com.eschouten.agrigate.texts.tr
+import io.ktor.http.Url
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** [words] (app/AppStart.kt) say how it is there. The robots stay as they are when a farm closes. */
+class DemoHost(override val platform: Platform, private val words: Map<String, String> = emptyMap()) : Host {
+  val robots = FOUND.associate { it.address to DemoRobot(words) }
+
+  override fun open(settings: AppSettings, learned: (Connection) -> Unit): Farm = DemoFarm(settings, robots, learned)
+
+  override suspend fun find(bluetooth: Bluetooth, name: String): List<Found> {
+    delay(words["scan"]?.toLongOrNull() ?: 1_200)
+    return FOUND
+  }
+
+  companion object {
+    const val PIN = "4321"
+    val FOUND = listOf(Found("00:12:FF:51:4D:00", Device("Demo", "ble"), -48), Found("00:12:FF:51:4D:01", Device("Demo 2", "ble"), -71))
+  }
+}
+
+private fun ago(time: Duration) = Instant.fromEpochSeconds((Clock.System.now() - time).epochSeconds).toString()
+private fun daysAgo(days: Int) = ago(days.days).take(10)
+
+private class DemoFarm(private val settings: AppSettings, private val robots: Map<String, DemoRobot>, private val learned: (Connection) -> Unit) : Farm {
+  private val own = settings.connections.filter { it.driver == ROBOT || it.driver == ANOTHER }
+  private val servers = settings.connections - own.toSet()
+  private val herd = if (servers.isEmpty()) emptyList() else demoHerd(servers.first().id)
+  private val milking = servers.take(1).flatMap { demoMilking(it.id, herd) }
+  private val closed = MutableStateFlow(false)
+
+  private fun Connection.robot() = robots[address] ?: robots.values.first()   // the farm service in the barn has the first one
+
+  private fun machines() = own.map { it.robot().machine(it) } + milking
+  private fun sources() = own.map { c ->
+    val robot = c.robot()
+    val wrong = robot.seen.value.at != null && !allowed(c)
+    Source(c.id, c.name, c.driver, if (c.driver == ROBOT) "Discovery" else "Agrigate", c.address, robot.seen.value.at != null, if (wrong) "loginRejected" else null, if (wrong) tr.pinRefused else null, mapOf("machines" to Read(robot.seen.value.at)))
+  } + servers.map { Source(it.id, it.name.ifEmpty { null }, it.driver, "T4C", it.address, true, reads = mapOf("machines" to Read(ago(9.seconds)), "animals" to Read(ago(9.seconds)))) }
+
+  private fun events(): List<Event> = milking.flatMap { m ->
+    listOfNotNull(
+      m.alarms.firstOrNull()?.let { Event(0, it.time, EventKind.Alarm, m.place(), state = m.state, alarm = it) },
+      m.animal?.let { Event(0, it.since, EventKind.Identified, m.place(), it) },
+      m.visitSince?.let { Event(0, it, EventKind.VisitStarted, m.place(), m.animal) },
+    )
+  }.sortedBy { it.time }.mapIndexed { i, e -> e.copy(seq = i + 1L) }
+
+  private fun tag(of: List<Any>) = of.hashCode().toUInt().toString(16)
+  private fun about(): About {
+    val tags = Tags(tag(machines()), tag(listOf(herd.size)), tag(listOf(machines().size, sources().map { it.error })))
+    return About("agrigate", 3, version = "demo", lastEvent = if (milking.isEmpty()) 0 else events().size.toLong(), tags = tags, tag = tag(listOf(tags)))
+  }
+
+  override suspend fun close() {
+    closed.value = true
+  }
+
+  /** What [now] says, once it says something else than [tag] or after [wait] seconds. */
+  private suspend inline fun <T> news(tag: String?, wait: Int, crossinline now: () -> T, crossinline tagOf: (T) -> String): T {
+    if (tag != null) withTimeoutOrNull(wait.seconds) { while (tagOf(now()) == tag && !closed.value) delay(50) }
+    return now()
+  }
+
+  override suspend fun call(method: String, path: String, body: String): Answer {
+    val url = Url("http://demo$path")
+    val tag = url.parameters["tag"]?.ifEmpty { null }
+    val wait = url.parameters["wait"]?.toIntOrNull() ?: 0
+    val parts = url.segments.drop(1)
+    return try {
+      when {
+        method == "POST" && parts.firstOrNull() == "refresh" -> {
+          for (c in own) runCatching { c.robot().run("refresh", allowed(c)) }
+          ok(Sources(sources()))
+        }
+        parts.isEmpty() -> ok(news(tag, wait, ::about) { it.tag })
+        parts == listOf("machines") -> ok(Machines(machines(), about().tags.machines))
+        parts == listOf("animals") -> ok(Animals(herd, about().tags.animals))
+        parts == listOf("events") -> ok(Events(events().filter { it.seq > (url.parameters["after"]?.toLongOrNull() ?: 0) }, about().lastEvent))
+        parts == listOf("sources") -> ok(Sources(sources(), about().tags.sources))
+        parts == listOf("drivers") -> ok(Drivers(DRIVERS))
+        parts.size > 2 && parts[0] == "machines" -> {
+          val c = own.firstOrNull { c -> machineId(c) == parts[1] || c.name == parts[1] } ?: throw FarmError("notFound", "no ${parts[1]}")
+          if (c.address.isEmpty()) learned(c.copy(address = DemoHost.FOUND.first().address, device = DemoHost.FOUND.first().device))
+          val what = parts.drop(2).joinToString("/")
+          if (what == "panel" && method == "GET") {
+            c.robot().open(allowed(c))
+            ok(news(tag, wait, { c.robot().panel() }) { it.tag })
+          } else if (method != "POST") {
+            throw FarmError("notFound", "nothing at $method $path")
+          } else {
+            ok(Done(c.robot().run(what, allowed(c)), c.robot().machine(c)))
+          }
+        }
+        else -> throw FarmError("notFound", "no $path")
+      }
+    } catch (e: FarmError) {
+      refused(if (e.error == "notFound") 404 else if (e.error == "loginRejected") 502 else 409, e.error, e.message.orEmpty())
+    }
+  }
+
+  private fun allowed(c: Connection) = c.driver != ROBOT || c.password == DemoHost.PIN
+  private inline fun <reified T> ok(answer: T) = Answer(200, json.encodeToString(answer))
+}
+
+private fun machineId(c: Connection) = c.address.ifEmpty { c.id }
+private fun Machine.place() = Place(id, name, kind)
+
+private val DRIVERS = listOf(
+  Driver(ROBOT, "Discovery", listOf("machines"), "bluetooth", null, "optional", "pin", Bluetooth("00:12:ff")),
+  Driver("t4c", "T4C", listOf("machines", "animals", "presence"), "http", 6969, "required", "userOrKey"),
+  Driver("fullsense", "FULLSENSE", listOf("machines", "animals", "presence"), "http", 12080, "required", "user"),
+  Driver("astronaut", "Astronaut", listOf("presence"), "udp", 6000, "required", "none"),
+  Driver("vc3", "GEA VC3", listOf("presence"), "usbpcap", null, "optional", "none"),
+  Driver(ANOTHER, "Agrigate", listOf("machines", "animals"), "http", 8099, "required", "token"),
+)
+
+private fun demoHerd(source: String): List<Animal> {
+  val names = listOf("Bertha 12", "Klaartje", "Anna 45", "Roza", "Truus 8", "Jikke", "Corrie 31", "Neeltje", "Dora 5", "Sientje", "Geertje 17", "Mina", "Froukje", "Saakje 3", "Wietske", "Aaltje 22", "Lies", "Hinke", "Bontje 9", "Marie")
+  return names.mapIndexed { i, name ->
+    val dry = i % 9 == 4
+    val pregnant = dry || i % 3 == 0
+    val milkDays = if (dry) null else 20.0 + i * 37 % 290
+    Animal(
+      id = "${i + 1}", number = "${104 + i * 13}", name = name, lifeNumber = "NL ${512340000 + i * 4711}", responder = "${2100 + i * 7}",
+      birthDate = daysAgo(1100 + i * 97), group = if (dry) "4" else "1", production = if (dry) "dry" else "milking",
+      reproduction = if (pregnant) "pregnant" else if (i % 3 == 1) "inseminated" else "open", lactation = 1.0 + i % 5, daysInMilk = milkDays,
+      calvingDate = daysAgo(milkDays?.toInt() ?: 340), pregnantDays = if (dry) 238.0 else if (pregnant) 60.0 + i * 4 else null,
+      expectedCalving = if (pregnant) daysAgo(if (dry) -42 else i * 4 - 220) else null, daysSinceInsemination = if (pregnant || i % 3 == 1) 25.0 + i * 4 else null,
+      inseminationsThisLactation = if (pregnant || i % 3 == 1) 1.0 + i % 2 else 0.0,
+      inseminations = if (pregnant || i % 3 == 1) listOf(Insemination(daysAgo(25 + i * 4), "ai", "Dynamo")) else emptyList(),
+      pregnancyChecks = if (pregnant) listOf(PregnancyCheck(daysAgo(2 + i), "pregnant")) else emptyList(),
+      at = when (i) { 0 -> Place("101", "Robot 1", MachineKind.MilkingRobot, ago(4.minutes)); 5 -> Place("102", "Robot 2", MachineKind.MilkingRobot, ago(11.minutes)); else -> null },
+      source = source,
+    )
+  }
+}
+
+private fun demoMilking(source: String, herd: List<Animal>): List<Machine> {
+  fun robot(id: String, name: String, state: MachineState, animal: Animal?, visit: Duration?, milking: Milking, alarms: List<Alarm> = emptyList()) = Machine(
+    id, name, MachineKind.MilkingRobot, if (tr.code == "nl") "Stal 1" else "Barn 1", true, ago(9.seconds), state, stateSince = ago(visit ?: 26.minutes), alarms = alarms, identifies = true,
+    animal = animal?.copy(since = animal.at?.since ?: ago(26.minutes), at = null), visitSince = if (state == MachineState.Working) ago(visit!!) else null,
+    lastVisit = if (state == MachineState.Working) null else ago(26.minutes), milking = milking, sources = listOf(KnownBy(source, id)),
+  )
+  return listOf(
+    robot("101", "Robot 1", MachineState.Working, herd[0], 4.minutes, Milking(1812.4, 158.0, 3.0)),
+    robot("102", "Robot 2", MachineState.Idle, herd[5], null, Milking(1764.0, 151.0, 2.0)),
+    robot("103", "Robot 3", MachineState.Alarm, herd[11], null, Milking(1290.6, 112.0, 9.0), listOf(Alarm(ago(26.minutes), "error", "4021", if (tr.code == "nl") "Melkfilter verstopt" else "Milk filter is blocked"))),
+  )
+}
+
+/** A manure robot: its panel, as copied from a real one, and what the API has it do. */
+class DemoRobot(words: Map<String, String> = emptyMap()) {
+  /** As it was the last time somebody was connected to it. */
+  data class Seen(val at: String? = null, val schedule: Boolean? = null, val screen: String = "", val runs: Boolean = false)
+
+  private val english = (words["lang"] ?: tr.code) == "en"
+  private val pause = words["delay"]?.toLongOrNull() ?: 250L
+  private var planning = words["planning"] != "off"
+  private var mode = words["mode"] ?: "home"   // home, menu, main, safety, manual, driving, question, abort
+  private var resume = false                   // the schedule comes back on after the route
+  private var route = 0
+  private var item = 3
+  private var left = false
+  private var right = false
+  private var forward = true
+  private val one = Mutex()
+  private var cancelled = false
+  private var open = false
+  private var held: String? = null   // a key of its panel
+
+  val seen = MutableStateFlow(Seen())
+  private val running = MutableStateFlow<Running?>(null)
+
+
+  fun machine(c: Connection): Machine {
+    val s = seen.value
+    return Machine(
+      machineId(c), c.name.ifEmpty { machineId(c) }, MachineKind.ManureRobot, online = s.at != null, updated = s.at,
+      state = when (s.screen) { "" -> MachineState.Unknown; "driving" -> MachineState.Working; "abort" -> MachineState.Assistance; else -> MachineState.Idle },
+      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "panel"), running = running.value, sources = listOf(KnownBy(c.id, machineId(c))),
+      cleaning = Cleaning(
+        s.schedule, if (s.at == null) null else "21:00:00", if (s.screen == "driving") "1" else null, if (s.screen == "driving") "WANDVOLG_DST" else null,
+        if (s.at == null) null else 13.5, if (s.screen == "abort") "finishRoute" else null,
+        RUNS.mapIndexed { i, runs -> ("ABCD"[i].toString()).let { Route(it, c.routes[it], if (s.runs) runs.filter(Char::isDigit).toList().joinToString(" ") else null) } },
+      ),
+    )
+  }
+
+  private fun look() {
+    val shows = if (mode == "home") planning else if (mode == "driving" && resume) true else seen.value.schedule
+    seen.update { it.copy(at = ago(0.seconds), schedule = shows, screen = mode) }
+  }
+
+  // ---- the API
+
+  private suspend fun step(name: String) {
+    delay(pause)
+    if (cancelled) throw FarmError("cancelled", tr.cancelledBody)
+    running.update { it?.copy(steps = it.steps + name) }
+  }
+
+  suspend fun run(what: String, allowed: Boolean): String {
+    if (what == "cancel") {
+      cancelled = true
+      return "cancelling"
+    }
+    if (what.startsWith("panel/")) return key(what.split('/')[1], what.split('/').getOrNull(2))
+    return one.withLock {
+      cancelled = false
+      running.value = Running(what, cancellable = !what.startsWith("answer") && what != "stop")
+      try {
+        step("linked")
+        if (!allowed) throw FarmError("loginRejected", tr.pinRefused)
+        step("loggedIn")
+        step("ready")
+        look()
+        act(what)
+      } finally {
+        look()
+        running.value = null
+      }
+    }
+  }
+
+  private suspend fun act(what: String): String {
+    val parts = what.split('/')
+    fun busyUnless(right: Boolean) { if (!right) throw FarmError("busy", tr.robotBusyNothingPressed) }
+    return when {
+      what == "refresh" -> "read"
+      parts[0] == "schedule" -> {
+        busyUnless(mode == "home")
+        planning = parts[1] == "on"
+        if (planning) "scheduleOn" else "scheduleOff"
+      }
+      what == "stop" || (parts.last() == "button" && (mode == "driving" || mode == "abort")) -> {
+        busyUnless(mode == "driving" || mode == "abort")
+        mode = "abort"
+        "stopped"
+      }
+      parts[0] == "answer" -> {
+        busyUnless(mode == "abort")
+        mode = if (parts[1] == "yes") "driving" else "home"
+        if (mode == "home") planning = false
+        if (mode == "home") "ended" else "continued"
+      }
+      what == "routes/read" -> {
+        step("menu")
+        seen.update { it.copy(runs = true) }
+        "read"
+      }
+      else -> {
+        busyUnless(mode == "home")
+        val check = parts.last() == "check"
+        if (planning) step("scheduleOff")
+        step("menu")
+        step("selected")
+        if (check) {
+          if (planning) step("scheduleOn")
+          step("restored")
+          return "checked"
+        }
+        running.update { it?.copy(cancellable = false) }
+        step("startPressed")
+        resume = planning
+        mode = "driving"
+        step("answered")
+        "started"
+      }
+    }
+  }
+
+  // ---- the panel
+
+  suspend fun open(allowed: Boolean) {
+    if (open) return
+    delay(3 * pause)
+    if (!allowed) throw FarmError("loginRejected", tr.pinRefused)
+    open = true
+  }
+
+  fun panel(): Panel {
+    look()
+    val p = Panel(
+      open, null, screen(), when (mode) { "menu" -> "${"ABCD"[route]} ->  ${RUNS[route]}"; "main" -> main()[item]; else -> null }, if (english) "en" else "nl",
+      listOf("soft1", "soft2", "soft3", "up", "startStop", "back", "down", "prog", "enter"), if (mode == "manual") Panel.Manual(left, right, forward) else null,
+    )
+    return p.copy(tag = p.hashCode().toUInt().toString(16))
+  }
+
+  private fun t(nl: String, en: String) = if (english) en else nl
+  private fun main() = if (english) listOf("Work", "Routes", "Test", "Settings", "Alarms", "Service") else listOf("Werken", "Routes", "Testen", "Instellingen", "Alarmen", "Service")
+
+  private fun screen() = when (mode) {
+    "home" -> "20:21:19 " + (if (planning) " ON" else "OFF") +
+      t("\nVlg rit: 21:00:00\nRoute  : 01\nActie  : ------------\nActienr:     -\nRitnr  :    10\nAccu   : 13500", "\nNextRun: 21:00:00\nRoute  : 01\nAction : ------------\nAct.nr :     -\nRunnr  :    10\nBattery: 13500")
+    "main" -> main().joinToString("\n")
+    "menu" -> t("HANDM. ROUTE", "MANUAL ROUTE") + RUNS.mapIndexed { i, runs -> "\n${"ABCD"[i]} ->  $runs" }.joinToString("") + "\nReset Save >"
+    "safety" -> t("VEILIGHEIDWAARSCHUW.\nHandmatige bediening\nis alleen toegestaan\nmet zicht op het\nvoertuig. Bevestig?\nJa Nee", "SAFETY WARNING\nManual operation is\npermitted only with a\nclear overview of the\nvehicle. Confirm?\nYes No")
+    "manual" -> t("HANDBEDIENING", "MANUAL CONTROL") + "\nL R"
+    "question" -> t("HANDM. ROUTE\nTijdpad na rijden\nroute aanzetten?\nJa Nee", "MANUAL ROUTE\nTimepath on after\ndriving route?\nYes No")
+    "abort" -> t("ROUTE GESTOPT\nRoute stop gezet:\nroute afmaken?\nHAND\nJa Pauze Nee", "ROUTE STOPPED\nRoute stopped:\nfinish route?\nHAND\nYes Pause No")
+    else -> t("ROUTE->TIJDPAD\nRoute  : 1\nRitnr  : 11\nActie  : WANDVOLG_DST", "ROUTE->TIMEPATH\nRoute  : 1\nRunnr  : 11\nAction : WANDVOLG_DST")
+  }
+
+  private fun key(key: String, how: String?): String {
+    if (!open) throw FarmError("busy", tr.notConnected)
+    val still = how == "down" && held == key
+    held = key.takeIf { how == "down" }
+    if (still || how == "up") return how
+    when (mode) {
+      "home" -> when {
+        key == "startStop" -> planning = !planning
+        key == "enter" && !planning -> mode = "menu"
+        key == "back" && !planning -> mode = "main"
+      }
+      "main" -> when (key) {
+        "up" -> item = maxOf(0, item - 1)
+        "down" -> item = minOf(5, item + 1)
+        "enter" -> if (item == 0) mode = "home"
+        "back" -> mode = "home"
+      }
+      "menu" -> when (key) {
+        "up" -> route = maxOf(0, route - 1)
+        "down" -> route = minOf(3, route + 1)
+        "back" -> mode = "home"
+        "startStop" -> mode = "question"
+        "enter" -> mode = "safety"
+      }
+      "safety" -> if (key == "soft1") mode = "manual" else if (key == "soft3") mode = "menu"
+      "manual" -> when (key) {
+        "soft1" -> left = !left
+        "soft2" -> forward = !forward
+        "soft3" -> right = !right
+        "back" -> mode = "menu"
+      }
+      "question" -> if (key == "soft1" || key == "soft3") {
+        resume = key == "soft1"
+        mode = "driving"
+      }
+      "driving" -> if (key == "startStop") mode = "abort"
+      "abort" -> if (key == "soft1") mode = "driving" else if (key == "soft3") {
+        mode = "home"
+        planning = false
+      }
+    }
+    return if (how == null) "pressed" else "down"
+  }
+
+  private companion object {
+    val RUNS = listOf("1  -  -", "2  3  -", "1  2  3", "4  -  -")
+  }
+}

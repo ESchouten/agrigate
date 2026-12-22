@@ -199,7 +199,7 @@ Result Robot::connect() {
       granted_ = -1;
     }
     if (cancelNow()) return cancelled();
-    if (!t_.connect()) return cancelNow() ? cancelled() : fail(Result::ConnectFailed, tr("BLE-verbinding mislukt", "BLE connection failed"));
+    if (!t_.connect()) return cancelNow() ? cancelled() : fail(Result::ConnectFailed, tr("geen verbinding met de robot", "no connection with the robot"));
     if (!tries) step(Step::Linked);
     t_.write(computerType());
     t_.write(getNodeSetting());
@@ -214,7 +214,7 @@ Result Robot::connect() {
     }
     if (granted_ == 0) {   // only a real "no" (2020 = 00) means a wrong PIN
       t_.disconnect();
-      return fail(Result::PinRejected, tr("pincode geweigerd", "PIN rejected"));
+      return fail(Result::PinRejected, tr("de robot weigert de pincode", "the robot rejects the PIN"));
     }
     if (granted_ == 1) {
       if (!tries) step(Step::Granted);
@@ -334,7 +334,7 @@ Result Robot::goHome() {
       tap(Key::Back, [](const Screen& s) { return !escapable(s); });
       continue;
     }
-    if (!screen.isRouteMenu()) return fail(Result::Busy, tr("niet op beginscherm of routemenu; niets gedrukt", "not on home screen or route menu; nothing pressed"));
+    if (!screen.isRouteMenu()) return fail(Result::Busy, tr("de robot is bezig of staat niet op het beginscherm; er is niets ingedrukt", "the robot is busy or not on its home screen; nothing was pressed"));
     tap(Key::Back, [](const Screen& s) { return s.isHome(); });
   }
   return screen.isHome() ? Result::Ok : fail(Result::Unexpected, tr("beginscherm niet bereikt", "home screen not reached"));
@@ -419,7 +419,7 @@ Result Robot::restore(bool wasOn) {
 
 Result Robot::stopRoute() {
   if (!screen.isDriving())
-    return fail(Result::Busy, tr("rijdt geen route; niets gedrukt", "not driving a route; nothing pressed"));
+    return fail(Result::Busy, tr("de robot rijdt geen route; er is niets ingedrukt", "the robot is not driving a route; nothing was pressed"));
   tap(Key::StartStop, [](const Screen& s) { return !s.isDriving(); });
   // Seen on the real robot (2026-11-11): the robot stops at once and asks "Route gestopt.
   // Route afmaken? Ja / Pauze / Nee". Ja would FINISH the route (drive on), so nothing is
@@ -431,7 +431,7 @@ Result Robot::stopRoute() {
 
 Result Robot::answerStop(bool finish) {
   if (!screen.isStopQuestion())
-    return fail(Result::Busy, tr("geen stopvraag op het scherm; niets gedrukt", "no stop question on screen; nothing pressed"));
+    return fail(Result::Busy, tr("de robot vraagt niets; er is niets ingedrukt", "the robot asks nothing; nothing was pressed"));
   tap(finish ? Key::Soft1 : Key::Soft3, [](const Screen& s) { return !s.isStopQuestion(); });
   if (screen.isStopQuestion()) return fail(Result::Unexpected, tr("stopvraag bleef staan", "stop question stayed"));
   // The robot decided what happens to the planning (Nee leaves it off): nothing owed, and
@@ -574,14 +574,14 @@ Result Robot::enterCharger() {
 Result Robot::manualKey(Key k) {
   if (k != Key::Soft1 && k != Key::Soft2 && k != Key::Soft3) return fail(Result::Unexpected, tr("alleen softkeys", "soft keys only"));
   bool side = inCharger() && k != Key::Soft2;   // the charger's side
-  if (!inManual() && !side) return fail(Result::Busy, tr("niet in handbediening; niets gedrukt", "not in manual control; nothing pressed"));
+  if (!inManual() && !side) return fail(Result::Busy, tr("de robot staat niet in handbediening; er is niets ingedrukt", "the robot is not in manual control; nothing was pressed"));
   if (held_) return fail(Result::Busy, tr("rijdt; eerst loslaten", "driving; release first"));
   tap(k, [](const Screen&) { return false; }, 300);
   return Result::Ok;
 }
 
 Result Robot::driveBegin() {
-  if (!inManual() && !inCharger()) return fail(Result::Busy, tr("niet in handbediening; niets gedrukt", "not in manual control; nothing pressed"));
+  if (!inManual() && !inCharger()) return fail(Result::Busy, tr("de robot staat niet in handbediening; er is niets ingedrukt", "the robot is not in manual control; nothing was pressed"));
   if (driving()) return Result::Ok;
   holdBegin(Key::StartStop);
   say(tr("rijden: start ingedrukt", "drive: start pressed"));

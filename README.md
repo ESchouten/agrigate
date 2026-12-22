@@ -50,7 +50,7 @@ microcontroller, and a new make is one file: [docs/DRIVERS.md](docs/DRIVERS.md).
 | Folder | What |
 |---|---|
 | `api/` | The API's description, and the check that holds an answer against it |
-| `core/` | The core: `agrigate.h` (a farm: its API and the host's side) on `src/`; `clean_c.h` on `session_c.h` (a manure robot, for the apps) |
+| `core/` | The core: `agrigate.h` (a farm: its API and the host's side) on `src/`, and `jni/`, its way into Kotlin |
 | `drivers/` | One folder per robot type or server software: everything specific to it |
 | `firmware/` | The M5Stack buttons (PlatformIO) |
 | `native/` | The apps: shared Kotlin, Compose for Android and desktop, SwiftUI for iOS ([README](native/README.md)) |
