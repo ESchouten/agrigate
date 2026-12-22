@@ -217,8 +217,7 @@ jobs:
 
   apps-ios:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26, macos-14] } }
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -243,17 +242,6 @@ jobs:
         if: steps.changed.outputs.run == 'yes'
         working-directory: native
         run: ./gradlew :composeApp:velopack --console=plain && ls composeApp/build/velopack
-      - name: TRY the rename on a Mac
-        working-directory: native/composeApp/build/velopack
-        run: |
-          curl -fsSLO https://github.com/ESchouten/agrigate/releases/download/v1.6.245/agrigate-clean-1.6.245-macos.pkg
-          ls -la; pkgutil --payload-files Agrigate*.pkg | head -5
-          sudo installer -pkg agrigate-clean-1.6.245-macos.pkg -target /; ls -ld /Applications/Agri*
-          "/Applications/Agrigate Clean.app/Contents/MacOS/UpdateMac" apply --package "$PWD/$(ls *-full.nupkg)" || true
-          sleep 20; ls -ld /Applications/Agri*; ls /Applications/Agri*/Contents/MacOS; pgrep -fl Agrigate || true
-          find ~/Library/Logs /tmp -name "velopack*.log" -maxdepth 2 2> /dev/null | xargs tail -40
-          pkill -f Contents/MacOS/Agrigate || true
-          sudo installer -pkg Agrigate*.pkg -target /; ls -ld /Applications/Agri*
       - uses: actions/cache@v6 # the Kotlin/Native compiler and its iOS libraries (~1 GB)
         if: steps.changed.outputs.run == 'yes'
         with:
