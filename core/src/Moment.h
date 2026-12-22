@@ -11,6 +11,9 @@ namespace agrigate {
 
 constexpr int64_t kDayMs = 24 * 3600 * 1000LL;
 
+/** Now, by this device's clock. */
+int64_t clockMs();
+
 /** "2026-11-22T15:30:00+01:00", "...Z", "....123Z" -> the moment; 0 for anything else. A text without a
  *  zone is UTC, or with [local] the time of this computer's zone. */
 int64_t timeMs(const std::string& when, bool local = false);

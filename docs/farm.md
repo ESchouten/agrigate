@@ -80,7 +80,7 @@ To try a source, or to use the farm from a script:
 
 ```bash
 agrigate show t4c://10.4.1.1                       # everything the server knows (asks the farm's licence key)
-agrigate show t4c://erik@192.168.1.10              # or with a user of the server (asks the password)
+agrigate show t4c://reader@192.168.1.10              # or with a user of the server (asks the password)
 agrigate follow astronaut://10.4.1.101             # which cow is at the robot, as it happens
 agrigate follow vc3 dairyplan                      # which cow passes the gate, named from the herd
 agrigate setup fullsense://beheer@192.168.1.20 Agrigate   # make the server's user for Agrigate (once)

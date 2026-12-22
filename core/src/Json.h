@@ -79,10 +79,14 @@ inline Json known(const std::string& s) { return s.empty() ? Json() : Json(s); }
  *  is not news). */
 Json tagged(Json object);
 
+/** The number that [text] begins with, 0 for none. As JSON writes it, with a point: the C library goes by the
+ *  language that a program set, and Java sets that of the computer ("13,5"). */
+double toNumber(std::string text);
+
 /** Adds the character [codepoint] to [out] as UTF-8. */
 void utf8(std::string& out, unsigned codepoint);
 
-/** [s] as a JSON string, quotes included. */
+/** [s] as a JSON string, quotes included. What is not UTF-8 in it is U+FFFD: the answer is, whatever a source says. */
 std::string quote(const std::string& s);
 
 }  // namespace agrigate

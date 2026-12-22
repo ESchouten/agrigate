@@ -53,7 +53,7 @@ def test_a_route():
 
 
 def test_a_route_that_was_started_elsewhere():
-    with M5(**READY, barn=Barn(mode="driving", planning=False)) as m:
+    with M5(**READY, barn=Barn(mode="driving", schedule=False)) as m:
         robot = m.barn.robot
         m.shows("Rijdt", "zojuist", "STOP")   # read by itself
         time.sleep(1)
@@ -73,11 +73,11 @@ def test_a_route_that_was_started_elsewhere():
         asked(m, "Ja", "Nee")   # again, without a stop
         m.press(RIGHT)
         m.shows("Tijdpad uit", "Rijdt niet vanzelf", "Route afgebroken", "A")
-        assert robot.mode == "home" and not robot.planning
+        assert robot.mode == "home" and not robot.schedule
 
 
 def test_a_stop_pressed_twice():
-    with M5(**READY, barn=Barn(slow=True, mode="driving", planning=False)) as m:
+    with M5(**READY, barn=Barn(slow=True, mode="driving", schedule=False)) as m:
         m.shows("STOP")
         time.sleep(1)
         until(lambda: m.press(LEFT) or "Ja" in m.look())   # again and again, until the question is there, and once more
@@ -89,14 +89,14 @@ def test_a_stop_pressed_twice():
 
 
 def test_what_the_screen_did_not_know_yet():
-    with M5(**READY, barn=Barn(mode="driving", planning=False)) as m:
+    with M5(**READY, barn=Barn(mode="driving", schedule=False)) as m:
         m.shows("STOP")
         time.sleep(1)
         m.barn.robot.mode = "home"   # it was done
         m.press(LEFT)
         m.shows("Tijdpad uit", "Rijdt niet meer", "A")
         assert m.barn.robot.pressed == []   # stop starts nothing
-    with M5(**READY, barn=Barn(mode="abort", planning=False)) as m:
+    with M5(**READY, barn=Barn(mode="abort", schedule=False)) as m:
         m.shows("Antwoord geven")
         until(lambda: not m.barn.line)
         m.barn.robot.mode = "driving"   # somebody answered it on the robot itself
@@ -109,12 +109,12 @@ def test_any_button_cancels_before_the_start():
     with M5(**READY, barn=Barn(slow=True)) as m:
         ready(m)
         m.press(LEFT)
-        until(lambda: not m.barn.robot.planning)
+        until(lambda: not m.barn.robot.schedule)
         assert "Annuleren" in m.look()
         m.press(RIGHT)
         m.shows("Annuleren...")
         m.shows("Tijdpad aan", "Geannuleerd")
-        assert m.barn.robot.mode == "home" and m.barn.robot.planning
+        assert m.barn.robot.mode == "home" and m.barn.robot.schedule
 
 
 def test_the_schedule():
@@ -122,10 +122,10 @@ def test_the_schedule():
         ready(m)
         m.hold(LEFT)
         m.shows("Tijdpad uit", "Rijdt niet vanzelf", "Klaar in")
-        assert not m.barn.robot.planning and "21:00" not in m.look()   # it will not
+        assert not m.barn.robot.schedule and "21:00" not in m.look()   # it will not
         m.hold(LEFT)
         m.shows("Tijdpad aan", "21:00", "Klaar in")
-        assert m.barn.robot.planning
+        assert m.barn.robot.schedule
 
 
 def test_driving_by_hand():
@@ -156,7 +156,7 @@ def test_driving_by_hand():
         until(lambda: robot.charger_side == "R")
         m.hold(LEFT)
         m.shows("Tijdpad aan", "Handbediening uit")
-        assert robot.mode == "home" and robot.planning
+        assert robot.mode == "home" and robot.schedule
 
 
 def test_a_connection_that_is_lost_while_driving():
@@ -169,7 +169,7 @@ def test_a_connection_that_is_lost_while_driving():
         m.barn.drop()
         m.shows("Geen verbinding met de robot")
         m.tell(f"up {MIDDLE}")
-        until(lambda: m.barn.robot.mode == "home" and m.barn.robot.planning)   # put back by another connection
+        until(lambda: m.barn.robot.mode == "home" and m.barn.robot.schedule)   # put back by another connection
 
 
 def test_a_robot_out_of_reach():
@@ -384,7 +384,7 @@ def test_the_app_through_the_buttons():
             app.command("Barn", "panel/startStop/up")
             until(lambda: m.barn.robot.drive_events[-1] == 7)
             app.command("Barn", "manual/off")
-            assert m.barn.robot.mode == "home" and not m.barn.robot.planning   # as "no" left it
+            assert m.barn.robot.mode == "home" and not m.barn.robot.schedule   # as "no" left it
 
 
 def test_the_wifi_is_lost_while_apps_wait():
@@ -434,9 +434,9 @@ def test_a_crash_loses_nothing():
     with M5(**READY, barn=Barn(slow=True)) as m:
         ready(m)
         m.press(LEFT)
-        until(lambda: not m.barn.robot.planning)
+        until(lambda: not m.barn.robot.schedule)
         m.crash()
-        until(lambda: m.barn.robot.planning)   # the robot gets its schedule back
+        until(lambda: m.barn.robot.schedule)   # the robot gets its schedule back
         assert m.barn.robot.mode == "home"
         with open(os.path.join(m.folder, "rtc"), "rb") as f:
             assert b"robot: routes/A/button" in f.read()   # what led up to it is still in the log

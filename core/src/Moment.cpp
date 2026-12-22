@@ -1,5 +1,6 @@
 #include "Moment.h"
 
+#include <chrono>
 #include <cstdio>
 #include <ctime>
 
@@ -16,6 +17,11 @@ int64_t daysFrom(int y, unsigned m, unsigned d) {
 }
 
 }  // namespace
+
+int64_t clockMs() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+}
 
 int64_t timeMs(const std::string& when, bool local) {
   int y, n = 0;

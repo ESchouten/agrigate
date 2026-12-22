@@ -1,12 +1,11 @@
-// PIN encryption for the 2018 permission request: AES-128-CBC, zero IV, PKCS7, with a fixed
-// key. Small portable AES (encrypt only), so the core needs no crypto
-// library on ESP32, Android, iOS or desktop.
+// The PIN as the robot wants it. A small AES that only encrypts, so the core needs no crypto library
+// on any platform.
 #include <cstring>
 
 #include "DiscoveryProtocol.h"
 
-// The key is a build secret (tools/secrets.py). Without it the core uses a test key that only
-// the fake robots accept (tests/fake_robot.py, FakeRobot.kt).
+// The key is a build secret (tools/secrets.py). Without it this uses a test key that only the
+// simulated robot accepts (tests/fake_robot.py).
 // required build secret: LELY_APP_KEY
 #if __has_include("../../secrets.h")
 #include "../../secrets.h"
@@ -78,8 +77,6 @@ void encryptBlock(const uint8_t rk[176], uint8_t s[16]) {
   }
 }
 
-}  // namespace
-
 Bytes aes128CbcEncrypt(const uint8_t key[16], const Bytes& plain) {
   size_t padded = (plain.size() / 16 + 1) * 16;                           // PKCS7
   Bytes out(plain);
@@ -93,6 +90,8 @@ Bytes aes128CbcEncrypt(const uint8_t key[16], const Bytes& plain) {
   }
   return out;
 }
+
+}  // namespace
 
 Bytes encryptPin(const char* pin) {
   if (!pin || !*pin) return {};

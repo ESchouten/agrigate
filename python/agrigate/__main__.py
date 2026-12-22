@@ -19,7 +19,7 @@
 A SOURCE is a driver and its address, or a farm that is read elsewhere:
     discovery  discovery:00:12:FF:A0:80:01           a manure robot: the nearest, or this one (a Mac: its name); asks its PIN
     t4c://10.4.1.1                                   asks the farm's licence key
-    t4c://erik@192.168.1.10                          asks erik's password
+    t4c://reader@192.168.1.10                        or asks the password of a user of that server
     astronaut://10.4.1.101                           a milking robot itself
     vc3  dairyplan  dairyplan:D:\\Stal                on this computer itself; its folder, if it is not found
     http://192.168.1.5:8099                          a farm service (token: --token or AGRIGATE_TOKEN)
@@ -44,12 +44,12 @@ from .farm import Api, Farm, FarmError, drivers
 ASKS = {"pin": "PIN of the robot: ", "token": "Token of {address} (empty: none): ", "user": "Password of {user}: ", "userOrKey": "Licence key of {address}: "}
 # what the commands for one machine take besides the source, and what the machine is told
 TELL = {"start": ("A, B, C or D", "routes/{}/start"), "check": ("A, B, C or D", "routes/{}/check"), "stop": (None, "stop"),
-        "answer": ("yes or no", "answer/{}"), "schedule": ("on or off", "schedule/{}"), "routes": (None, "routes/read"), "panel": (None, "panel")}
+        "answer": ("yes or no", "answer/{}"), "schedule": ("on or off", "schedule/{}"), "routes": (None, "routes/read"), "panel": (None, "panel/open")}
 KEYS = {"u": "up", "d": "down", "e": "enter", "s": "startStop", "b": "back", "p": "prog", "1": "soft1", "2": "soft2", "3": "soft3"}
 
 
 def source(text: str) -> dict:
-    """"t4c://erik@10.4.1.1" as the settings have it, its password asked for (or AGRIGATE_PASSWORD)."""
+    """"t4c://reader@10.4.1.1" as the settings have it, its password asked for (or AGRIGATE_PASSWORD)."""
     kind, _, rest = text.partition(":")
     user, _, address = rest.removeprefix("//").rpartition("@")
     known = next((d for d in drivers() if d["id"] == kind), None)
@@ -134,30 +134,33 @@ def tell(farm: Api, args) -> None:
     able = [m for m in farm.machines() if can in m["can"] and args.machine in ("", m["id"], m["name"])]
     if len(able) != 1:
         raise ValueError(f"no machine{' ' + args.machine if args.machine else ''} that can do that" if not able else "--machine: " + " or ".join(m["name"] for m in able))
-    name, what = able[0]["id"], TELL[args.command][1].format(getattr(args, "what", ""))
-    if args.command == "panel":
-        return panel(farm, name)
+    name = able[0]["id"]
     print("on its way (a first connection to a robot takes some minutes)", file=sys.stderr)
-    show_machine(farm.command(name, what))
+    now = farm.command(name, TELL[args.command][1].format(getattr(args, "what", "")))
+    if args.command == "panel":
+        panel(farm, name)
+    else:
+        show_machine(now)
 
 
 def panel(farm: Api, machine: str) -> None:
-    shown = {"tag": "", "connected": False}
-    while not shown["connected"]:
-        shown = farm.panel(machine, shown["tag"], 10)
+    """Its display, and the keys that are typed, until q."""
     print("  ".join(f"{k} {v}" for k, v in KEYS.items()) + "  q quit    (then Enter)", file=sys.stderr)
 
-    def look(shown: dict) -> None:
+    def look() -> None:
         try:
-            while not farm.closed:
+            shown = farm.panel(machine)
+            while shown["state"] != "closed":
                 print(f"\n{shown['screen'] or 'connecting'}\n> {shown['highlighted'] or ''}", flush=True)
                 tag = shown["tag"]
                 while shown["tag"] == tag:
                     shown = farm.panel(machine, tag, 10)
+            why = "the panel is closed"
         except FarmError as e:
-            if not farm.closed:
-                print(f"agrigate: {e}", file=sys.stderr)
-    threading.Thread(target=look, args=(shown,), daemon=True).start()
+            why = e
+        if not farm.closed:
+            print(f"agrigate: {why}", file=sys.stderr)
+    threading.Thread(target=look, daemon=True).start()
     for line in sys.stdin:
         key = line.strip()
         if key == "q":

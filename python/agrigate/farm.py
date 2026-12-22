@@ -93,9 +93,9 @@ class Api:
         return self.command(machine, "schedule/" + ("on" if on else "off"))
 
     def panel(self, machine: str, tag: str = "", wait: int = 0) -> dict:
-        """The robot's own panel: its display ("screen") and the "keys" that command(machine, "panel/<key>")
-        presses. The robot stays connected to for as long as this is asked again. With the last one's
-        tag: when it shows something else, or after `wait` seconds."""
+        """The robot's own panel, after command(machine, "panel/open"): its display ("screen") and the "keys"
+        that command(machine, "panel/<key>") presses. It stays open for as long as this is asked again, or
+        until "panel/close". With the last one's tag: when it shows something else, or after `wait` seconds."""
         return self.call("GET", f"/api/machines/{urllib.parse.quote(machine, safe='')}/panel?tag={tag}&wait={wait}")
 
     def animals(self) -> list[dict]:

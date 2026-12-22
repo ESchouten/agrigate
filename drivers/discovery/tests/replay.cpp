@@ -1,6 +1,5 @@
-// Feeds the raw screen records of a capture from the real robot (captures/*.txt) into
-// the core's Screen, block by block, and prints what the core recognises after each block.
-// Driven by test_core.py; run by hand: replay < captures/<file>.txt
+// Gives the records of a real robot's screen (captures/*.txt) to the driver's Screen, and prints what it
+// recognises after each block. Run by test_core.py, or by hand: replay < captures/<file>.txt
 #include <cstdio>
 #include <iostream>
 #include <sstream>
@@ -16,8 +15,8 @@ static void report(const Screen& s, const std::string& block) {
   ManualState m = s.manual();
   const char* kind = s.isHome() ? "home" : s.isRouteMenu() ? "routemenu" : s.isMainMenu() ? "mainmenu"
                      : s.isManual() ? "manual" : s.isQuestion() ? "question" : "other";
-  printf("%s | %s | planning=%d next=%s route=%s batt=%d | sel=%d '%s' top=%d", block.c_str(), kind, st.planning,
-         st.nextRide.c_str(), st.route.c_str(), st.batteryMv, s.highlightedRow(), s.highlighted().c_str(), s.topRow());
+  printf("%s | %s | schedule=%d next=%s route=%s batt=%d | sel=%d '%s' top=%d", block.c_str(), kind, st.schedule,
+         st.nextRun.c_str(), st.route.c_str(), st.batteryMv, s.highlightedRow(), s.highlighted().c_str(), s.topRow());
   printf(" | lang=%s", s.language().c_str());
   if (s.isManual()) printf(" | L=%d R=%d fwd=%d", m.left, m.right, m.forward);
   printf("\n");

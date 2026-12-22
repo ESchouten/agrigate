@@ -113,6 +113,8 @@ class Source {
   virtual bool tells() const { return false; }
   /** It is one machine itself, not a server that knows several. */
   virtual bool isMachine() const { return false; }
+  /** It was interrupted with its machine not as it was found: it connects again to put that right. */
+  virtual bool owes() const { return false; }
 
   /** Everything it is asked for: again now, and a line that is not there is opened again. */
   virtual void refresh();

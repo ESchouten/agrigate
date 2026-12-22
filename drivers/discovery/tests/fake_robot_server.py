@@ -1,11 +1,9 @@
-"""The simulated robot over stdin/stdout, for tests in other languages (the Kotlin tests and the desktop simulator).
+"""The simulated robot over stdin and stdout, for the app on the computer (Simulator.kt) and its tests.
 
-    python3 drivers/discovery/tests/fake_robot_server.py [--mode home|menu|driving] [--planning on|off] [--version HEX] [--lang nl|en]
+    python3 drivers/discovery/tests/fake_robot_server.py [--mode home|menu|driving] [--schedule on|off] [--version HEX] [--lang nl|en]
 
-stdin:  u16-LE length + bytes   (what the client writes to RX)
-stdout: u16-LE length + bytes   (notifications from TX)
-When stdin closes, prints one JSON line to stderr with what happened
-(pressed keys, mode, answer, images_sent, drive), so the test can check it.
+Both ways: u16 length + bytes, as the Bluetooth line would carry them. When stdin closes, one line of JSON
+on stderr tells what happened (the keys pressed, mode, answer, images_sent, drive), for a test.
 """
 import argparse
 import json
@@ -20,7 +18,7 @@ from fake_robot import FakeRobot  # noqa: E402
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", default="home")
-    ap.add_argument("--planning", default="on")
+    ap.add_argument("--schedule", default="on")
     ap.add_argument("--version", default=b"DIS0018T4".hex())
     ap.add_argument("--lang", default="nl")
     a = ap.parse_args()
@@ -30,20 +28,15 @@ def main():
         out.write(struct.pack("<H", len(data)) + data)
         out.flush()
 
-    robot = FakeRobot(None, send, planning=a.planning == "on", mode=a.mode, version=bytes.fromhex(a.version), lang=a.lang)
+    robot = FakeRobot(send, schedule=a.schedule == "on", mode=a.mode, version=bytes.fromhex(a.version), lang=a.lang)
     inp = sys.stdin.buffer
     while True:
         hdr = inp.read(2)
         if len(hdr) < 2:
             break
-        data = inp.read(struct.unpack("<H", hdr)[0])
-        coro = robot.write(data)
-        try:
-            coro.send(None)
-        except StopIteration:
-            pass
+        robot.write(inp.read(struct.unpack("<H", hdr)[0]))
     sys.stderr.write(json.dumps({"pressed": robot.pressed, "mode": robot.mode, "answer": robot.answer,
-                                 "planning": robot.planning, "sel": robot.sel,
+                                 "schedule": robot.schedule, "sel": robot.sel,
                                  "images_sent": robot.images_sent, "drive": robot.drive_events}) + "\n")
 
 

@@ -52,10 +52,7 @@ class Barn:
             self.connections += 1
             try:
                 while data := line.recv(4096):
-                    try:
-                        self.robot.write(data).send(None)
-                    except StopIteration:
-                        pass
+                    self.robot.write(data)
             except OSError:
                 pass
             self.robot.on, self.line = lambda data: None, None

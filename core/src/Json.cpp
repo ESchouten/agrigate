@@ -2,9 +2,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <clocale>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+
+#include "Bytes.h"
 
 namespace agrigate {
 
@@ -17,13 +20,25 @@ struct Json::Parser {
   bool take(char c) { space(); if (p < end && *p == c) { p++; return true; } return false; }
   bool word(const char* w) { size_t n = strlen(w); if ((size_t)(end - p) >= n && !memcmp(p, w, n)) { p += n; return true; } return false; }
 
-  bool hex4(unsigned& c) {
-    if (end - p < 4) return false;
-    char b[5] = {p[0], p[1], p[2], p[3], 0};
-    char* e;
-    c = (unsigned)strtoul(b, &e, 16);
+  /** The four digits of a \u; -1 for anything else. */
+  int hex4() {
+    const auto two = unhex(std::string(p, std::min<size_t>(4, end - p)));
+    if (!two || two->size() != 2) return -1;
     p += 4;
-    return e == b + 4;
+    return (uint8_t)(*two)[0] << 8 | (uint8_t)(*two)[1];
+  }
+  /** After \u. Half a pair alone is no character. */
+  unsigned codepoint() {
+    const int c = hex4();
+    if (c < 0) ok = false;
+    if (c < 0xD800 || c > 0xDFFF) return (unsigned)std::max(c, 0);
+    const char* const after = p;
+    if (c < 0xDC00 && end - p >= 2 && p[0] == '\\' && p[1] == 'u') {
+      p += 2;
+      if (const int low = hex4(); low >= 0xDC00 && low <= 0xDFFF) return 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
+      p = after;
+    }
+    return 0xFFFD;
   }
   std::string string() {   // after the opening quote
     std::string o;
@@ -37,22 +52,26 @@ struct Json::Parser {
         case 'r': o += '\r'; break;
         case 'b': o += '\b'; break;
         case 'f': o += '\f'; break;
-        case 'u': {
-          unsigned u, low;
-          if (!hex4(u)) { ok = false; return o; }
-          if (u >= 0xD800 && u < 0xDC00 && end - p >= 6 && p[0] == '\\' && p[1] == 'u') {   // a pair
-            p += 2;
-            if (!hex4(low)) { ok = false; return o; }
-            u = 0x10000 + ((u - 0xD800) << 10) + (low - 0xDC00);
-          }
-          utf8(o, u);
-          break;
-        }
+        case 'u': utf8(o, codepoint()); break;
         default: o += c;   // \" \\ \/
       }
     }
     if (p >= end) ok = false; else p++;
     return o;
+  }
+  bool digits() {
+    const char* const from = p;
+    while (p < end && *p >= '0' && *p <= '9') p++;
+    return p > from;
+  }
+  bool either(char a, char b) { return p < end && (*p == a || *p == b) && p++; }
+  bool number() {   // -12.5e+3
+    either('-', '-');
+    if (!either('0', '0') && !digits()) return false;
+    if (either('.', '.') && !digits()) return false;
+    if (!either('e', 'E')) return true;
+    either('+', '-');
+    return digits();
   }
   Json value(int depth) {
     Json j;
@@ -81,10 +100,9 @@ struct Json::Parser {
     } else if (word("true") || word("false")) {
       j = p[-2] == 'u';
     } else if (!word("null")) {
-      const char* from = p;
-      while (p < end && *p && (strchr("+-.eE", *p) || (*p >= '0' && *p <= '9'))) p++;
-      if (p == from) { ok = false; return j; }
-      j.is_ = Number{std::string(from, p)};
+      const char* const from = p;
+      if (number()) j.is_ = Number{std::string(from, p)};
+      else ok = false;
     }
     return j;
   }
@@ -160,13 +178,20 @@ const std::string& Json::str() const {
 
 std::optional<double> Json::number() const {
   if (!isNumber()) return std::nullopt;
-  return strtod(str().c_str(), nullptr);
+  return toNumber(str());
 }
 
 Json::Json(double n) {
   char b[32];
   snprintf(b, sizeof b, "%.10g", n);
-  is_ = Number{b};
+  std::string text = b;
+  if (const size_t point = text.find(*std::localeconv()->decimal_point); point != std::string::npos) text[point] = '.';   // toNumber()
+  is_ = Number{std::move(text)};
+}
+
+double toNumber(std::string text) {
+  if (const size_t point = text.find('.'); point != std::string::npos) text[point] = *std::localeconv()->decimal_point;
+  return strtod(text.c_str(), nullptr);
 }
 
 Json Json::object(std::initializer_list<Member> members) {
@@ -191,21 +216,48 @@ void utf8(std::string& o, unsigned c) {
   else { o += (char)(0xF0 | c >> 18); o += (char)(0x80 | ((c >> 12) & 0x3F)); o += (char)(0x80 | ((c >> 6) & 0x3F)); o += (char)(0x80 | (c & 0x3F)); }
 }
 
+namespace {
+
+/** How many bytes the character at [s][at] takes; 0 when it is not UTF-8. */
+size_t character(const std::string& s, size_t at) {
+  static constexpr unsigned kLeast[] = {0, 0, 0x80, 0x800, 0x10000};
+  const unsigned char first = (unsigned char)s[at];
+  if (first < 0x80) return 1;
+  const size_t n = first >> 5 == 6 ? 2 : first >> 4 == 14 ? 3 : first >> 3 == 30 ? 4 : 0;
+  if (!n || at + n > s.size()) return 0;
+  unsigned c = first & (0x7F >> n);
+  for (size_t i = 1; i < n; i++) {
+    const unsigned char next = (unsigned char)s[at + i];
+    if (next >> 6 != 2) return 0;
+    c = c << 6 | (next & 0x3F);
+  }
+  return c < kLeast[n] || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000) ? 0 : n;
+}
+
+}  // namespace
+
 std::string quote(const std::string& s) {
   std::string o = "\"";
-  for (char c : s) {
-    switch (c) {
-      case '"': o += "\\\""; break;
-      case '\\': o += "\\\\"; break;
-      case '\n': o += "\\n"; break;
-      case '\r': o += "\\r"; break;
-      case '\t': o += "\\t"; break;
-      default:
-        if ((unsigned char)c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; }
-        else o += c;
+  for (size_t i = 0, n; i < s.size(); i += std::max<size_t>(n, 1)) {
+    n = character(s, i);
+    const char c = s[i];
+    if (!n) {
+      utf8(o, 0xFFFD);
+    } else if (n > 1) {
+      o.append(s, i, n);
+    } else if (c == '"' || c == '\\') {
+      (o += '\\') += c;
+    } else if (c == '\n' || c == '\r' || c == '\t') {
+      (o += '\\') += c == '\n' ? 'n' : c == '\r' ? 'r' : 't';
+    } else if ((unsigned char)c < 0x20) {
+      char b[8];
+      snprintf(b, sizeof b, "\\u%04x", c);
+      o += b;
+    } else {
+      o += c;
     }
   }
-  return o + "\"";
+  return o + '"';
 }
 
 namespace {

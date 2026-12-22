@@ -47,9 +47,17 @@ struct Cleaning {
 /** The command a machine carries out now. */
 struct Running {
   std::string what;   // as in the API's path: "routes/A/start"
-  std::vector<std::string> steps;   // those it took, by the driver's names
-  std::optional<double> progress;   // of a long step, in percent
+  std::vector<std::string> steps;   // all it takes, by the driver's names
+  size_t done = 0;    // so many of them; the next one is what it does now
+  std::optional<double> progress;   // of that one, when it takes long, in percent
   bool cancellable = false;
+};
+
+/** How a machine's last command ended: what was [done], in a word, or the API's word for what went wrong. */
+struct Ended {
+  std::string what;
+  std::string done, error, message;
+  int64_t at = 0;
 };
 
 struct Machine {
@@ -66,6 +74,7 @@ struct Machine {
   /** What it can be told to do (the API's words); none: it is only read. */
   std::vector<std::string> can;
   std::optional<Running> running;
+  std::optional<Ended> lastCommand;
 
   // of a source that knows several, where that differs from the source's own
   bool online = true;
@@ -116,6 +125,7 @@ Json json(const Alarm& a);
 Json json(const Milking& m);
 Json json(const Cleaning& c);
 Json json(const Running& r);
+Json json(const Ended& e);
 /** Without her lists of events ([lists] false) as a machine or an event names her. */
 Json json(const Animal& a, bool lists);
 

@@ -171,6 +171,7 @@ def closed_address() -> str:
 
 
 def run(tests: dict) -> None:
+    """All of them, or those that the command line names a part of."""
     for name, fn in list(tests.items()):
-        if name.startswith("test_"):
+        if name.startswith("test_") and (not sys.argv[1:] or any(part in name for part in sys.argv[1:])):
             fn(); print("ok", name)

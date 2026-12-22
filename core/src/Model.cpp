@@ -77,7 +77,11 @@ Json json(const Cleaning& c) {
 }
 
 Json json(const Running& r) {
-  return Json::object({{"what", r.what}, {"steps", list(r.steps, [](const std::string& s) { return Json(s); })}, {"progress", r.progress}, {"cancellable", r.cancellable}});
+  return Json::object({{"what", r.what}, {"steps", list(r.steps, [](const std::string& s) { return Json(s); })}, {"done", r.done}, {"progress", r.progress}, {"cancellable", r.cancellable}});
+}
+
+Json json(const Ended& e) {
+  return Json::object({{"what", e.what}, {"done", known(e.done)}, {"error", known(e.error)}, {"message", known(e.message)}, {"at", timeJson(e.at)}});
 }
 
 Json json(const Animal& a, bool lists) {
@@ -144,9 +148,12 @@ Machine machine(const Json& j) {
     Running& r = m.running.emplace();
     r.what = k["what"].str();
     for (const Json& step : k["steps"].items()) r.steps.push_back(step.str());
+    r.done = (size_t)std::max(k["done"].num(0), 0.0);
     r.progress = k["progress"].number();
     r.cancellable = k["cancellable"].isTrue();
   }
+  if (const Json& k = j["lastCommand"]; !k.isNull())
+    m.lastCommand = Ended{k["what"].str(), k["done"].str(), k["error"].str(), k["message"].str(), timeMs(k["at"].str())};
   m.online = j["online"].isTrue();
   m.updated = timeMs(j["updated"].str());
   return m;

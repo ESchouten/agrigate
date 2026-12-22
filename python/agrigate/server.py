@@ -24,7 +24,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import v2
-from .farm import WAIT, Farm, FarmError
+from .farm import Farm, FarmError
 
 
 class Server(ThreadingHTTPServer):
@@ -82,6 +82,10 @@ class Handler(BaseHTTPRequestHandler):
     def refuse(self, status: int, error: str, message: str) -> None:
         self.answer(status, json.dumps({"error": error, "message": message}))
 
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        """What is no request of the API at all, in its words and not as a page."""
+        self.refuse(code, "badRequest", message or self.responses[code][0])
+
     def do_GET(self) -> None:
         if not self.server.allows(self.headers, self.client_address[0]):
             return self.refuse(401, "unauthorized", "Authorization: Bearer <token> needed" if self.server.token else "no token set: only this computer is answered")
@@ -89,33 +93,16 @@ class Handler(BaseHTTPRequestHandler):
         path, query = url.path.rstrip("/") or "/api", {k: v[-1] for k, v in urllib.parse.parse_qs(url.query).items()}
         if path.endswith("/setup"):
             return self.refuse(403, "forbidden", "a source's user is made on this computer itself: agrigate setup")
-        if self.command == "GET" and path == "/api/events" and "text/event-stream" in self.headers.get("Accept", ""):
-            return self.stream(int(self.headers.get("Last-Event-ID") or query.get("after") or 0))
         try:
             before = v2.answer(self.server.farm, path, query) if self.command == "GET" else None
+            size = max(0, int(self.headers.get("Content-Length") or 0))
         except FarmError as e:
             return self.refuse(e.status, e.error, str(e))
+        except ValueError as e:
+            return self.refuse(400, "badRequest", str(e))
         if before is not None:
             return self.answer(200, json.dumps(before, ensure_ascii=False))
-        body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode(errors="replace")
+        body = self.rfile.read(size).decode(errors="replace")
         self.answer(*self.server.farm.ask(self.command, path + ("?" + url.query if url.query else ""), body))
 
     do_POST = do_GET
-
-    def stream(self, after: int) -> None:
-        """The events as server-sent events, for as long as the client listens."""
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        try:
-            after = after or self.server.farm.call("GET", "/api")["lastEvent"]
-            while True:
-                news = self.server.farm.events(after, WAIT)
-                for event in news["events"]:
-                    self.wfile.write(f"id: {event['seq']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n".encode())
-                self.wfile.write(b": still here\n\n")   # or the client is gone: the end
-                self.wfile.flush()
-                after = news["last"]
-        except (OSError, FarmError):
-            pass

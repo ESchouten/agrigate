@@ -101,24 +101,18 @@ def test_the_same_in_python():
                                         (Farm.at("http://127.0.0.1:9").machines, 0, "unreachable")):
                 try:
                     call()
-                    assert False
                 except FarmError as e:
                     assert (e.status, e.error) == (status, error), e
+                else:
+                    raise AssertionError(f"not refused: {error}")
 
 
-def test_events_as_a_stream():
+def test_a_request_that_is_none():
     with Service() as s:
-        s.robots[0].cow(15, "DINA 1", 1000015)
-        first = s.get("/api/events?wait=5")["last"]
-        with s.request("/api/events", headers={"Accept": "text/event-stream", "Last-Event-ID": str(first - 1)}) as stream:
-            assert stream.headers["Content-Type"].startswith("text/event-stream")
-            s.robots[1].cow(41, "JANNA 2", 1000041)
-            lines = []
-            while sum(line.startswith("data:") for line in lines) < 2:
-                lines.append(stream.readline().decode())
-            told = [json.loads(line[5:]) for line in lines if line.startswith("data:")]
-            assert [(e["machine"]["name"], e["animal"]["number"]) for e in told] == [("Robot 1", "15"), ("Robot 2", "41")]
-            assert lines[0] == f"id: {first}\n"
+        for path in ("/api/events?after=x", "/api/machines?wait=1.5", "/api/machines?wait=-1&tag=1", "/api/identity/events?after=x"):
+            assert s.get(path, 400)["error"] == "badRequest", path
+        assert s.get("/api/refresh", 400, headers={"Content-Length": "x"}, method="POST")["error"] == "badRequest"
+        assert s.get("/api/machines", 501, method="PUT")["error"] == "badRequest"
 
 
 def test_with_a_token_every_request_carries_it():
@@ -154,9 +148,10 @@ def test_settings_that_are_not_right():
     for settings, why in (({"sources": [{"driver": "nope"}]}, "no driver 'nope'"), ({"sources": [], "listen": "127.0.0.1:x"}, "invalid literal")):
         try:
             Server(settings)
-            assert False
         except ValueError as e:
             assert why in str(e)
+        else:
+            raise AssertionError(f"not refused: {why}")
 
 
 # ---- the addresses of before

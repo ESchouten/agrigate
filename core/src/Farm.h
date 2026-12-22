@@ -47,7 +47,7 @@ class Farm {
  private:
   /** One machine, with what each source has of it: its state, the animal it has, or both. */
   struct Part {
-    const Source* source;
+    Source* source;
     const Machine* machine;
     const Place* place;
     const std::string& id() const { return machine ? machine->id : place->id; }

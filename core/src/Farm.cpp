@@ -4,11 +4,14 @@
 #include <chrono>
 #include <cstdlib>
 
+#include "Bytes.h"
+#include "Moment.h"
+
 namespace agrigate {
 namespace {
 
 constexpr int kApi = 3;
-constexpr int64_t kWaitMaxMs = 60000, kSetupMs = 60000;
+constexpr int64_t kWaitMaxS = 60, kSetupMs = 60000;
 constexpr int64_t kCommandMs = 300000;   // a manure robot's first connection takes minutes
 constexpr int64_t kSlackMs = 15000;
 constexpr int64_t kRefreshMs = 300000, kRefreshMinMs = 30000;
@@ -20,11 +23,9 @@ Answer refuse(int status, const char* error, const std::string& message) {
 std::string unescape(const std::string& text) {   // %20
   std::string o;
   for (size_t i = 0; i < text.size(); i++) {
-    char* end;
-    const std::string hex = text[i] == '%' ? text.substr(i + 1, 2) : "";
-    const long c = strtol(hex.c_str(), &end, 16);
-    if (hex.size() == 2 && !*end) { o += (char)c; i += 2; }
-    else o += text[i];
+    const auto c = text[i] == '%' && i + 2 < text.size() ? unhex(text.substr(i + 1, 2)) : std::nullopt;
+    o += c ? *c : text.substr(i, 1);
+    if (c) i += 2;
   }
   return o;
 }
@@ -38,9 +39,12 @@ std::vector<std::string> split(const std::string& text, char by) {
   return parts;
 }
 
-int64_t number(const std::map<std::string, std::string>& query, const char* key) {
+/** 0 when it is not in the query, nothing when it is no whole number. */
+std::optional<int64_t> number(const std::map<std::string, std::string>& query, const char* key) {
   const auto it = query.find(key);
-  return it == query.end() ? 0 : strtoll(it->second.c_str(), nullptr, 10);
+  if (it == query.end()) return 0;
+  if (it->second.size() > 18 || it->second.find_first_not_of("0123456789") != std::string::npos) return std::nullopt;
+  return strtoll(it->second.c_str(), nullptr, 10);
 }
 
 /** What [read] in a source's settings names: this API's words, or those of settings written before it. */
@@ -67,12 +71,7 @@ int64_t refreshMs(const Json& source, const Json& farm) {
   return ms <= 0 ? 0 : std::max(kRefreshMinMs, ms);
 }
 
-std::chrono::steady_clock::time_point in(int64_t ms) { return std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max<int64_t>(ms, 0)); }
-
-int64_t clockMs() {
-  using namespace std::chrono;
-  return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
-}
+std::chrono::steady_clock::time_point in(int64_t ms) { return std::chrono::steady_clock::now() + std::chrono::milliseconds(ms); }
 
 }  // namespace
 
@@ -86,7 +85,7 @@ std::unique_ptr<Farm> Farm::open(const std::string& text, std::string& error) {
   auto farm = std::make_unique<Farm>();
   farm->name_ = settings["name"].str();
   farm->version_ = settings["version"].str();
-  farm->keep_ = (size_t)settings["keepEvents"].num((double)farm->keep_);
+  farm->keep_ = (size_t)std::max(0.0, settings["keepEvents"].num((double)farm->keep_));
   for (const Json& s : settings["sources"].items()) {
     const auto& all = drivers();
     const auto driver = std::find_if(all.begin(), all.end(), [&s](const Driver* d) { return s["driver"].str() == d->id; });
@@ -298,6 +297,7 @@ Json Farm::machineJson(const View& v) const {
       if (!m.cleaning) m.cleaning = p.machine->cleaning;
       if (m.can.empty()) m.can = p.machine->can;
       if (!m.running) m.running = p.machine->running;
+      if (!m.lastCommand) m.lastCommand = p.machine->lastCommand;
       updated = std::max(updated, p.machine->updated.value_or(p.source->report(Machines).updated));
     }
     if (p.place) {
@@ -325,7 +325,7 @@ Json Farm::machineJson(const View& v) const {
       {"state", name(m.state)}, {"stateRaw", known(m.stateRaw)}, {"stateSince", timeJson(m.stateSince)}, {"alarms", alarms},
       {"identifies", place != nullptr}, {"animal", animal}, {"visitSince", timeJson(visitSince)}, {"lastVisit", timeJson(m.lastVisit)},
       {"milking", m.milking ? json(*m.milking) : Json()}, {"cleaning", m.cleaning ? json(*m.cleaning) : Json()}, {"can", can},
-      {"running", m.running ? json(*m.running) : Json()}, {"sources", sources}});
+      {"running", m.running ? json(*m.running) : Json()}, {"lastCommand", m.lastCommand ? json(*m.lastCommand) : Json()}, {"sources", sources}});
 }
 
 Json Farm::eventJson(const Told& e) const {
@@ -467,7 +467,9 @@ Farm::Question Farm::question(const std::string& method, const std::string& targ
   std::string then;
   for (size_t i = 4; i < path.size(); i++) then += (i > 4 ? "/" : "") + path[i];
   const bool get = method == "GET", post = method == "POST", list = key.empty();
-  const int64_t waitMs = std::min(number(query, "wait") * 1000, kWaitMaxMs);
+  const std::optional<int64_t> wait = number(query, "wait"), after = number(query, "after");
+  if (!wait || !after) return at(refuse(400, "badRequest", std::string(wait ? "'after'" : "'wait'") + " has to be a whole number"));
+  const int64_t waitMs = std::min(*wait, kWaitMaxS) * 1000;
   const std::string& tag = query["tag"];
   const auto whenRead = [&] {   // every source was read, or failed
     return Question{[this, key](bool late) { return late || settled() ? std::optional<Answer>(read("sources", key)) : std::nullopt; }, in(waitMs)};
@@ -482,7 +484,7 @@ Farm::Question Farm::question(const std::string& method, const std::string& targ
         return Answer{200, a};
       });
     if (what == "events" && list)
-      return {[this, after = number(query, "after")](bool late) { return late || seq_ > after ? std::optional<Answer>(events(after)) : std::nullopt; }, in(waitMs)};
+      return {[this, after = *after](bool late) { return late || seq_ > after ? std::optional<Answer>(events(after)) : std::nullopt; }, in(waitMs)};
     if (what == "drivers" && list) {
       Json all = Json::array();
       for (const Driver* d : drivers())
@@ -521,7 +523,7 @@ Farm::Question Farm::command(const std::string& machine, const std::string& meth
   if (!v) return at(refuse(404, "notFound", "no machine '" + machine + "'"));
   const auto part = std::find_if(v->parts.begin(), v->parts.end(), [](const Part& p) { return p.machine && !p.machine->can.empty(); });
   if (part == v->parts.end()) return at(refuse(400, "unsupported", v->name + " can only be read"));
-  Source& s = *source(part->source->settings.id);
+  Source& s = *part->source;
   const bool get = method == "GET";
   const auto c = std::make_shared<Command>();
   c->machine = part->machine->id;
@@ -564,7 +566,7 @@ Farm::Question Farm::setUp(Source& s, const Json& body) {
   s.setUp(user, password);
   tell();
   return {[&s, user](bool late) -> std::optional<Answer> {
-    if (!s.setUp()) return late ? std::optional<Answer>(refuse(504, "unreachable", "the server did not finish in time")) : std::nullopt;
+    if (!s.setUp()) return late ? std::optional<Answer>(refuse(502, "unreachable", "the server did not finish in time")) : std::nullopt;
     const Report& r = *s.setUp();
     return r.fault == Fault::None ? Answer{200, Json::object({{"user", user}})} : refuse(502, name(r.fault), r.message);
   }, in(kSetupMs)};

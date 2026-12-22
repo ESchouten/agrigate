@@ -1,8 +1,5 @@
-"""A small simulated Discovery panel, good enough to test the API flows offline.
-
-Screens and texts are copied from Erik's real robot (2026-11-03 logs).
-It plugs in as a transport (same interface as BleTransport). Self-contained on
-purpose: it is an independent check of the core, not a copy of it.
+"""A simulated Discovery: its panel, as far as the driver uses it. The screens and texts are those of a real
+robot (captures/). It shares no code with the driver on purpose: it is an independent check of it.
 """
 import os
 import struct
@@ -15,8 +12,8 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 
 def core_key() -> bytes:
-    """The PIN key the core here is built with: the build secret (../../secrets.h), else the
-    test key, as in core/src/DiscoveryPin.cpp."""
+    """The key that the driver here is built with: the build secret (../../secrets.h), else the test key, as in
+    ../src/DiscoveryPin.cpp."""
     p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "secrets.h")
     if os.path.exists(p):
         for line in open(p):
@@ -41,7 +38,7 @@ def encrypt_pin(pin: str) -> bytes:
     return enc.update(pad.update(pin.encode()) + pad.finalize()) + enc.finalize()
 
 
-# What routes A..D consist of, as on Erik's robot on 2026-11-05 (HANDM. ROUTE).
+# What routes A to D are made of (HANDM. ROUTE).
 ROUTE_PARTS = ["1  -  -", "2  3  -", "1  2  3", "4  -  -"]
 
 
@@ -72,6 +69,7 @@ def can_records(payload: bytes):
         for o in range(0, len(payload), 16):
             yield payload[o + 4:o + 12], payload[o + 12]
 
+
 KEY = {1: "back", 2: "soft2", 4: "soft1", 16: "prog", 8: "up", 32: "down", 64: "soft3", 128: "enter", 256: "start_stop"}
 
 
@@ -87,9 +85,8 @@ def text(y, x, s, font=0):
     return out
 
 
-# Robot texts per language. nl and en as captured from the real robot on 2026-11-05
-# (tests/captures/); the English planning question was not captured (made up here). "xx" is
-# nonsense of the same shape: the core must work on layout alone.
+# Its texts per language. nl and en are from a real robot (captures/), but for the English question about the
+# schedule, which is made up. "xx" is nonsense of the same shape: the driver goes by the layout alone.
 TEXTS = {
     "nl": dict(home="Vlg rit:\rRoute  :\rActie  :\rActienr:\rRitnr  :\rAccu   :", menu="HANDM. ROUTE",
                main=["Werken", "Routes", "Testen", "Instellingen", "Alarmen", "Service"],
@@ -110,17 +107,17 @@ TEXTS = {
 
 
 class FakeRobot:
-    def __init__(self, address=None, on_data=None, *, planning=True, mode="home", version=b"DIS0018T4", slow=False, after=0.0, lang="nl", stop_asks=True, silent_pins=0, mute_after_pin=0, stray=0):
-        self.on, self.planning, self.mode, self.sel = on_data, planning, mode, 0
+    def __init__(self, on=None, *, schedule=True, mode="home", version=b"DIS0018T4", slow=False, after=0.0, lang="nl", stop_asks=True, silent_pins=0, mute_after_pin=0, stray=0):
+        self.on, self.schedule, self.mode, self.sel = on, schedule, mode, 0   # on: who gets what it sends
         self.version, self.pressed, self.answer, self.images_sent = version, [], None, 0
         self._images_announced = False
         self.ignored = []          # keys that came while the robot was still redrawing (slow mode)
-        # manual drive (HANDBEDIENING, seen 2026-11-05): soft keys toggle, Start held = drive
+        # driven by hand (HANDBEDIENING): soft keys toggle, Start held = drive
         self.left = self.right = False
         self.forward = True
         self.charger_side = "L"   # HANDM. LADER: the side the robot keeps
         self.stopped = False       # a running route was stopped with Start/Stop
-        self.stop_asks = stop_asks # Stop during a route asks "route afmaken?" (seen 2026-11-11)
+        self.stop_asks = stop_asks # Stop during a route asks "route afmaken?" 
         self.silent_pins = silent_pins  # this many PIN requests get no answer (a link that came up silent)
         self.mute_after_pin, self._muted = mute_after_pin, False   # this many links: PIN ok, then nothing
         self.stray = stray         # this many Enters on the home screen pop up a notice instead of the menu
@@ -128,29 +125,24 @@ class FakeRobot:
         self.t = TEXTS[lang]
         self.main_sel = 3          # main menu (Instellingen highlighted, as seen): Werken, Routes, Testen, Instellingen, Alarmen, Service
         self._buf = bytearray()
-        # slow=True behaves like the real robot over BLE (seen 2026-11-05): a redraw arrives in
-        # pieces over ~0.5 s, and keys pressed before its last piece is sent are ignored.
+        # slow: as a real robot over Bluetooth LE. A redraw arrives in pieces over ~0.5 s, and keys
+        # pressed before its last piece is sent are ignored.
         # after: it also ignores keys for that many seconds after the last piece.
         self.slow, self.after, self._busy_until, self._lock = slow, after, 0.0, threading.Lock()
         self._live = False
-        # slow: the first screen comes after the splash image (about a second, seen
-        # 2026-11-14), which Esc ends at once (splash_skipped)
+        # slow: the first screen comes after the splash image (about a second), which Esc ends at once
+        # (splash_skipped)
         self._splash, self.splash_skipped = slow, False
 
     def _live_values(self):
-        # The real home screen (captures/, 2026-11-05) rewrites the battery voltage about every
-        # 250 ms and the clock every second, also when nothing else changes.
+        # A real home screen writes the battery voltage again about every 250 ms, and the clock every
+        # second, also when nothing else changes.
         n = 0
         while self._live:
             time.sleep(0.25)
             if self.mode == "home" and time.monotonic() >= self._busy_until:
                 n += 1
                 self._send(*(text(3, 4, f"20:21:{n // 4 % 60:02d}", 1) if n % 4 == 0 else []), *text(54, 76, "13500"))
-
-    # transport interface
-    async def connect(self): pass
-    async def disconnect(self): pass
-    is_connected = True
 
     def _send(self, *frames):
         self._out(Msg(1536, 244, 245, b"".join(frames)).to_bytes())
@@ -169,7 +161,7 @@ class FakeRobot:
             # in the real robot's order (captures/): labels, header bar, ON/OFF, values, and
             # last the clock and the battery voltage
             f += text(14, 4, t["home"]) + [can([3, 37, 1, 1, 11, 126, 2])]
-            f += text(3, 105, " ON" if self.planning else "OFF", 1)
+            f += text(3, 105, " ON" if self.schedule else "OFF", 1)
             f += text(46, 76, "   10") + text(14, 58, "21:00:00") + text(22, 94, "01") + text(38, 76, "    -")
             f += text(30, 48, "------------") + text(3, 4, "20:21:19", 1) + text(54, 76, "13500")
         elif self.mode == "mainmenu":
@@ -185,23 +177,23 @@ class FakeRobot:
             f += text(3, 4, t["safety"][0], 1) + text(14, 1, t["safety"][1])
             f += [can([3, 33, 51, 0, 12, 42, 3]), can([3, 33, 51, 85, 12, 42, 1])]
             f += text(54, 15, t["yes"]) + text(54, 97, t["no"])
-        elif self.mode == "manual":   # as captured 2026-11-05 (op 33 box, op 36 image, op 37 invert)
+        elif self.mode == "manual":   # as captured (op 33 box, op 36 image, op 37 invert)
             f += text(3, 25, t["manual"], 1) + [can([3, 36, 16, 49, 13])]
             f += [can([3, 33, 51, 0, 12, 42, 1]), can([3, 33, 51, 85, 12, 42, 1])]
             f += text(54, 18, "L") + text(54, 103, "R") + [can([3, 36, 53, 58, 16 if self.forward else 15])]
             if self.left: f += [can([3, 37, 52, 1, 11, 41, 2])]
             if self.right: f += [can([3, 37, 52, 86, 11, 41, 2])]
-        elif self.mode == "abort":   # after Stop during a route, as captured 2026-11-11
+        elif self.mode == "abort":   # after Stop during a route, as captured
             f += text(3, 25, t["stopped"], 1) + text(16, 4, t["abort"])
             f += [can([3, 33, 51, 0, 12, 42, 3]), can([3, 33, 39, 42, 12, 43, 1]), can([3, 33, 42, 42, 12, 43, 3]),
                   can([3, 33, 51, 85, 12, 42, 1])]
             f += text(54, 15, t["yes"]) + text(42, 52, "HAND") + text(54, 49, t["pause"]) + text(54, 97, t["no"])
-        elif self.mode == "notice":   # at login until Esc, as captured 2026-11-14 (any language: unknown screen)
+        elif self.mode == "notice":   # at login until Esc, as captured
             f += [can([3, 33, 0, 0, 63, 127, 1]), can([3, 33, 0, 0, 12, 127, 1])]
             f += text(3, 43, "MELDING") + text(22, 1, "Route is niet volgens\rspecificaties!!\r-minder betrouwbaar\r-zie routeanalyse\r-zie handleiding")
         elif self.mode == "submenu":   # a settings list someone left open (Instellingen > ...): title, rows, no answers
             f += text(3, 28, "INSTELLINGEN", 1) + text(14, 4, "RealTime Klok") + text(22, 4, "Taal") + text(30, 4, "Gyroscoop")
-        elif self.mode == "charger":   # HANDM. LADER as seen 2026-11-11: L / R on the bottom row like a question
+        elif self.mode == "charger":   # HANDM. LADER: L / R on the bottom row, like a question
             f += text(3, 25, "HANDM. LADER", 1) + text(22, 40, "13.5 V") + text(30, 40, "0.1 A")
             f += [can([3, 33, 51, 0, 12, 42, 1]), can([3, 33, 51, 85, 12, 42, 1])]
             f += text(54, 18, "L") + text(54, 103, "R")
@@ -242,7 +234,8 @@ class FakeRobot:
             f += text(16 + 8 * i, 19, f" {L} ->  {ROUTE_PARTS[i]} ")
         return f
 
-    async def write(self, frame):
+    def write(self, frame):
+        """What the line brings it."""
         self._buf.extend(frame)
         for msg in parse(self._buf):
             if msg.msg_id == 2000:
@@ -295,13 +288,13 @@ class FakeRobot:
             return
         self.pressed.append(k)
         if self.mode == "home":
-            # the real robot only leaves the home screen while the planning is OFF
-            if k == "start_stop": self.planning = not self.planning
-            elif k == "enter" and not self.planning and self.stray:
+            # the real robot only leaves the home screen while the schedule is off
+            if k == "start_stop": self.schedule = not self.schedule
+            elif k == "enter" and not self.schedule and self.stray:
                 self.stray -= 1
                 self.mode = "notice"
-            elif k == "enter" and not self.planning: self.mode = "menu"
-            elif k == "back" and not self.planning: self.mode = "mainmenu"
+            elif k == "enter" and not self.schedule: self.mode = "menu"
+            elif k == "back" and not self.schedule: self.mode = "mainmenu"
         elif self.mode == "mainmenu":
             if k in ("up", "down"):   # real robot: XOR invert at the old and the new row only
                 old = self.main_sel
@@ -336,11 +329,11 @@ class FakeRobot:
                 self._send(can([3, 37, 52, 86, 11, 41, 2]))
             elif k == "back":
                 self.mode = "menu"
-            elif k == "enter":   # assumed (Lely's manual: the next menu after manual driving)
+            elif k == "enter":   # assumed, of the robot's manual: the next menu after driving by hand
                 self.mode = "charger"
             if k not in ("back", "enter"):
                 return
-        elif self.mode == "charger":   # side: L / R, kept by the robot (Briek); Esc assumed back to manual
+        elif self.mode == "charger":   # the side, L / R, is kept by the robot; Esc assumed back to manual
             if k in ("soft1", "soft3"):
                 self.charger_side = "L" if k == "soft1" else "R"
             elif k == "back":
@@ -355,17 +348,17 @@ class FakeRobot:
         elif self.mode == "driving" and k == "back":
             self.mode = "STOPPED-BY-ESC"
         elif self.mode == "driving" and k == "start_stop":
-            # Stop during a route, as on the real robot (2026-11-11): it stops at once and asks
-            # "Route gestopt. Route afmaken? Ja / Pauze / Nee" (stop_asks).
+            # Stop during a route: it stops at once and asks "Route gestopt. Route afmaken? Ja / Pauze / Nee"
+            # (stop_asks).
             self.stopped = True
             if self.stop_asks:
                 self.mode = "abort"
             else:
-                self.mode, self.planning = "home", False
+                self.mode, self.schedule = "home", False
         elif self.mode == "abort" and k == "soft1":    # Ja = finish the route: drives on
             self.mode, self.stopped = "driving", False
         elif self.mode == "abort" and k == "soft2":    # Pauze (assumed: middle)
             self.mode = "paused"
-        elif self.mode == "abort" and k == "soft3":    # Nee: route over, planning off (seen)
-            self.mode, self.planning = "home", False
+        elif self.mode == "abort" and k == "soft3":    # Nee: route over, the schedule off (seen)
+            self.mode, self.schedule = "home", False
         self.draw()

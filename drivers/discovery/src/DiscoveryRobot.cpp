@@ -1,74 +1,48 @@
 #include "DiscoveryRobot.h"
 
 #include <cstring>
+#include <utility>
 
 namespace discovery {
 namespace {
-// Screens are recognised by their layout (Screen::isHome() etc.), not by words, so this
-// works in every robot language. Dutch names, for reading: beginscherm ("Vlg rit"),
-// routemenu "HANDM. ROUTE", the questions "Tijdpad na rijden route aanzetten?" and
-// "VEILIGHEIDWAARSCHUW. ... Bevestig?" (Ja = soft1, Nee = soft3), "HANDBEDIENING", and the
-// main menu "Werken, Routes, Testen, Instellingen, Alarmen, Service" (Esc from home).
-const char* kRoutes = "ABCD";
 
-int routeIndex(char c) { const char* p = strchr(kRoutes, c); return (p && c) ? int(p - kRoutes) : -1; }
-
-std::string compact(const std::string& s) {
-  std::string o;
-  for (char c : s) if (c != ' ') o += c;
-  return o;
-}
-
-// A screen with text that the core does not know and that asks nothing: a notice, a submenu
-// someone left open. Esc leads back from it. Never a driving screen or one with answers on
-// the bottom row (a question, "route afmaken?", the charger's L / R control).
+/** A screen that is not known and asks nothing: a notice, a submenu somebody left open. Esc leads back from it.
+ *  Never a driving screen, or one with answers on the bottom row (a question, the charger's L and R). */
 bool escapable(const Screen& s) {
-  return !s.lines().empty() && !s.isHome() && !s.isRouteMenu() && !s.isMainMenu() && !s.isManual() &&
-         !s.isDriving() && !s.isQuestion() && !s.isStopQuestion();
+  return !s.lines().empty() && !s.isHome() && !s.isRouteMenu() && !s.isMainMenu() && !s.isManual() && !s.isDriving() && !s.isQuestion() && !s.isStopQuestion();
 }
+
+bool isHome(const Screen& s) { return s.isHome(); }
+
 }  // namespace
 
-Lang langFromCode(const char* code) {
-  return code && (code[0] == 'e' || code[0] == 'E') && (code[1] == 'n' || code[1] == 'N') ? Lang::En : Lang::Nl;
-}
-
-const char* resultText(Result r, Lang l) {
-  bool en = l == Lang::En;
-  switch (r) {
-    case Result::Ok: return "ok";
-    case Result::ConnectFailed: return en ? "connection failed" : "verbinden mislukt";
-    case Result::PinRejected: return en ? "PIN rejected" : "pincode geweigerd";
-    case Result::NoScreen: return en ? "no screen received" : "geen scherm ontvangen";
-    case Result::Busy: return en ? "robot is busy" : "robot is bezig";
-    case Result::Unexpected: return en ? "unexpected screen" : "onverwacht scherm";
-    case Result::StartedNoAnswer: return en ? "started, question not seen" : "gestart, vraag niet gezien";
-    case Result::Cancelled: return en ? "cancelled" : "geannuleerd";
-  }
-  return "?";
-}
-
-Robot::Robot(Transport& t, Bytes encPin, uint8_t imageVersion[9])
-    : t_(t), pin_(std::move(encPin)), ver_(imageVersion) {
+Robot::Robot(Transport& t, Bytes encPin, uint8_t images[9]) : t_(t), pin_(std::move(encPin)), version_(images) {
   t_.onData = [this](const uint8_t* d, size_t n) { onBytes(d, n); };
 }
 
-Result Robot::fail(Result r, const std::string& why) {
-  err_ = why + "\n" + screen.text();
-  say(std::string(tr("FOUT: ", "ERROR: ")) + why);
+Result Robot::fail(Result r, const char* nl, const char* en) {
+  const auto say = [this](const char* nl, const char* en) { why_ = lang == Lang::En ? en : nl; };
+  if (!t_.linkUp() && (r == Result::Busy || r == Result::Unexpected)) {   // that is why it did not show it
+    say("De verbinding met de robot viel weg.", "The connection with the robot was lost.");
+    return Result::Unreachable;
+  }
+  say(nl, en);
   return r;
 }
 
-// ---- incoming ------------------------------------------------------------------
+// ---- what comes in
+
 void Robot::onBytes(const uint8_t* d, size_t n) {
-  lastRx_ = t_.now();
-  for (auto& m : parser_.feed(d, n)) {
-    if (m.msgId == 2001) {
+  heard_ = true;
+  heardAt_ = t_.now();
+  for (const Message& m : parser_.feed(d, n)) {
+    if (m.id == 2001) {
       named_ = true;
-    } else if (m.msgId == 2020) {
-      granted_ = (!m.payload.empty() && m.payload[0] == 1) ? 1 : 0;
-    } else if (m.msgId == 1536 && m.payload.size() % 16 == 0) {
+    } else if (m.id == 2020) {
+      granted_ = !m.payload.empty() && m.payload[0] == 1;
+    } else if (m.id == 1536 && m.payload.size() % 16 == 0) {
       for (size_t o = 0; o < m.payload.size(); o += 16) {
-        uint32_t id = m.payload[o] | m.payload[o + 1] << 8;
+        const uint32_t id = m.payload[o] | m.payload[o + 1] << 8;
         if ((id & 0xF00) == 0x300) onCan(&m.payload[o + 4]);
       }
     }
@@ -76,20 +50,19 @@ void Robot::onBytes(const uint8_t* d, size_t n) {
 }
 
 void Robot::onCan(const uint8_t d[8]) {
-  uint8_t k = d[0], s = d[1];
+  const uint8_t k = d[0], s = d[1];
   if (k == 2 && s == 0) {
     t_.write(reconnect());
-  } else if (k == 5 && s == 0) {             // robot asks which image set we have
-    t_.write(imageVersion(ver_));
-  } else if (k == 5 && s == 4) {             // robot tells its image set version
-    if (d[2] == 0) memcpy(ver_, d + 3, 5);
-    if (d[2] == 1) { memcpy(ver_ + 5, d + 3, 4); versionChanged_ = true; }
-  } else if (k == 5 && s == 2) {             // the image count (d[2] == 1), or images done / skipped
+  } else if (k == 5 && s == 0) {             // which pictures of it are known
+    t_.write(imageVersion(version_));
+  } else if (k == 5 && s == 4) {             // the version it has itself, in two parts
+    if (d[2] == 0) memcpy(version_, d + 3, 5);
+    if (d[2] == 1) memcpy(version_ + 5, d + 3, 4);
+  } else if (k == 5 && s == 2) {             // how many it will send (d[2] == 1), or that there are no more
     if (d[2] == 1) images_ = d[3];
     t_.write(canReady());
-  } else if (k == 5 && s == 6) {             // the next image of the set starts: d[2] = its number
-    imageNr_ = d[2];
-    step(Step::Syncing);
+  } else if (k == 5 && s == 6) {             // the next one, by its number
+    image_ = d[2];
   } else if (k == 3 && s == 20 && d[2] == 0 && d[3] == 0) {
     t_.write(contrast());
   } else if (k == 3) {
@@ -97,528 +70,412 @@ void Robot::onCan(const uint8_t d[8]) {
   }
 }
 
+// ---- waiting, and pressing keys
+
 void Robot::keepAlive() {
-  if (!connected_) return;
-  uint32_t now = t_.now();
-  if (now - lastAlive_ >= 1000) {
-    lastAlive_ = now;
-    t_.write(alive());
-    t_.write(aliveWithLevel(1));
-  }
+  if (!connected_ || t_.now() - aliveAt_ < 1000) return;
+  aliveAt_ = t_.now();
+  t_.write(alive());
+  t_.write(aliveWithLevel(1));
 }
 
 bool Robot::waitUntil(const Pred& p, uint32_t ms) {
-  uint32_t end = t_.now() + ms;
+  const uint32_t start = t_.now();
   while (!p(screen)) {
-    if ((int32_t)(t_.now() - end) >= 0 || !t_.linkUp() || (connecting_ && cancelNow())) return false;
+    if (t_.now() - start >= ms || !t_.linkUp() || (connecting_ && cancelNow())) return false;
     keepAlive();
     t_.pump(20);
   }
   return true;
 }
 
-// The user cancelled (Transport::cancelled): asked between steps, so a key is never cut off.
-bool Robot::cancelNow() {
-  if (!cancel_ && t_.cancelled && t_.cancelled()) {
-    cancel_ = true;
-    say(tr("geannuleerd", "cancelled"));
+void Robot::idle(uint32_t ms) {
+  waitUntil([](const Screen&) { return false; }, ms);
+}
+
+void Robot::settle(const Pred& expected) {
+  const uint32_t start = t_.now();
+  uint32_t since = start, v = screen.version();
+  while (t_.now() - start < 4000 && t_.linkUp()) {
+    if (!patient_ && expected && expected(screen) && screen.drawn()) return;
+    keepAlive();
+    t_.pump(20);
+    if (screen.version() != v) {
+      v = screen.version();
+      since = t_.now();
+    } else if (t_.now() - since >= 400) {
+      return;
+    }
   }
-  return cancel_;
 }
 
-// A cancelled command: the robot back as it was before it (home screen, planning as before).
-Result Robot::putBack(bool wasOn) {
-  Result r = restore(wasOn);
-  if (r != Result::Ok) return r;
-  step(Step::Restored);
-  return fail(Result::Cancelled, tr("geannuleerd, robot terug zoals hij was", "cancelled, robot put back as it was"));
+void Robot::owe(int schedule) {
+  if (schedule == owed_) return;
+  owed_ = schedule;
+  onOwed();
 }
 
-// The real robot redraws its screen in pieces over BLE and ignores keys until it is
-// done (seen 2026-11-05 with the M5Stack). So after every key we wait for the expected
-// screen and then until the robot is done drawing it (settle).
-// Sometimes the robot does not react to a key at all (no frames back, seen 2026-11-05);
-// then the same key is sent once more. Only when nothing at all changed on the screen.
-void Robot::owe(int v) {
-  if (v == owed_) return;
-  owed_ = v;
-  if (onOwed) onOwed(v);
-}
-
+/** Nothing is owed any more once it is back as it was found. */
 void Robot::track() {
-  if (!t_.linkUp()) return;   // what the last key did was not seen any more
-  if (planningAtConnect_ >= 0 && screen.isHome() && screen.planning() == planningAtConnect_) owe(-1);
+  if (!t_.linkUp()) return;   // what the last key did was not seen
+  if (scheduleAtConnect_ >= 0 && screen.isHome() && screen.schedule() == scheduleAtConnect_) owe(-1);
 }
 
+// The robot sends a new screen in pieces and ignores keys until it is done, so after every key comes the
+// expected screen, and then the end of its drawing. Now and then it does not react to a key at all: then
+// the same one goes once more, but only when nothing changed on the screen.
 bool Robot::tap(Key k, const Pred& until, uint32_t ms) {
-  // Any key may take the robot away from how it was found; say so before it is sent, so a
-  // link that drops right after it still leaves the debt with the host.
-  if (planningAtConnect_ >= 0 && !screen.isDriving()) owe(planningAtConnect_);
+  // said before it is sent: when the line is gone right after, the next connection still knows
+  if (scheduleAtConnect_ >= 0 && !screen.isDriving()) owe(scheduleAtConnect_);
   struct Track { Robot* r; ~Track() { r->track(); } } after{this};
   for (int attempt = 0; attempt < 2; attempt++) {
-    uint32_t v = screen.version();
-    t_.write(key(0, k));
+    const uint32_t v = screen.version();
+    t_.write(key(Press::Down, k));
     t_.pump(80);
-    t_.write(key(7, k));
-    bool ok = waitUntil(until, ms);
+    t_.write(key(Press::Up, k));
+    waitUntil(until, ms);
     settle(until);
-    if (ok || until(screen)) return true;
-    if (screen.version() != v) return false;   // the robot did react, just not as expected
+    if (until(screen)) return true;
+    if (screen.version() != v) return false;   // it did react, but not as expected
     patient_ = true;
-    say(tr("geen reactie op toets, nog een keer", "no reaction to key, once more"));
   }
   return false;
 }
 
-void Robot::settle(const Pred& expected) {
-  uint32_t start = t_.now(), since = start, v = screen.version();
-  while ((int32_t)(t_.now() - (start + 4000)) < 0 && t_.linkUp()) {
-    if (!patient_ && expected && expected(screen) && screen.drawn()) return;
-    keepAlive();
-    t_.pump(20);
-    if (screen.version() != v) { v = screen.version(); since = t_.now(); }
-    else if (t_.now() - since >= 400) return;
-  }
+void Robot::press(Key k) {
+  tap(k, [](const Screen&) { return false; }, 300);
 }
 
-// ---- lifecycle -------------------------------------------------------------------
+void Robot::holdBegin(Key k) {
+  holdEnd();
+  t_.write(key(Press::Down, k));
+  held_ = k;
+  repeatedAt_ = t_.now();
+}
+
+void Robot::driveHold(uint32_t ms) {
+  const uint32_t start = t_.now();
+  do {
+    if (held_ && t_.now() - repeatedAt_ >= 100) {
+      repeatedAt_ = t_.now();
+      t_.write(key(Press::Repeat, *held_));
+    }
+    keepAlive();
+    t_.pump(10);
+  } while (t_.now() - start < ms && t_.linkUp());
+}
+
+void Robot::holdEnd() {
+  if (held_) t_.write(key(Press::Up, *held_));
+  held_.reset();
+}
+
+// ---- there and back
+
 Result Robot::connect() {
-  granted_ = -1;
-  named_ = patient_ = false;
-  // Nothing is pressed while connecting (only Esc on the splash or a notice), so a cancel
-  // ends it at once, also in the middle of a wait.
   connecting_ = true;
   struct Done { bool& f; ~Done() { f = false; } } done{connecting_};
-  auto cancelled = [this] { return fail(Result::Cancelled, tr("geannuleerd", "cancelled")); };
-  // The robot answers the PIN within half a second and starts sending at once. Now and then the
-  // link comes up and the robot stays silent (no answer to the PIN, or nothing after it): then
-  // one more link right away instead of a long wait, which nearly always works (Erik 2026-11-18).
-  for (int tries = 0;; tries++) {
-    if (tries) {
-      t_.disconnect();
-      say(tr("robot zegt niets, nog een keer", "robot silent, once more"));
-      granted_ = -1;
-    }
-    if (cancelNow()) return cancelled();
-    if (!t_.connect()) return cancelNow() ? cancelled() : fail(Result::ConnectFailed, tr("geen verbinding met de robot", "no connection with the robot"));
-    if (!tries) step(Step::Linked);
-    t_.write(computerType());
-    t_.write(getNodeSetting());
-    uint32_t end = t_.now() + 300;   // the robot answers with its name; without an answer, go on
-    while (!named_ && t_.linkUp() && !cancelNow() && (int32_t)(t_.now() - end) < 0) t_.pump(20);
-    if (!cancel_) t_.write(askPermission(pin_));
-    end = t_.now() + 3000;
-    while (granted_ < 0 && t_.linkUp() && !cancelNow() && (int32_t)(t_.now() - end) < 0) t_.pump(20);
-    if (cancel_) {
-      t_.disconnect();
-      return cancelled();
-    }
-    if (granted_ == 0) {   // only a real "no" (2020 = 00) means a wrong PIN
-      t_.disconnect();
-      return fail(Result::PinRejected, tr("de robot weigert de pincode", "the robot rejects the PIN"));
-    }
-    if (granted_ == 1) {
-      if (!tries) step(Step::Granted);
-      t_.write(connectWithLevel(1));
-      t_.write(connectPanel());
-      uint32_t at = lastRx_ = t_.now() - 1;   // it answers within a second; nothing in 5 s: silent
-      while (t_.linkUp() && !cancelNow() && (int32_t)(lastRx_ - at) <= 0 && t_.now() - at < 5000) t_.pump(20);
-      if ((int32_t)(lastRx_ - at) > 0) break;
-      if (cancel_) {
-        t_.disconnect();
-        return cancelled();
-      }
-    }
-    if (tries == 1) {
-      t_.disconnect();
-      return fail(Result::ConnectFailed, granted_ < 0 ? tr("geen antwoord op pincode", "no answer to PIN")
-                                                     : tr("robot zegt niets na de pincode", "robot silent after the PIN"));
-    }
-  }
+  const auto cancelled = [this] { return fail(Result::Cancelled, "Geannuleerd.", "Cancelled."); };
+  if (cancelNow()) return cancelled();
+  onStep(Step::Connect);
+  t_.write(computerType());
+  t_.write(getNodeSetting());
+  waitUntil([this](const Screen&) { return named_; }, 300);   // it answers with its name; without that it goes on
+  if (cancel_) return cancelled();
+  t_.write(askPermission(pin_));
+  // Now and then a line comes up on which it says nothing. It is not waited for long: a new one nearly always works.
+  waitUntil([this](const Screen&) { return granted_ >= 0; }, 3000);
+  if (cancel_) return cancelled();
+  if (granted_ == 0) return fail(Result::LoginRejected, "De robot weigert de pincode.", "The robot rejects the PIN.");
+  if (granted_ < 0) return fail(Result::Unreachable, "De robot antwoordt niet op de pincode.", "The robot does not answer to the PIN.");
+  onStep(Step::LogIn);
+  t_.write(connectWithLevel(1));
+  t_.write(connectPanel());
+  heard_ = false;
+  waitUntil([this](const Screen&) { return heard_; }, 5000);
+  if (cancel_) return cancelled();
+  if (!heard_) return fail(Result::Unreachable, "De robot zegt niets na de pincode.", "The robot says nothing after the PIN.");
   connected_ = true;
-  lastAlive_ = t_.now() - 1000;
-  // A robot whose image set we lack sends it first (about 75 s over BLE, longer on a slow
-  // link): wait while it is sending, up to 4 minutes; 10 s without anything: it stopped.
-  auto shown = [](const Screen& s) { return s.isHome() || s.isRouteMenu() || !s.lines().empty(); };
-  // First the robot shows its splash image for about a second: Esc skips it (measured at the
-  // barn 2026-11-14: the splash takes the Esc, also with planning OFF; home 0.9 s sooner).
-  auto first = [shown](const Screen& s) { return s.isSplash() || shown(s); };
-  uint32_t start = lastRx_ = t_.now();
+  aliveAt_ = t_.now() - 1000;
+  // Of a robot whose pictures are not known they come first (about 75 s over Bluetooth LE, longer on a slow
+  // line): it is waited for as long as it sends, up to 4 minutes.
+  const auto shown = [](const Screen& s) { return s.isHome() || s.isRouteMenu() || !s.lines().empty(); };
+  const auto first = [shown](const Screen& s) { return s.isSplash() || shown(s); };
+  const uint32_t start = heardAt_ = t_.now();
   bool ok = false;
-  // A cancel makes waitUntil return at once: leave the loop then, not spin until 10 s of quiet.
-  while (!ok && t_.linkUp() && !cancel_ && t_.now() - lastRx_ < 10000 && t_.now() - start < 240000) ok = waitUntil(first, 1000);
-  if (ok && screen.isSplash()) {
-    t_.write(key(0, Key::Back));
+  while (!ok && t_.linkUp() && !cancel_ && t_.now() - heardAt_ < 10000 && t_.now() - start < 240000) ok = waitUntil(first, 1000);
+  if (ok && screen.isSplash()) {   // for a second, unless Esc skips it
+    t_.write(key(Press::Down, Key::Back));
     t_.pump(80);
-    t_.write(key(7, Key::Back));
+    t_.write(key(Press::Up, Key::Back));
     ok = waitUntil(shown, 10000);
   }
-  if (!ok) return cancel_ ? cancelled() : fail(Result::NoScreen, tr("geen scherm ontvangen", "no screen received"));
-  auto home = [](const Screen& s) { return s.isHome(); };
-  settle(home);
-  // A notice at login ("MELDING: route is niet volgens specificaties", 2026-11-14): Esc until
-  // a known screen, as Erik does on the panel. Never on a driving screen or one that asks
-  // something: there Esc could stop the route or answer.
-  for (int i = 0; i < 3 && escapable(screen); i++) {
-    say(tr("melding weggedrukt (Esc)", "notice dismissed (Esc)"));
-    tap(Key::Back, [](const Screen& s) { return !escapable(s); });
-  }
-  // The main menu (left open, or where those Escs ended): home, so the status shows the planning.
-  if (screen.isMainMenu() && !cancel_) goHome();
+  if (cancel_) return cancelled();
+  if (!ok) return fail(Result::Unexpected, "De robot laat geen scherm zien.", "The robot shows no screen.");
+  settle(isHome);
+  // A notice at login ("route is not according to its specifications"): Esc, as somebody at the panel does
+  for (int i = 0; i < 3 && escapable(screen); i++) tap(Key::Back, [](const Screen& s) { return !escapable(s); });
+  if (screen.isMainMenu() && !cancel_) goHome();   // left open, or where those Escs ended: home, where the schedule shows
   if (!screen.isHome() && !screen.isRouteMenu()) {
-    waitUntil(home, 1000);
-    settle(home);
+    waitUntil(isHome, 1000);
+    settle(isHome);
   }
-  planningAtConnect_ = screen.planning();
-  if (planningAtConnect_ < 0 && screen.isRouteMenu()) planningAtConnect_ = 0;   // menu: only with planning OFF
-  say(tr("verbonden", "connected"));
+  scheduleAtConnect_ = screen.isRouteMenu() ? 0 : screen.schedule();   // that menu only opens with it off
   if (owed_ >= 0) payBack();
-  step(Step::ScreenReady);
+  onStep(Step::Read);
   return Result::Ok;
 }
 
-// An earlier session lost its link while the robot was away from how it found it.
+/** An earlier connection was lost while the robot was away from how it was found. */
 void Robot::payBack() {
-  int want = owed_;
-  planningAtConnect_ = want;   // finish() of this session restores the same state
-  bool safe = screen.isHome() || screen.isRouteMenu() || screen.isMainMenu() || screen.isManual() || screen.isCharger();
-  if (!safe) { say(tr("tijdpad nog niet hersteld: robot is bezig", "planning not restored yet: robot is busy")); return; }
-  say(tr("vorige verbinding viel weg: robot terug zoals hij was", "previous link dropped: putting the robot back as it was"));
-  std::string e = err_;
-  if (screen.isManual() || screen.isCharger()) { manualWasOn_ = false; exitManual(); }
+  const int want = scheduleAtConnect_ = owed_;
+  if (screen.isManual() || screen.isCharger()) exitManual();
   if (screen.isRouteMenu() || screen.isMainMenu()) goHome();
-  if (screen.isHome() && screen.planning() >= 0 && screen.planning() != want) switchPlanning(want == 1);
+  if (screen.isHome() && screen.schedule() >= 0 && screen.schedule() != want) switchSchedule(want == 1);
   track();
-  err_ = e;
 }
 
-void Robot::disconnect() {
+Result Robot::finish() {
+  if (!connected_ || !t_.linkUp()) return Result::Ok;
   holdEnd();
-  connected_ = false;
-  t_.disconnect();
-}
-
-// ---- commands ---------------------------------------------------------------------
-Result Robot::press(Key k) {
-  tap(k, [](const Screen&) { return false; }, 300);
+  // Out of the charger's screen only when a key from here led there: a robot that was found on it may be on its way.
+  if (screen.isManual() || (screen.isCharger() && owed_ >= 0)) exitManual();
+  if (screen.isRouteMenu() || screen.isMainMenu()) goHome();
+  if (scheduleAtConnect_ < 0 || !screen.isHome()) return Result::Ok;
+  if (screen.schedule() >= 0 && screen.schedule() != scheduleAtConnect_) return switchSchedule(scheduleAtConnect_ == 1);
+  track();
   return Result::Ok;
 }
 
-void Robot::idle(uint32_t ms) {
-  if (!connected_) { t_.pump(ms); return; }
-  waitUntil([](const Screen&) { return false; }, ms);
-}
-
-bool Robot::onMainMenu() const { return screen.isMainMenu(); }
-
-// From the main menu: Up to the top row (Werken / Work), then Enter = home screen.
+/** From the main menu: up to its first row (Work), then Enter. One key at a time. */
 void Robot::mainMenuToHome() {
   const int row = screen.highlightedRow();
-  if (row == screen.topRow())
-    tap(Key::Enter, [](const Screen& s) { return s.isHome(); });
-  else   // a row at a time
-    tap(Key::Up, [row](const Screen& s) { return s.highlightedRow() >= 0 && s.highlightedRow() != row; });
+  if (row == screen.topRow()) tap(Key::Enter, isHome);
+  else tap(Key::Up, [row](const Screen& s) { return s.highlightedRow() >= 0 && s.highlightedRow() != row; });
 }
 
 Result Robot::goHome() {
-  // A screen still being drawn can look like another one (Erik 2026-12-05: "denkt dat het
-  // een verkeerd scherm is"): let it finish before deciding, unless it is plainly done or busy.
+  // a screen that is still being drawn can look like another one
   if (!screen.isHome() && !screen.drawn() && !screen.isDriving() && !screen.isStopQuestion()) settle();
   for (int i = 0, escapes = 0; i < 12; i++) {
     if (screen.isHome()) return Result::Ok;
-    if (onMainMenu()) { mainMenuToHome(); continue; }
-    // Left in manual control (HANDBEDIENING, standing still: nothing is held): Back out of it.
-    if (screen.isManual()) { holdEnd(); tap(Key::Back, [](const Screen& s) { return !s.isManual(); }); continue; }
-    // Any other screen that asks nothing (a submenu someone left open, a notice): Esc, the
-    // panel's own way back, until the main menu or home (Erik 2026-11-18).
-    if (escapable(screen) && escapes++ < 6) {
-      say(tr("onbekend scherm: Esc", "unknown screen: Esc"));
+    if (screen.isMainMenu()) {
+      mainMenuToHome();
+    } else if (screen.isManual()) {   // it stands still there: no key is held
+      holdEnd();
+      tap(Key::Back, [](const Screen& s) { return !s.isManual(); });
+    } else if (escapable(screen) && escapes++ < 6) {
       tap(Key::Back, [](const Screen& s) { return !escapable(s); });
-      continue;
+    } else if (screen.isRouteMenu()) {
+      tap(Key::Back, isHome);
+    } else {
+      return fail(Result::Busy, "De robot is bezig of staat niet op zijn beginscherm. Er is niets ingedrukt.", "The robot is busy, or not on its home screen. Nothing was pressed.");
     }
-    if (!screen.isRouteMenu()) return fail(Result::Busy, tr("de robot is bezig of staat niet op het beginscherm; er is niets ingedrukt", "the robot is busy or not on its home screen; nothing was pressed"));
-    tap(Key::Back, [](const Screen& s) { return s.isHome(); });
   }
-  return screen.isHome() ? Result::Ok : fail(Result::Unexpected, tr("beginscherm niet bereikt", "home screen not reached"));
+  return screen.isHome() ? Result::Ok : fail(Result::Unexpected, "Het beginscherm kwam niet.", "The home screen did not come.");
 }
 
-// Erik 2026-12-05: a step that finds a screen it did not expect (a key the robot missed, a
-// notice popping up, a key on the panel) does not end the action. Back to the home screen
-// (planning as before the action, wasOn; -1 = leave it), then the whole action once more.
-// Never once Start was pressed for a route, nor after a cancel.
+Result Robot::restore(bool wasOn) {
+  const Result r = goHome();
+  if (r != Result::Ok) return r;
+  onStep(Step::Home);
+  return wasOn ? switchSchedule(true) : Result::Ok;
+}
+
+Result Robot::putBack(bool wasOn) {
+  const Result r = restore(wasOn);
+  return r == Result::Ok ? fail(Result::Cancelled, "Geannuleerd. De robot staat weer zoals eerst.", "Cancelled. The robot is as it was before.") : r;
+}
+
+Result Robot::failBack(Result r, bool wasOn) {
+  const std::string why = why_;
+  restore(wasOn);
+  why_ = why;
+  return r;
+}
+
+/** A step that finds a screen it did not expect (a key the robot missed, a notice, a key on its panel) does not
+ *  end the action: the robot goes back as it was before it ([wasOn], -1: only home), then all of it once more. Never
+ *  once Start was pressed for a route. */
 Result Robot::again(const std::function<Result()>& action, int wasOn) {
-  Result r = action();
-  if (r != Result::Unexpected || committed_ || cancel_ || !t_.linkUp()) return r;
-  std::string e = err_;
-  say(tr("onverwacht scherm: terug naar het beginscherm, nog een keer", "unexpected screen: back to the home screen, once more"));
-  if ((wasOn < 0 ? goHome() : restore(wasOn == 1)) != Result::Ok) { err_ = e; return r; }
-  return action();
+  const Result r = action();
+  if (r != Result::Unexpected || committed_ || cancel_) return r;
+  const std::string why = why_;
+  if ((wasOn < 0 ? goHome() : restore(wasOn == 1)) == Result::Ok) return action();
+  why_ = why;
+  return r;
 }
 
-Result Robot::setPlanning(bool on) {
-  if (cancelNow()) return fail(Result::Cancelled, tr("geannuleerd", "cancelled"));
-  // The user's choice: from now on this is the state to leave the robot in, also if the
-  // link drops halfway.
-  int before = planningAtConnect_;
-  planningAtConnect_ = on ? 1 : 0;
-  Result r = again([&] { return switchPlanning(on); });
+// ---- the schedule
+
+Result Robot::setSchedule(bool on) {
+  if (cancelNow()) return fail(Result::Cancelled, "Geannuleerd.", "Cancelled.");
+  const int before = scheduleAtConnect_;
+  scheduleAtConnect_ = on;   // the user's choice: how it is left from now on, also when the line is gone halfway
+  const Result r = again([&] { return switchSchedule(on); });
   if (r != Result::Ok) {
-    planningAtConnect_ = before;
+    scheduleAtConnect_ = before;
     if (owed_ >= 0) owe(before);
   }
   track();
   return r;
 }
 
-Result Robot::finish() {
-  if (!connected_ || !t_.linkUp()) return Result::Ok;
-  holdEnd();
-  // HANDM. LADER only when this session (or the panel's keys) took the robot there: one found
-  // there at connect may be on its way onto the charger.
-  if (screen.isManual() || (screen.isCharger() && owed_ >= 0)) exitManual();
-  if (screen.isRouteMenu() || screen.isMainMenu()) goHome();
-  if (planningAtConnect_ < 0 || !screen.isHome()) return Result::Ok;
-  int now = screen.planning();
-  if (now < 0 || now == planningAtConnect_) { track(); return Result::Ok; }
-  say(tr("tijdpad terug zoals bij verbinden", "planning back as at connect"));
-  return switchPlanning(planningAtConnect_ == 1);
-}
-
-Result Robot::switchPlanning(bool on) {
-  Result r = goHome();
+Result Robot::switchSchedule(bool on) {
+  const Result r = goHome();
   if (r != Result::Ok) return r;
-  int want = on ? 1 : 0;
-  if (screen.planning() == want) return Result::Ok;
-  tap(Key::StartStop, [want](const Screen& s) { return s.planning() == want; });
-  if (screen.planning() != want) return fail(Result::Unexpected, on ? tr("planning ging niet AAN", "planning did not go ON") : tr("planning ging niet UIT", "planning did not go OFF"));
-  say(on ? tr("planning AAN", "planning ON") : tr("planning UIT", "planning OFF"));
-  step(on ? Step::PlanningOn : Step::PlanningOff);
+  if (screen.schedule() == on) return Result::Ok;
+  if (!tap(Key::StartStop, [on](const Screen& s) { return s.schedule() == on; }))
+    return on ? fail(Result::Unexpected, "Het tijdpad ging niet aan.", "The schedule did not go on.") : fail(Result::Unexpected, "Het tijdpad ging niet uit.", "The schedule did not go off.");
+  onStep(on ? Step::ScheduleOn : Step::ScheduleOff);
   return Result::Ok;
 }
 
-Result Robot::select(char letter) {
-  // the selection bar can come after the text
-  waitUntil([](const Screen& s) { return !s.highlighted().empty(); }, 2000);
-  for (int i = 0; i < 6; i++) {
-    if (cancelNow()) return fail(Result::Cancelled, tr("geannuleerd", "cancelled"));
-    std::string sel = screen.highlighted();
-    int cur = sel.empty() ? -1 : routeIndex(sel[0]);
-    if (cur < 0) return fail(Result::Unexpected, std::string(tr("geselecteerde regel niet herkend: '", "selected row not recognised: '")) + sel + "'");
-    if (compact(sel).rfind(std::string(1, letter) + "->", 0) == 0) { step(Step::Selected); return Result::Ok; }
-    int want = routeIndex(letter);
-    char next = kRoutes[cur + (cur < want ? 1 : -1)];
-    tap(cur < want ? Key::Down : Key::Up,
-        [next](const Screen& s) { std::string h = s.highlighted(); return !h.empty() && h[0] == next; });
-  }
-  return fail(Result::Unexpected, tr("route niet geselecteerd", "route not selected"));
-}
+// ---- routes
 
-Result Robot::restore(bool wasOn) {
-  Result r = goHome();
-  if (r != Result::Ok) return r;
-  return wasOn ? switchPlanning(true) : Result::Ok;
-}
-
-Result Robot::stopRoute() {
-  if (!screen.isDriving())
-    return fail(Result::Busy, tr("de robot rijdt geen route; er is niets ingedrukt", "the robot is not driving a route; nothing was pressed"));
-  tap(Key::StartStop, [](const Screen& s) { return !s.isDriving(); });
-  // Seen on the real robot (2026-11-11): the robot stops at once and asks "Route gestopt.
-  // Route afmaken? Ja / Pauze / Nee". Ja would FINISH the route (drive on), so nothing is
-  // answered here: the question stays on the robot until a person chooses.
-  if (screen.isDriving()) return fail(Result::Unexpected, tr("robot rijdt nog na Stop", "robot still driving after Stop"));
-  say(tr("route gestopt", "route stopped"));
-  return Result::Ok;
-}
-
-Result Robot::answerStop(bool finish) {
-  if (!screen.isStopQuestion())
-    return fail(Result::Busy, tr("de robot vraagt niets; er is niets ingedrukt", "the robot asks nothing; nothing was pressed"));
-  tap(finish ? Key::Soft1 : Key::Soft3, [](const Screen& s) { return !s.isStopQuestion(); });
-  if (screen.isStopQuestion()) return fail(Result::Unexpected, tr("stopvraag bleef staan", "stop question stayed"));
-  // The robot decided what happens to the planning (Nee leaves it off): nothing owed, and
-  // finish() leaves it as the robot set it.
-  planningAtConnect_ = -1;
-  owe(-1);
-  say(finish ? tr("route gaat verder", "route continues") : tr("route afgebroken", "route cancelled"));
-  return Result::Ok;
-}
-
-Result Robot::readRoutes(std::vector<std::string>& out) {
-  Result r = goHome();
-  if (r != Result::Ok) return r;
-  bool wasOn = screen.planning() == 1;
-  return again([&] {
-    Result r = toRouteMenu(wasOn);
-    if (r != Result::Ok) return r;
-    out = screen.routeContents();
-    say(tr("routes gelezen", "routes read"));
-    Result rr = restore(wasOn);
-    if (rr == Result::Ok) step(Step::Restored);
-    return rr;
-  }, wasOn);
-}
-
-// From wherever the action left the robot: home, planning off, Enter = HANDM. ROUTE.
+/** From wherever the robot is: home, the schedule off, Enter. */
 Result Robot::toRouteMenu(bool wasOn) {
   Result r = goHome();
   if (r != Result::Ok) return r;
   if (cancelNow()) return putBack(wasOn);
-  if (screen.planning() == 1 && (r = switchPlanning(false)) != Result::Ok) return r;
+  if (screen.schedule() == 1 && (r = switchSchedule(false)) != Result::Ok) return r;
   if (cancelNow()) return putBack(wasOn);
-  tap(Key::Enter, [](const Screen& s) { return s.isRouteMenu(); });
-  if (!screen.isRouteMenu()) return failBack(wasOn, tr("routemenu niet gezien", "route menu not seen"));
-  step(Step::Menu);
+  if (!tap(Key::Enter, [](const Screen& s) { return s.isRouteMenu(); })) return failBack(fail(Result::Unexpected, "Het routemenu kwam niet.", "The route menu did not come."), wasOn);
+  onStep(Step::Menu);
   return Result::Ok;
 }
 
-// A step went wrong: the error with the screen it found, then the robot back as before.
-Result Robot::failBack(bool wasOn, const std::string& why) {
-  fail(Result::Unexpected, why);
-  std::string e = err_;
-  restore(wasOn);
-  err_ = e;
-  return Result::Unexpected;
-}
-
-Result Robot::startRoute(char letter, bool dryRun) {
-  if (letter >= 'a' && letter <= 'd') letter -= 32;
-  if (routeIndex(letter) < 0) return fail(Result::Unexpected, tr("route moet A-D zijn", "route must be A-D"));
-  Result r = goHome();
+Result Robot::readRoutes(std::vector<std::string>& runs) {
+  const Result r = goHome();
   if (r != Result::Ok) return r;
-  bool wasOn = screen.planning() == 1;
-  return again([&] { return route(letter, dryRun, wasOn); }, wasOn);
+  const bool wasOn = screen.schedule() == 1;
+  return again([&] {
+    const Result r = toRouteMenu(wasOn);
+    if (r != Result::Ok) return r;
+    runs = screen.routeContents();
+    return restore(wasOn);
+  }, wasOn);
 }
 
-Result Robot::route(char letter, bool dryRun, bool wasOn) {
+Result Robot::startRoute(int route, bool check) {
+  const Result r = goHome();
+  if (r != Result::Ok) return r;
+  const bool wasOn = screen.schedule() == 1;
+  return again([&] { return this->route(route, check, wasOn); }, wasOn);
+}
+
+Result Robot::select(int route) {
+  waitUntil([](const Screen& s) { return s.highlightedRow() >= 0; }, 2000);   // that may come after the text
+  for (int i = 0; i < 6; i++) {
+    if (cancelNow()) return fail(Result::Cancelled, "Geannuleerd. De robot staat weer zoals eerst.", "Cancelled. The robot is as it was before.");
+    const int at = routeOf(screen.highlighted());
+    if (at < 0) break;
+    if (at == route) return Result::Ok;
+    const int next = at < route ? at + 1 : at - 1;
+    tap(at < route ? Key::Down : Key::Up, [next](const Screen& s) { return routeOf(s.highlighted()) == next; });
+  }
+  return fail(Result::Unexpected, "De route kon niet gekozen worden.", "The route could not be selected.");
+}
+
+Result Robot::route(int route, bool check, bool wasOn) {
   Result r = toRouteMenu(wasOn);
   if (r != Result::Ok) return r;
-  r = select(letter);   // Cancelled before each move
-  if (r != Result::Ok) { std::string e = err_; restore(wasOn); err_ = e; return r; }
-  if (dryRun) {
-    say(tr("proefrun: niet gestart", "dry run: not started"));
-    Result rr = restore(wasOn);
-    if (rr == Result::Ok) step(Step::Restored);
-    return rr;
-  }
-
-  // The last moment to cancel: once Start is pressed the route runs (stopRoute stops it).
-  if (cancelNow()) return putBack(wasOn);
-  committed_ = true;
-  tap(Key::StartStop, [](const Screen& s) { return s.isQuestion(); });
-  if (!screen.isQuestion())   // Start pressed, state unknown: press nothing more
-    return fail(Result::StartedNoAnswer, tr("geen tijdpad-vraag na Start (planning staat UIT)", "no planning question after Start (planning is OFF)"));
-  step(Step::StartPressed);
-  Key answer = wasOn ? Key::Soft1 : Key::Soft3;   // Ja (left) / Nee (right)
-  tap(answer, [](const Screen& s) { return !s.isQuestion(); });
-  if (screen.isQuestion()) return fail(Result::Unexpected, tr("tijdpad-vraag bleef staan", "planning question stayed"));
-  say(std::string("route ") + letter + tr(" gestart", " started"));
-  owe(-1);   // the answer told the robot what to do with the planning after the route
-  step(Step::Answered);
+  r = select(route);
+  if (r != Result::Ok) return failBack(r, wasOn);
+  if (cancelNow()) return putBack(wasOn);   // the last moment for it: from Start on the route runs, and only a stop ends it
+  committed_ = !check;
+  onStep(Step::Select);
+  if (check) return restore(wasOn);
+  if (!tap(Key::StartStop, [](const Screen& s) { return s.isQuestion(); }))   // it may run or not: nothing more is pressed
+    return fail(Result::NoConfirmation, "Na Start kwam de vraag over het tijdpad niet. Het tijdpad staat nu uit.", "The question about the schedule did not come after Start. The schedule is off now.");
+  onStep(Step::Start);
+  if (!tap(wasOn ? Key::Soft1 : Key::Soft3, [](const Screen& s) { return !s.isQuestion(); }))   // on after this route: yes or no
+    return fail(Result::Unexpected, "De vraag over het tijdpad bleef staan.", "The question about the schedule stayed.");
+  owe(-1);   // the robot itself sees to its schedule now
+  onStep(Step::Answer);
   return Result::Ok;
 }
 
-// ---- manual drive ------------------------------------------------------------------
-bool Robot::inManual() const { return screen.isManual(); }
+Result Robot::stopRoute() {
+  if (!screen.isDriving()) return fail(Result::Busy, "De robot rijdt geen route. Er is niets ingedrukt.", "The robot is not driving a route. Nothing was pressed.");
+  if (!tap(Key::StartStop, [](const Screen& s) { return !s.isDriving(); })) return fail(Result::Unexpected, "De robot rijdt nog na Stop.", "The robot still drives after Stop.");
+  onStep(Step::Stop);
+  return Result::Ok;
+}
+
+Result Robot::answerStop(bool finish) {
+  if (!screen.isStopQuestion()) return fail(Result::Busy, "De robot vraagt niets. Er is niets ingedrukt.", "The robot asks nothing. Nothing was pressed.");
+  if (!tap(finish ? Key::Soft1 : Key::Soft3, [](const Screen& s) { return !s.isStopQuestion(); }))
+    return fail(Result::Unexpected, "De vraag van de robot bleef staan.", "The robot's question stayed.");
+  scheduleAtConnect_ = -1;   // up to the robot: a no leaves it off
+  owe(-1);
+  onStep(Step::Answer);
+  return Result::Ok;
+}
+
+// ---- by hand
 
 Result Robot::enterManual() {
-  // Manual control chosen on "route afmaken?" (to drive the robot back to its charger, Erik
-  // 2026-11-14): the route is over, so Nee first. The planning stays off, as after any Nee.
-  if (screen.isStopQuestion()) {
-    Result r = answerStop(false);
+  if (screen.isStopQuestion()) {   // that route is over
+    const Result r = answerStop(false);
     if (r != Result::Ok) return r;
   }
-  Result r = goHome();
+  const Result r = goHome();
   if (r != Result::Ok) return r;
-  bool wasOn = screen.planning() == 1;
+  const bool wasOn = screen.schedule() == 1;
   return again([&] {
-    manualWasOn_ = false;   // toRouteMenu / failBack put the planning back themselves
-    Result r = toRouteMenu(wasOn);
+    manualWasOn_ = false;   // until it is there, the schedule is put back here
+    const Result r = toRouteMenu(wasOn);
     if (r != Result::Ok) return r;
     if (cancelNow()) return putBack(wasOn);
-    tap(Key::Enter, [](const Screen& s) { return s.isQuestion(); });
-    if (!screen.isQuestion()) return failBack(wasOn, tr("veiligheidsvraag niet gezien", "safety question not seen"));
-    if (cancelNow()) {   // Nee on the safety question, back to the route menu, then home
-      tap(Key::Soft3, [](const Screen& s) { return s.isRouteMenu(); });
+    if (!tap(Key::Enter, [](const Screen& s) { return s.isQuestion(); })) return failBack(fail(Result::Unexpected, "De veiligheidsvraag kwam niet.", "The safety question did not come."), wasOn);
+    if (cancelNow()) {
+      tap(Key::Soft3, [](const Screen& s) { return s.isRouteMenu(); });   // no
       return putBack(wasOn);
     }
-    tap(Key::Soft1, [](const Screen& s) { return s.isManual(); });   // Ja
-    manualWasOn_ = wasOn;   // exitManual() switches it back on
-    if (!screen.isManual()) {
-      fail(Result::Unexpected, tr("handbediening niet gezien", "manual control not seen"));
-      std::string e = err_;
+    const bool there = tap(Key::Soft1, [](const Screen& s) { return s.isManual(); });   // yes
+    manualWasOn_ = wasOn;
+    if (!there) {
+      const Result r = fail(Result::Unexpected, "De handbediening kwam niet.", "Manual control did not come.");
+      const std::string why = why_;
       exitManual();
-      err_ = e;
-      return Result::Unexpected;
+      why_ = why;
+      return r;
     }
-    say(tr("handbediening", "manual control"));
-    step(Step::Manual);
+    onStep(Step::Manual);
     return Result::Ok;
   }, wasOn);
 }
 
 Result Robot::enterCharger() {
-  if (inCharger()) return Result::Ok;
-  if (!inManual()) {
-    Result r = enterManual();
+  if (screen.isCharger()) return Result::Ok;
+  if (!screen.isManual()) {
+    const Result r = enterManual();
     if (r != Result::Ok) return r;
   }
-  tap(Key::Enter, [](const Screen& s) { return s.isCharger(); });
-  if (!inCharger()) {
-    std::string e = tr("laderscherm niet gezien", "charger screen not seen");
+  if (!tap(Key::Enter, [](const Screen& s) { return s.isCharger(); })) {
     exitManual();
-    return fail(Result::Unexpected, e);
+    return fail(Result::Unexpected, "Het scherm van de lader kwam niet.", "The charger's screen did not come.");
   }
-  say(tr("naar de lader", "to the charger"));
+  onStep(Step::Charger);
   return Result::Ok;
-}
-
-void Robot::holdBegin(Key k) {
-  holdEnd();
-  t_.write(key(0, k));
-  held_ = (int)k;
-  lastRepeat_ = t_.now();
-  if (k == Key::StartStop) say(tr("start ingedrukt", "start pressed"));
-}
-
-void Robot::driveHold(uint32_t ms) {
-  uint32_t end = t_.now() + ms;
-  do {
-    if (!t_.linkUp()) { held_ = 0; return; }
-    if (held_ && t_.now() - lastRepeat_ >= 100) {
-      lastRepeat_ = t_.now();
-      t_.write(key(1, (Key)held_));
-    }
-    keepAlive();
-    t_.pump(10);
-  } while ((int32_t)(t_.now() - end) < 0);
-}
-
-void Robot::holdEnd() {
-  if (!held_) return;
-  if (held_ == (int)Key::StartStop) say(tr("start losgelaten", "start released"));
-  t_.write(key(7, (Key)held_));
-  held_ = 0;
 }
 
 Result Robot::exitManual() {
   holdEnd();
   for (int i = 0; i < 8 && !screen.isHome(); i++) {
-    if (onMainMenu()) {
+    if (screen.isMainMenu()) {
       mainMenuToHome();
-    } else {
-      // Out of the charger's screen to manual control, from there to the route menu, and then home.
-      tap(Key::Back, [charger = screen.isCharger(), manual = screen.isManual()](const Screen& s) {
-        return charger ? !s.isCharger() : manual ? !s.isManual() : s.isHome() || s.isMainMenu();
-      });
+      continue;
     }
+    // from the charger's screen to that of driving by hand, to the route menu, and home
+    tap(Key::Back, [charger = screen.isCharger(), manual = screen.isManual()](const Screen& s) {
+      return charger ? !s.isCharger() : manual ? !s.isManual() : s.isHome() || s.isMainMenu();
+    });
   }
-  if (!screen.isHome()) return fail(Result::Unexpected, tr("beginscherm niet bereikt", "home screen not reached"));
-  if (manualWasOn_) {
-    manualWasOn_ = false;
-    return switchPlanning(true);
-  }
-  return Result::Ok;
+  if (!screen.isHome()) return fail(Result::Unexpected, "Het beginscherm kwam niet.", "The home screen did not come.");
+  onStep(Step::Home);
+  return std::exchange(manualWasOn_, false) ? switchSchedule(true) : Result::Ok;
 }
 
 }  // namespace discovery

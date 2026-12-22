@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "Bytes.h"
+
 namespace agrigate {
 namespace {
 
@@ -259,13 +261,7 @@ void Source::hangUp() {
 }
 
 void Source::sendBytes(const std::string& bytes) {
-  static const char* const hex = "0123456789abcdef";
-  std::string text;
-  for (unsigned char b : bytes) {
-    text += hex[b >> 4];
-    text += hex[b & 15];
-  }
-  out_.push_back(Json::object({{"do", "send"}, {"hex", text}}));
+  out_.push_back(Json::object({{"do", "send"}, {"hex", hex(bytes)}}));
 }
 
 // ---- a device that tells by itself
