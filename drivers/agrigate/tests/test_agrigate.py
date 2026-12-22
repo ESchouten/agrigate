@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
 sys.path[:0] = [str(ROOT / p) for p in ("drivers", "drivers/discovery/tests", "tests")]
-from farm_test import FakeFarm, Farm, FarmError, closed_address, run, until
+from farm_test import Bench, FakeFarm, Farm, FarmError, closed_address, run, until
 from fake_robot import FakeRobot
 from test_discovery import ADDRESS, IMAGES, Air, refused
 from test_farm_server import Server, Service
@@ -100,6 +100,12 @@ def test_a_button_on_the_wall():
         assert m["name"] == "Alley" and [r["name"] for r in m["cleaning"]["routes"]] == ["Feed alley", "Barn", None, None]
         assert farm.start("Alley", "A")["name"] == "Alley" and farm.machine(ADDRESS)["state"] == "working"
     server.close()
+
+
+def test_where_it_is():
+    """The QR code of the buttons names no port: they are where any web page is."""
+    for address, asked in {"agrigate-clean-1a2b.local": "http://agrigate-clean-1a2b.local:80/api", "barn.local:8080": "http://barn.local:8080/api"}.items():
+        assert Bench({"driver": "agrigate", "address": address}).tasks(0)[0]["url"] == asked
 
 
 def test_what_is_wrong():

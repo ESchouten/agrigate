@@ -166,7 +166,7 @@ private val DRIVERS = listOf(
   Driver("fullsense", "FULLSENSE", listOf("machines", "animals", "presence"), "http", 12080, "required", "user"),
   Driver("astronaut", "Astronaut", listOf("presence"), "udp", 6000, "required", "none"),
   Driver("vc3", "GEA VC3", listOf("presence"), "usbpcap", null, "optional", "none"),
-  Driver(ANOTHER, "Agrigate", listOf("machines", "animals"), "http", 8099, "required", "token"),
+  Driver(ANOTHER, "Agrigate", listOf("machines", "animals"), "http", 80, "required", "token"),
 )
 
 private fun demoHerd(source: String): List<Animal> {
