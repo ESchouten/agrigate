@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 #include "ApiServer.h"
@@ -48,10 +49,13 @@ static void serve(bool on) {
     if (!std::exchange(told, true)) sayMemory("no room for the API");
     return;
   }
-  static uint32_t failed = 0;
-  if (failed && millis() - failed < 10000) return;
-  failed = server::start() ? 0 : millis() | 1;
-  if (failed) return;
+  static std::optional<uint32_t> failed;
+  if (failed && millis() - *failed < 10000) return;
+  if (!server::start()) {
+    failed = millis();
+    return;
+  }
+  failed.reset();
   if (MDNS.begin(name().c_str())) MDNS.addService("http", "tcp", 80);
   say("API: http://%s/api", WiFi.localIP().toString().c_str());
   sayMemory("wifi");

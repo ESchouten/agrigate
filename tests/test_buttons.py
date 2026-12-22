@@ -145,8 +145,8 @@ def test_driving_by_hand():
         assert robot.drive_events == []   # a tap does not drive
         m.tell(f"down {MIDDLE}")
         m.shows("Rijdt achteruit", "Loslaten om te stoppen")
-        time.sleep(1.5)
-        assert robot.drive_events[0] == 0 and 10 < robot.drive_events.count(1) and 7 not in robot.drive_events
+        until(lambda: robot.drive_events.count(1) > 10)   # told again and again that it is still held
+        assert robot.drive_events[0] == 0 and 7 not in robot.drive_events, robot.drive_events
         m.tell(f"up {MIDDLE}")
         until(lambda: robot.drive_events[-1] == 7, 0.3)   # at once
         m.hold(RIGHT)

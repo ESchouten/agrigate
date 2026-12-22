@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "Buttons.h"
@@ -159,9 +160,9 @@ Installed install(const Manifest& m, bool quietly) {
 }
 
 bool tick() {
-  static uint32_t last = 0;
-  if ((last && millis() - last < kEveryMs) || !network::up() || buttons::inUse() || robot::owes() || robot::seen().machine.running) return false;
-  last = millis() | 1;
+  static std::optional<uint32_t> last;
+  if ((last && millis() - *last < kEveryMs) || !network::up() || buttons::inUse() || robot::owes() || robot::seen().machine.running) return false;
+  last = millis();
   quiet = true;
   pressed = false;
   const Latest found = latest();

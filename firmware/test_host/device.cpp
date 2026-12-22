@@ -116,23 +116,24 @@ static std::vector<Net> reach() {
   return all;
 }
 static Net joined;
-static std::atomic<uint32_t> since{0};   // 0: not on any
+static std::atomic<int64_t> since{-1};   // -1: not on any
 static void (*wps)(arduino_event_id_t) = nullptr;
 
 int Wifi::status() {
+  const int64_t from = since;
   for (const Net& n : reach())
-    if (since && millis() - since > 200 && n.name == joined.name && n.password == joined.password) return WL_CONNECTED;
+    if (from >= 0 && millis() - from > 200 && n.name == joined.name && n.password == joined.password) return WL_CONNECTED;
   return 0;
 }
 void Wifi::mode(int m) {
-  if (m == WIFI_OFF) since = 0;
+  if (m == WIFI_OFF) since = -1;
 }
 void Wifi::begin(const char* name, const char* password) {
   joined = {name, password};
-  since = millis() | 1;
+  since = millis();
 }
-void Wifi::begin() { since = millis() | 1; }
-void Wifi::disconnect(bool) { since = 0; }
+void Wifi::begin() { since = millis(); }
+void Wifi::disconnect(bool) { since = -1; }
 int Wifi::scanNetworks() { return (int)reach().size(); }
 std::string Wifi::SSID(int i) { return reach()[i].name; }
 std::string Wifi::SSID() { return joined.name; }
