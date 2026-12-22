@@ -43,9 +43,10 @@ internal fun Shell.welcome(u: Ui) = Welcome(
 
 internal enum class ConnectStep { Kind, Find, Details }
 
-/** [known]: the draft is a connection there is already, that gets another device. [work]: the search or the try that runs. */
+/** [known]: the draft is a connection there is already, that gets another device. [work]: the search or the try that runs.
+ *  [ownAddress]: the user gives the place of what is found by itself otherwise. */
 internal data class Connecting(
-  val step: ConnectStep, val draft: Connection = Connection(), val known: Boolean = false, val work: Job? = null,
+  val step: ConnectStep, val draft: Connection = Connection(), val known: Boolean = false, val work: Job? = null, val ownAddress: Boolean = false,
   val searched: Boolean = false, val found: List<Found> = emptyList(), val trouble: String? = null,
   val seen: Running? = null, val outcome: Outcome? = null, val said: String = "",
 ) {
@@ -228,7 +229,11 @@ private fun Shell.detailsPage(s: FarmState, c: Connecting): Page {
   val rights = app.host.needsAdministrator(driver.over)
   val blocks = buildList {
     if (!web && s.settings.onboarded) add(Field("name", tr.nameInApp, c.draft.name, hint = c.draft.device?.name?.ifEmpty { null } ?: tr.exampleBarn) { text -> draft { copy(name = text) } })
-    if (!web && !near) add(Field("address", tr.address, c.draft.address, Field.Kind.Address, addressHint(driver), addressHelp(driver)) { text -> draft { copy(address = text) } })
+    val findsItself = driver.address == "optional" && !c.ownAddress && c.draft.address.isEmpty()
+    if (!web && !near && driver.address == "optional") add(Rows("", listOf(Row("find-itself", tr.findItself, tr.findItselfHelp, on = findsItself, flip = { on ->
+      connecting { copy(ownAddress = !on, draft = if (on) draft.copy(address = "") else draft, outcome = null) }
+    }))))
+    if (!web && !near && !findsItself) add(Field("address", tr.address, c.draft.address, Field.Kind.Address, addressHint(driver), if (driver.address == "optional") "" else addressHelp(driver)) { text -> draft { copy(address = text) } })
     if (driver.login.startsWith("user")) add(Field("user", tr.user, c.draft.user, help = if (driver.login == "userOrKey") tr.userOrKeyHelp else "") { text -> draft { copy(user = text) } })
     if (driver.login != "none") add(Field(if (near) "pin" else "password", passwordLabel(driver), c.draft.password, passwordKind(driver), help = when { near -> tr.btPinHelp; web -> tr.codeHelp; driver.login == "token" -> tr.tokenHelp; else -> "" }) { text -> draft { copy(password = text) } })
     if (rights) add(Note(Glyph.Lock, tr.administratorHelp(APP_NAME), testId = "connect-administrator"))

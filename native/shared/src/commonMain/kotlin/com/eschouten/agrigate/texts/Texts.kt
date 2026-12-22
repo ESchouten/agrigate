@@ -613,6 +613,8 @@ class Tr(val code: String) {
   val serverAddressHelp: String get() = t("Het adres van de server op je bedrijfsnetwerk.", "The server's address on your farm's network.")
   val robotAddressHelp: String get() = t("Het adres van de robot op je bedrijfsnetwerk.", "The robot's address on your farm's network.")
   val findsItselfHelp: String get() = t("Leeg laten: wordt vanzelf gevonden.", "Leave empty: it is found by itself.")
+  val findItself: String get() = t("Vanzelf vinden", "Find automatically")
+  val findItselfHelp: String get() = t("Zet uit om zelf op te geven waar het staat.", "Turn off to say yourself where it is.")
   fun administratorHelp(app: String): String = t(
     "Dit kan alleen een beheerder van deze computer lezen. $app start daarom opnieuw, en Windows vraagt dan om je toestemming.",
     "Only an administrator of this computer can read this. $app therefore starts again, and Windows asks for your permission.",

@@ -308,6 +308,10 @@ class ScreensTest {
     until { welcome != null }.welcome!!.start.tap()
     page("connect-kind") { has("connect-kind-vc3") && has("connect-kind-dairyplan") }.row("connect-kind-vc3").press()
     val details = page("connect-details") { note("connect-administrator") != null }
+    assertTrue(details.row("row-find-itself").on == true && details.blocks.none { it is Field })   // found by itself: no address to fill in
+    details.row("row-find-itself").flip!!(false)
+    page("connect-details") { blocks.any { it is Field && it.id == "address" } }.row("row-find-itself").flip!!(true)
+    page("connect-details") { blocks.none { it is Field } }
     assertEquals(listOf("connect-restart"), details.buttons.map { it.testId })
     assertFalse(shell.app.state.value.needsAdministrator(shell.app.host))
     details.press("connect-restart")
