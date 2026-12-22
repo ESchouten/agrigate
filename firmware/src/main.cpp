@@ -1,12 +1,15 @@
-// The Agrigate buttons: an M5Stack Basic next to a barn robot. Left, middle and right start route A, B and C; while
-// one runs each of them stops it. Held for a second and a half: left the schedule on or off, middle driving by
-// hand, right the settings. A press always acts at once: the screen dims, but never goes off.
+// The Agrigate buttons for a manure robot, on an M5Stack Basic. Left, middle and right start route A, B and C;
+// while one runs each of them stops it. Held for a second and a half: left the schedule on or off, middle driving
+// by hand, right the settings. A press always acts at once: the screen dims, but never goes off.
 //
 //   Robot       the robot, through the same core as the apps (core/agrigate.h); BtLink its Bluetooth
 //   Commands    what it does, on the screen          Menus     the settings
 //   Screens     every screen; Ui how they are drawn  Buttons   the three of them, and the light
 //   WifiLink    the wifi; ApiServer the API on it    Updates   the device's own
 //   Config      what it keeps in its flash           Log       what it did
+//
+// Another kind of machine gets its own Commands and home screen in this same firmware, by the driver of the one
+// that was found (Robot.cpp): then nobody can install the wrong one, and an M5Stack in use gets it as an update.
 #include <M5Unified.h>
 
 #include "ApiServer.h"

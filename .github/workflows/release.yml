@@ -240,7 +240,7 @@ jobs:
           cp docs/install/index.html site/
           cp "fw/agrigate-clean-m5stack-core-$VERSION-full.bin" site/agrigate-clean-m5stack-core-full.bin
           cat > site/manifest.json <<JSON
-          {"name": "Agrigate buttons", "version": "$VERSION", "new_install_prompt_erase": true,
+          {"name": "Agrigate buttons for a manure robot", "version": "$VERSION", "new_install_prompt_erase": true,
            "builds": [{"chipFamily": "ESP32", "parts": [{"path": "agrigate-clean-m5stack-core-full.bin", "offset": 0}]}]}
           JSON
       - name: Apt repository with this release's .deb (sudo apt upgrade; docs/app.md), signed
@@ -303,6 +303,6 @@ jobs:
             --title "Agrigate $VERSION" \
             --notes "Agrigate $VERSION.
 
-          - M5 buttons: they install this version themselves (settings, or automatically once a day / on a new wifi connection).
+          - M5 buttons for a manure robot: they install this version themselves (settings, or automatically once a day / on a new wifi connection).
           - Android: install the .apk, or follow this repository with Obtainium for automatic updates.
           - Desktop: .exe (Windows) and .pkg (macOS): install once, after that the app offers each new version itself. Not signed: on Windows, More info > Run anyway; on a Mac, right-click > Open the first time. Linux: .deb, or the apt repository (docs/app.md) so that apt upgrade keeps it up to date."

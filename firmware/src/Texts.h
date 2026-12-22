@@ -118,7 +118,7 @@ inline constexpr Text pleaseWait{"Even geduld...", "Please wait..."};
 
 // settings; what went wrong there has a second line, on what to do about it
 inline constexpr Text settingsTitle{"Instellingen", "Settings"};
-inline constexpr Text robotRow{"Robot", "Robot"};
+inline constexpr Text robotRow{"Mestrobot", "Manure robot"};
 inline constexpr Text pinRow{"Pincode", "PIN"};
 inline constexpr Text wifiRow{"Wifi", "Wi-Fi"};
 inline constexpr Text linkRow{"App koppelen", "Link the app"};
@@ -131,12 +131,13 @@ inline constexpr Text back{"Terug", "Back"};
 // the PIN
 inline constexpr Text digit{"cijfer", "digit"};
 inline constexpr Text pinRejected{"Geweigerd. Probeer opnieuw:", "Rejected. Try again:"};
-inline constexpr Text enterPin{"Pincode van de robot:", "The robot's PIN:"};
+inline constexpr Text enterPin{"Pincode van de mestrobot:", "The manure robot's PIN:"};
 inline constexpr Text newPin{"Nieuwe pincode:", "New PIN:"};
 
 // which robot
-inline constexpr Text searching{"Robots zoeken...", "Searching for robots..."};
-inline constexpr Text noneFound{"Geen robot gevonden\nIs een andere app nog met hem verbonden?", "No robot found\nIs another app still connected to it?"};
+inline constexpr Text unnamed{"Robot", "Robot"};   // and the end of its address
+inline constexpr Text searching{"Mestrobots zoeken...", "Searching for manure robots..."};
+inline constexpr Text noneFound{"Geen mestrobot gevonden\nIs een andere app nog met hem verbonden?", "No manure robot found\nIs another app still connected to it?"};
 inline constexpr Text strongest{"De sterkste", "The strongest"};
 inline constexpr Text robotSaved{"Robot opgeslagen", "Robot saved"};
 
