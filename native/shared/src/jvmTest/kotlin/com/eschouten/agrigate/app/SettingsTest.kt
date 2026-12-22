@@ -14,9 +14,9 @@ class SettingsTest {
 
   @Test fun aPasswordGoesToTheSecretsNotTheSettings() {
     val store = MemoryStore()
-    val settings = AppSettings(listOf(robot), code = "246810")
+    val settings = AppSettings(listOf(robot), code = "246810", homeAssistant = Broker(true, "homeassistant.local", "agrigate", "geheim", Broker.newId()))
     settings.save(store)
-    assertFalse("4321" in store.getString("settings")!! || "246810" in store.getString("settings")!!)
+    assertFalse(listOf("4321", "246810", "geheim").any { it in store.getString("settings")!! })
     assertEquals("4321", store.getSecret("pin.abcd1234"))
     assertEquals(settings, AppSettings.load(store))
   }

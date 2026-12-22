@@ -67,10 +67,14 @@ internal data class Ui(
   val connect: Connecting? = null,
   val panel: PanelState? = null,
   val served: Served = Served(),
+  val linked: Linked = Linked(),
 )
 
 /** Where a computer serves the web page and the API (api/ApiServer): its [address]es and a [qr] code, or why not. */
 data class Served(val address: String = "", val qr: List<BooleanArray>? = null, val error: String? = null)
+
+/** Whether Home Assistant has the farm (api/HomeAssistant): with so many [machines], or why not; neither: it is being connected to. */
+data class Linked(val machines: Int? = null, val error: String? = null)
 
 fun interface Cancellable { fun cancel() }
 
@@ -169,6 +173,7 @@ class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = 
 
   /** For the settings page of the computer that serves. */
   fun served(where: Served) = ui.update { it.copy(served = where) }
+  fun linked(how: Linked) = ui.update { it.copy(linked = how) }
 
   /** A link from the QR code of a computer or the buttons: agrigate://add?via=<address>&pin=<access code>.
    *  Adds that Agrigate, or changes the code of the one that is there already. False when it is no such link. */

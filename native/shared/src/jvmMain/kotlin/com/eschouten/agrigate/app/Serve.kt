@@ -2,12 +2,14 @@
 //   Agrigate serve farm.json
 // The settings are those of core/agrigate.h, with
 //   "port": 8080     where the web page and the API are
+//   "homeAssistant": {"address": "homeassistant.local", "user": "", "password": ""}   shows the machines there
 //   "token": ""      what lets others in; without one only this computer's own programs are answered
 // What the sources give to keep is in farm.kept.json next to it.
 package com.eschouten.agrigate.app
 
 import com.eschouten.agrigate.AppVersion
 import com.eschouten.agrigate.api.ApiServer
+import com.eschouten.agrigate.api.HomeAssistant
 import com.eschouten.agrigate.api.Source
 import com.eschouten.agrigate.api.json
 import com.eschouten.agrigate.api.sources
@@ -17,6 +19,7 @@ import com.eschouten.agrigate.link.DeviceRadio
 import com.eschouten.agrigate.link.Radio
 import com.eschouten.agrigate.texts.tr
 import com.eschouten.agrigate.texts.useLanguage
+import com.eschouten.agrigate.ui.HOME_ASSISTANT
 import java.io.File
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.seconds
@@ -39,6 +42,7 @@ fun inWords(sources: List<Source>) = sources.joinToString("; ") { "${it.name ?: 
 class Serve(settings: JsonObject, private val kept: Store, radio: Radio = DeviceRadio) {
   private val farm: CoreFarm
   private val server: ApiServer
+  private val homeAssistant: HomeAssistant?
   val port get() = server.port
   val address get() = server.served.address
 
@@ -56,6 +60,12 @@ class Serve(settings: JsonObject, private val kept: Store, radio: Radio = Device
     } catch (e: Exception) {
       runBlocking { farm.close() }
       throw e
+    }
+    homeAssistant = (settings["homeAssistant"] as? JsonObject)?.let { at ->
+      val id = kept.getString("homeAssistant") ?: Broker.newId().also { kept.putString("homeAssistant", it) }
+      HomeAssistant(Broker(true, at.word("address"), at.word("user"), at.word("password"), id), farm) { linked ->
+        println("$HOME_ASSISTANT: ${linked.error ?: tr.homeAssistantHas(linked.machines ?: 0)}")
+      }
     }
   }
 
@@ -78,6 +88,7 @@ class Serve(settings: JsonObject, private val kept: Store, radio: Radio = Device
 
   /** A robot gets back what it is owed. */
   suspend fun close() {
+    homeAssistant?.close()
     farm.close()
     server.close()
   }
