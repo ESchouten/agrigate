@@ -33,8 +33,8 @@ echo "deb [signed-by=/usr/share/keyrings/agrigate.gpg] https://eschouten.github.
 sudo apt update && sudo apt install agrigate-clean
 ```
 
-On Windows and macOS the app checks for a new version at start and once a day, and asks before it
-installs one; it only takes a release signed with the release key.
+On Windows and macOS the app checks for a new version at start and once a day. It asks before it installs one,
+unless it is [always on](farm.md); it only takes a release signed with the release key.
 
 **From Agrigate Clean**: that app updates into this one and keeps its robots, names, PINs, logbook and
 widgets. The files keep its name (`agrigate-clean-...`), so that they do.
@@ -47,7 +47,7 @@ The app asks what you want to add, finds it or asks where it is, and tries it.
 |---|---|
 | A manure robot | The phone or computer near it, and the robot's PIN. The robot takes one Bluetooth connection at a time: close any other app that is connected to it. |
 | The farm's server (milking robots and animals) | Its address on the farm network and a login: see the page of its driver, on the [front page](../README.md#what-it-can-read-and-control). |
-| Another Agrigate: a computer with the app, [the farm service](farm.md) or [the buttons](buttons.md) | Its address and access code. A phone's camera takes both from the QR code it shows. |
+| Another Agrigate: [a computer with the app](farm.md) or [the buttons](buttons.md) | Its address and access code. A phone's camera takes both from the QR code it shows. |
 
 More of them, or another name, PIN or address: **Settings**.
 
@@ -62,6 +62,8 @@ own (`http://agrigate-clean-1a2b.local:8080`), for:
 - **the app** on a phone or another computer: scan the QR code;
 - **a browser**: the same address is the app itself, for a device without it;
 - **programs**: [the API](api.md).
+
+With **Always on** it goes on without its window: [a computer that is always on](farm.md).
 
 All of them need the access code. It is plain HTTP: use it on your own network only, never forward the
 port to the internet (use a VPN to reach the farm from outside).

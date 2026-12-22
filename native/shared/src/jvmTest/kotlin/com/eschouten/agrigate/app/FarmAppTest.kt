@@ -170,6 +170,19 @@ class FarmAppTest {
     assertEquals("0", again.saw().word("images_sent"))
   }
 
+  /** Without a window it goes on: who asks over the network gets an answer. */
+  @Test fun alwaysOn() = runBlocking {
+    val app = simulated(simulator())
+    app.front(true)
+    app.front(false)
+    assertEquals(503, app.call("GET", "/api", "").status)
+    app.change { it.copy(alwaysOn = true) }
+    assertEquals(200, app.call("GET", "/api", "").status)
+    app.until { machine("robot")?.cleaning?.schedule == true }   // the robot is asked by itself too
+    app.close()
+    assertEquals(503, app.call("GET", "/api", "").status)
+  }
+
   /** In manual control the robot drives while the key is held: said again and again, then let go. */
   @Test fun aHeldKeyOnThePanel() = runBlocking {
     val robot = simulator("--mode", "manual")

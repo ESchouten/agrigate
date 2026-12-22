@@ -15,6 +15,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 
 /** The driver of a manure robot over Bluetooth, and of another Agrigate (GET /api/drivers has them all). */
@@ -33,6 +34,8 @@ data class Connection(
   val user: String = "",
   @Transient val password: String = "",   // kept as a secret
   val name: String = "",
+  /** Only these of what its driver can tell ("machines", "animals", "presence"); empty: everything. */
+  val read: Set<String> = emptySet(),
   /** What the farm calls a manure robot's routes, and those this app does not show. */
   val routes: Map<String, String> = emptyMap(),
   val hidden: Set<String> = emptySet(),
@@ -51,7 +54,10 @@ data class AppSettings(
   val onboarded: Boolean = false,
   val widgetTipSeen: Boolean = false,
   val language: String = "",   // "" = as the phone, or "nl" / "en"
-  /** On a computer: serve the web page and the API on [port], to who knows the [code]. The web page: the code it was given. */
+  /** On a computer: the farm stays open without a window, the app starts when the user signs in and updates by itself. */
+  val alwaysOn: Boolean = false,
+  /** On a computer: serve the web page and the API on [port], to who knows the [code]; without a code only to
+   *  this computer's own programs. The web page: the code it was given. */
   val serving: Boolean = false,
   val port: Int = 8080,
   @Transient val code: String = "",
@@ -60,7 +66,8 @@ data class AppSettings(
 
   fun with(c: Connection) = copy(connections = if (connection(c.id) == null) connections + c else connections.map { if (it.id == c.id) c else it })
 
-  /** For agrigate_open. A robot over Bluetooth is only spoken to when somebody asks for something. */
+  /** For agrigate_open. A robot over Bluetooth takes one at a time: only an app that is always on asks it how it
+   *  is now and then (its driver: every 15 minutes), any other only speaks to it when somebody wants something. */
   fun core(version: String): String = buildJsonObject {
     put("version", version)
     put("language", tr.code)
@@ -74,7 +81,8 @@ data class AppSettings(
         put("password", c.password)
         put("name", c.name)
         putJsonObject("routes") { c.routes.forEach { (route, name) -> put(route, name) } }
-        if (c.driver == ROBOT) put("refreshSeconds", 0)
+        if (c.read.isNotEmpty()) putJsonArray("read") { c.read.forEach { add(it) } }
+        if (c.driver == ROBOT && !alwaysOn) put("refreshSeconds", 0)
         c.memory?.let { put("memory", it) }
       }
     }

@@ -1,6 +1,5 @@
 """The farm service: a farm (farm.py) over HTTP, for other programs on the farm network, such as a
-camera system that wants to know which cow it sees (docs/farm.md). It passes the API on as it is,
-and answers the addresses of before it too (v2.py).
+camera system that wants to know which cow it sees (docs/farm.md). It passes the API on as it is.
 
     agrigate serve farm.json
 
@@ -23,8 +22,7 @@ import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import v2
-from .farm import Farm, FarmError
+from .farm import Farm
 
 
 class Server(ThreadingHTTPServer):
@@ -89,20 +87,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if not self.server.allows(self.headers, self.client_address[0]):
             return self.refuse(401, "unauthorized", "Authorization: Bearer <token> needed" if self.server.token else "no token set: only this computer is answered")
-        url = urllib.parse.urlsplit(self.path)
-        path, query = url.path.rstrip("/") or "/api", {k: v[-1] for k, v in urllib.parse.parse_qs(url.query).items()}
+        path, _, query = self.path.partition("?")
+        path = path.rstrip("/") or "/api"
         if path.endswith("/setup"):
             return self.refuse(403, "forbidden", "a source's user is made on this computer itself: agrigate setup")
         try:
-            before = v2.answer(self.server.farm, path, query) if self.command == "GET" else None
             size = max(0, int(self.headers.get("Content-Length") or 0))
-        except FarmError as e:
-            return self.refuse(e.status, e.error, str(e))
         except ValueError as e:
             return self.refuse(400, "badRequest", str(e))
-        if before is not None:
-            return self.answer(200, json.dumps(before, ensure_ascii=False))
         body = self.rfile.read(size).decode(errors="replace")
-        self.answer(*self.server.farm.ask(self.command, path + ("?" + url.query if url.query else ""), body))
+        self.answer(*self.server.farm.ask(self.command, path + ("?" + query if query else ""), body))
 
     do_POST = do_GET

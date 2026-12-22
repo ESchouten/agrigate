@@ -32,6 +32,12 @@ interface Host {
   /** The farm of these [settings]. [learned]: one of its connections, with what is new to keep in it. */
   fun open(settings: AppSettings, learned: (Connection) -> Unit = {}): Farm
 
+  /** Whether what is [over] this ([com.eschouten.agrigate.api.Driver.over]) can be read from here. */
+  fun reaches(over: String): Boolean = over == "http" || over == "udp" || over == "bluetooth"
+
+  /** Whether that takes an administrator's rights that the app does not have. */
+  fun needsAdministrator(over: String): Boolean = false
+
   /** Null when Bluetooth can be used (or that is not known). */
   fun bluetoothProblem(): BluetoothProblem? = null
 

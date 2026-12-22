@@ -15,18 +15,30 @@ std::string lastError(const char* what) {
   return std::string(what) + (buf[0] ? std::string(": ") + buf : std::string());
 }
 
+/** Words of Kotlin (an array of UTF-8), as Velopack takes them. */
+class Words {
+ public:
+  Words(JNIEnv* e, jobjectArray all) {
+    const jsize n = e->GetArrayLength(all);
+    for (jsize i = 0; i < n; i++) keep_.push_back(text(e, (jbyteArray)e->GetObjectArrayElement(all, i)));
+    for (auto& s : keep_) ptrs_.push_back(&s[0]);
+  }
+  char** data() { return ptrs_.empty() ? nullptr : ptrs_.data(); }
+  size_t size() const { return ptrs_.size(); }
+
+ private:
+  std::vector<std::string> keep_;
+  std::vector<char*> ptrs_;
+};
+
 }  // namespace
 
 #define JNI_FN(type, name) extern "C" JNIEXPORT type JNICALL Java_com_eschouten_agrigate_app_DesktopUpdates_##name
 
 // First thing in main: Velopack's install, update and uninstall hooks run here and exit.
 JNI_FN(void, runHooks)(JNIEnv* e, jobject, jobjectArray args) {
-  std::vector<std::string> keep;
-  const jsize n = e->GetArrayLength(args);
-  for (jsize i = 0; i < n; i++) keep.push_back(text(e, (jbyteArray)e->GetObjectArrayElement(args, i)));
-  std::vector<char*> ptrs;
-  for (auto& s : keep) ptrs.push_back(&s[0]);
-  vpkc_app_set_args(ptrs.empty() ? nullptr : ptrs.data(), ptrs.size());
+  Words given(e, args);
+  vpkc_app_set_args(given.data(), given.size());
   vpkc_app_run(nullptr);
 }
 
@@ -44,11 +56,12 @@ JNI_FN(jbyteArray, installed)(JNIEnv* e, jobject) {
   return bytes(e, v);
 }
 
-// dir: a folder with a verified feed (releases.<channel>.json) and its package. Prepares the
-// update to be applied once this process exits, then restarts the app. "" on success, else why.
-JNI_FN(jbyteArray, applyFrom)(JNIEnv* e, jobject, jbyteArray dir) {
+// dir: a folder with a verified feed (releases.<channel>.json) and its package. Prepares the update to be applied
+// once this process exits (silent: without a window), and then starts the app with these words. "" on success, else why.
+JNI_FN(jbyteArray, applyFrom)(JNIEnv* e, jobject, jbyteArray dir, jboolean silent, jobjectArray words) {
   const std::string path = text(e, dir);
   std::string err;
+  Words again(e, words);
   vpkc_update_source_t* src = vpkc_new_source_file(path.c_str());
   vpkc_update_manager_t* m = nullptr;
   vpkc_update_info_t* info = nullptr;
@@ -58,7 +71,7 @@ JNI_FN(jbyteArray, applyFrom)(JNIEnv* e, jobject, jbyteArray dir) {
     err = lastError("no newer version in the feed");
   } else if (!vpkc_download_updates(m, info, nullptr, nullptr)) {
     err = lastError("package not taken");
-  } else if (!vpkc_wait_exit_then_apply_updates(m, info->TargetFullRelease, false, true, nullptr, 0)) {
+  } else if (!vpkc_wait_exit_then_apply_updates(m, info->TargetFullRelease, silent, true, again.data(), again.size())) {
     err = lastError("update not started");
   }
   if (info) vpkc_free_update_info(info);

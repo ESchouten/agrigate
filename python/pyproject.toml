@@ -12,9 +12,5 @@ dependencies = ["bleak>=0.22", "websockets>=13"]
 [project.scripts]
 agrigate = "agrigate.__main__:main"
 
-[project.optional-dependencies]
-# farm_app.py, the farm service as a Windows program; vpk (workflow farm) is of velopack's version
-windows = ["pystray>=0.19", "velopack==1.2.161", "cryptography>=42"]
-
 [tool.setuptools]
 packages = ["agrigate"]

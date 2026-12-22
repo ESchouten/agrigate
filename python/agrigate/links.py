@@ -21,7 +21,6 @@ from pathlib import Path
 
 from .core import taken
 
-ADMIN = ("usbpcap", "file")   # on Windows only an administrator reads these
 SECRET = ("token", "password", "license")   # what is left out of a recording
 # Windows: a program without a console window gets none for the commands it runs either
 QUIET = subprocess.CREATE_NO_WINDOW if os.name == "nt" and not ctypes.windll.kernel32.GetConsoleWindow() else 0

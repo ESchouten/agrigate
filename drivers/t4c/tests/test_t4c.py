@@ -64,7 +64,7 @@ def test_driver_is_listed():
 
 def test_only_what_is_wanted_is_read():
     # e.g. the robots themselves tell which cow is where: the server is not asked that as well
-    for read, overviews in (({"read": ["machines", "presence"]}, 2), ({"read": ["machines"]}, 1), ({"contracts": ["milk"]}, 1)):
+    for read, overviews in (({"read": ["machines", "presence"]}, 2), ({"read": ["machines"]}, 1)):
         t4c, wanted = server(), source("", read=())
         del wanted["read"]
         with Farm([{**wanted, "address": t4c.address, **read}]) as farm:

@@ -2,7 +2,7 @@
 // Everything goes through here, whether a screen, a widget or a page in a browser asks, so there is one
 // farm open at a time and one connection to a robot.
 //
-// The farm is open while the app is in front, and as long as a command runs. Its settings change by
+// The farm is open while the app is in front or always on, and as long as a command runs. Its settings change by
 // change(): when that says something else to the farm, it is closed and opened anew.
 package com.eschouten.agrigate.app
 
@@ -93,6 +93,9 @@ data class FarmState(
   /** By which a machine is reached; null on the web page, whose computer has them. */
   fun connection(ref: String): Connection? = settings.connection(ref.substringBefore('/'))
 
+  /** Whether one of its connections cannot be read with the rights the app has. */
+  fun needsAdministrator(host: Host) = settings.connections.any { c -> drivers.any { it.id == c.driver && host.needsAdministrator(it.over) } }
+
   fun busy(machine: Machine): Boolean = machine.running != null || ref(machine) in commands
 
   fun routeTitle(ref: String, route: String): String =
@@ -149,7 +152,7 @@ class FarmApp(
 
   /** What of the settings is said to the farm. */
   private fun AppSettings.farm() =
-    AppSettings(connections.map { it.copy(hidden = emptySet(), device = null, memory = null) }, language = tr.code, code = code)
+    AppSettings(connections.map { it.copy(hidden = emptySet(), device = null, memory = null) }, language = tr.code, alwaysOn = alwaysOn, code = code)
 
   // ---- the farm ----
 
@@ -158,6 +161,7 @@ class FarmApp(
   private val gate = Mutex()   // of the four below
   @Volatile private var opened: Opened? = null
   @Volatile private var front = false
+  @Volatile private var closing = false
   private var working = 0
 
   /** The app's screens are there to see, or not. */
@@ -175,6 +179,7 @@ class FarmApp(
   }
 
   suspend fun close() {
+    closing = true
     front(false)
     save()
     scope.cancel()
@@ -183,7 +188,7 @@ class FarmApp(
   /** Opens, closes or opens anew, as it should be now; not while something runs. */
   private suspend fun settle() = gate.withLock {
     if (working > 0) return@withLock
-    val want = if (front) state.value.settings else null
+    val want = state.value.settings.takeIf { !closing && (front || it.alwaysOn) }
     if (opened?.by != want?.farm()) shut()
     if (opened == null && want != null) open(want)
   }

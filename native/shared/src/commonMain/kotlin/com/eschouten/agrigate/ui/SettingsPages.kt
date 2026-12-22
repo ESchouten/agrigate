@@ -2,6 +2,7 @@
 package com.eschouten.agrigate.ui
 
 import com.eschouten.agrigate.AppVersion
+import com.eschouten.agrigate.api.Driver
 import com.eschouten.agrigate.api.Machine
 import com.eschouten.agrigate.app.AppSettings
 import com.eschouten.agrigate.app.Connection
@@ -26,12 +27,16 @@ internal fun Shell.settingsPage(s: FarmState, u: Ui, now: Long): Page {
     )))
     if (platform.hasWidgets) add(Rows(tr.widgets, listOf(Row("widgets", tr.routesOnHome, if (platform == Platform.Ios) tr.widgetHelpIos(APP_NAME) else tr.widgetHelpAndroid(APP_NAME), glyph = Glyph.Widgets))))
     if (platform == Platform.Desktop) {
+      add(Rows(tr.thisComputer, listOf(
+        Row("always-on", tr.alwaysOn, tr.alwaysOnHelp, glyph = Glyph.Computer, on = settings.alwaysOn, flip = { on -> change { it.copy(alwaysOn = on) } }),
+      )))
       add(Rows(tr.webApi, listOf(
         Row("api", tr.webApi, if (settings.serving) tr.on else tr.off, glyph = Glyph.Phone, on = settings.serving, flip = { on -> serve(on) }),
         Row("api-port", tr.apiPort, "${settings.port}", glyph = Glyph.Dialpad) { askPort(s) }, Row("api-code", tr.accessCode, settings.code.ifEmpty { tr.noCode }, glyph = Glyph.Lock) { askCode(s) },
       ), footer = when {
         !settings.serving -> tr.apiHelp
         u.served.error != null -> tr.apiFailed(u.served.error)
+        settings.code.isEmpty() -> tr.apiHere(u.served.address)
         else -> u.served.address.ifEmpty { null }?.let { tr.apiFooter(it) }.orEmpty()
       }))
       if (settings.serving) u.served.qr?.let { add(Qr(it)) }
@@ -76,8 +81,8 @@ private fun Shell.askPort(s: FarmState) = askText(tr.apiPort, "${s.settings.port
   text.toIntOrNull()?.takeIf { it in 1024..65535 }?.let { port -> change { it.copy(port = port) } } ?: say(tr.apiPortHelp)
 }
 
-internal fun Shell.askCode(s: FarmState) = askText(tr.accessCode, s.settings.code, Field.Kind.Password, help = if (platform == Platform.Desktop) "" else tr.codeHelp) { text ->
-  change { it.copy(code = text.ifEmpty { if (platform == Platform.Desktop) AppSettings.newCode() else "" }) }
+internal fun Shell.askCode(s: FarmState) = askText(tr.accessCode, s.settings.code, Field.Kind.Password, help = if (platform == Platform.Desktop) tr.ownCodeHelp else tr.codeHelp) { text ->
+  change { it.copy(code = text) }
 }
 
 /** What lets the app in; [then] once it is saved. */
@@ -109,6 +114,7 @@ internal fun Shell.connectionPage(s: FarmState, u: Ui, c: Connection): Page {
       Row("test", tr.testConnection, if (near) tr.testConnectionSub else tr.readAgain, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { if (machine?.can("refresh") == true) tell(c.id, "refresh") else refresh(loud = true) },
     )))
     machine?.cleaning?.let { add(routes(s, c, machine, busy)) }
+    if (driver.reads.size > 1) add(reads(c, driver))
     add(Press(Action(tr.remove, "connection-remove", primary = false, enabled = !busy, glyph = Glyph.Delete, danger = true) {
       ask(Confirm(Glyph.Delete, tr.removeQ(name), tr.removeBody, tr.remove, tr.cancel) {
         back()
@@ -117,6 +123,17 @@ internal fun Shell.connectionPage(s: FarmState, u: Ui, c: Connection): Page {
     }))
   }
   return Page("connection", name, blocks)
+}
+
+/** What is read of it, everything or some: where two know the same, one of them is enough. */
+private fun Shell.reads(c: Connection, driver: Driver): Rows {
+  val read = c.read.ifEmpty { driver.reads.toSet() }
+  return Rows(tr.readFromIt, driver.reads.map { what ->
+    Row("read-$what", tr.reads(what), on = what in read, flip = { on ->
+      val next = if (on) read + what else read - what
+      if (next.isNotEmpty()) edit(c.id) { it.copy(read = if (next.size == driver.reads.size) emptySet() else next) }
+    })
+  }, footer = tr.readFromItHelp)
 }
 
 private fun Shell.routes(s: FarmState, c: Connection, m: Machine, busy: Boolean): Rows {

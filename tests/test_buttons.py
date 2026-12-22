@@ -323,7 +323,7 @@ def api(m, method, path, pin="4321", body=None):
     if path.startswith("/api/log"):
         return status, text.decode()
     answer = json.loads(text)
-    if not path.startswith(("/api/clean", "/api/status", "/api/route/", "/api/crash")) and status != 429:
+    if path != "/api/crash" and status != 429:
         check(method, path, status, answer)
     return status, answer
 
@@ -413,21 +413,6 @@ def test_only_with_the_pin():
         for wrong in range(5):
             assert api(m, "GET", "/api", pin=f"{wrong}{wrong}")[0] == 401
         assert api(m, "GET", "/api")[0] == 429 and m.barn.robot.pressed == []
-
-
-def test_an_app_that_was_not_updated_yet():
-    with on_wifi() as m:
-        ready(m)
-        until(lambda: api(m, "GET", "/api/clean/status")[0] == 200)
-        seen = api(m, "GET", "/api/clean/status")[1]
-        assert seen["ok"] and seen["age"] is not None and seen["status"] == {"planning": True, "nextRun": "21:00", "batteryMv": 13500, "activity": "", "route": "",
-                                                                             "busy": False, "driving": False, "finishQuestion": False}
-        assert api(m, "POST", "/api/clean/planning/off")[1]["status"]["planning"] is False
-        assert api(m, "POST", "/api/route/B")[1]["status"]["driving"]
-        assert api(m, "POST", "/api/clean/planning/on") == (502, {**api(m, "GET", "/api/clean/status")[1], "ok": False, "fault": "Busy", "message": api(m, "POST", "/api/clean/planning/on")[1]["message"]})
-        assert api(m, "POST", "/api/clean/stop")[1]["status"]["finishQuestion"]
-        assert api(m, "GET", "/api/clean/status/fresh")[1]["status"]["busy"]
-        assert api(m, "POST", "/api/clean/answer/no")[1]["ok"] and m.barn.robot.mode == "home"
 
 
 def test_a_crash_loses_nothing():

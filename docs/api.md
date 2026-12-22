@@ -22,8 +22,7 @@ The same API, wherever you ask:
 
 | | Address | Token |
 |---|---|---|
-| [Agrigate Farm](farm.md), the program that is always on | `http://<computer>:8099` | the access code in its settings |
-| [The app](app.md#from-everywhere-on-the-farm) on a computer | `http://agrigate-clean-1a2b.local:8080` | its access code (Settings > Web page and API) |
+| [The app](farm.md) on a computer that is always on | `http://agrigate-clean-1a2b.local:8080`, or its own address | its access code (Settings > Web page and API); without one it only answers that computer |
 | [The buttons](buttons.md#with-wifi) on a manure robot | `http://agrigate-clean-1a2b.local` | the robot's PIN |
 | Python, C and C++, without a network | | |
 
@@ -35,7 +34,7 @@ network only, never forward the port to the internet.
 Over HTTP:
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" http://192.168.1.5:8099/api/machines
+curl -H "Authorization: Bearer $TOKEN" http://192.168.1.5:8080/api/machines
 ```
 
 ```json
@@ -73,12 +72,12 @@ loop:   GET /api/events?after=<after>&wait=30    ->  handle "events", after = "l
 A screen that shows the machines asks for them with the `tag` of what it shows: it is answered as soon
 as there is something else to show: `GET /api/machines?tag=5f0c2a9e&wait=30`.
 
-In Python the same, on a farm service or without one:
+In Python the same, asked over the network or without one:
 
 ```python
 from agrigate import Farm
 
-farm = Farm.at("http://192.168.1.5:8099", token)            # a farm service
+farm = Farm.at("http://192.168.1.5:8080", token)            # the app on another computer
 
 with Farm([{"driver": "t4c", "address": "10.4.1.1", "password": licence_key},
            {"driver": "astronaut", "address": "10.4.1.101", "name": "Robot 1"}]) as farm:   # or read it here
@@ -170,5 +169,3 @@ with Farm([{"driver": "discovery", "password": "<the robot's PIN>", "name": "Bar
 
 The makes behind the drivers are on the [front page](../README.md#what-it-can-read-and-control). A new make
 is a new driver ([drivers.md](drivers.md)); this API stays the same.
-
-Programs written for the addresses of before keep working: [old-addresses.md](old-addresses.md).

@@ -47,14 +47,6 @@ std::optional<int64_t> number(const std::map<std::string, std::string>& query, c
   return strtoll(it->second.c_str(), nullptr, 10);
 }
 
-/** What [read] in a source's settings names: this API's words, or those of settings written before it. */
-int whatNamed(const std::string& word) {
-  static const std::map<std::string, int> words = {{"machines", Machines}, {"animals", Animals}, {"presence", Presence},
-                                                   {"milk", Machines}, {"cow", Animals}, {"identity", Presence}};
-  const auto it = words.find(word);
-  return it == words.end() ? -1 : it->second;
-}
-
 Json readsJson(const std::vector<What>& reads) {
   Json all = Json::array();
   for (What w : reads) all.add(name(w));
@@ -105,16 +97,16 @@ std::unique_ptr<Farm> Farm::open(const std::string& text, std::string& error) {
     for (const auto& route : s["routes"].members()) own.routes[route.first] = route.second.str();
     if (s["memory"].isObject()) own.memory = s["memory"].dump();
     own.language = settings["language"].str();
-    const Json& only = s["read"].isNull() ? s["contracts"] : s["read"];
+    const Json& only = s["read"];
     for (What w : (*driver)->reads) own.read[w] = only.isNull();
     for (const Json& word : only.items()) {
-      const int w = whatNamed(word.str());
-      if (w < 0 || std::find((*driver)->reads.begin(), (*driver)->reads.end(), w) == (*driver)->reads.end()) {
+      const auto w = std::find_if((*driver)->reads.begin(), (*driver)->reads.end(), [&word](What r) { return word.str() == name(r); });
+      if (w == (*driver)->reads.end()) {
         error = std::string("'") + (*driver)->id + "' does not read " + word.str() + ": only";
         for (What r : (*driver)->reads) error += std::string(r == (*driver)->reads.front() ? " " : ", ") + name(r);
         return nullptr;
       }
-      own.read[w] = true;
+      own.read[*w] = true;
     }
     farm->sources_.push_back((*driver)->make(**driver, own));
     farm->sources_.back()->wake = [f = farm.get()] {

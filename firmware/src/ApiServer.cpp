@@ -12,7 +12,6 @@
 
 #include "Config.h"
 #include "Log.h"
-#include "OldApi.h"
 #include "PinGate.h"
 #include "Robot.h"
 
@@ -181,14 +180,6 @@ static esp_err_t handle(httpd_req_t* r) {
   }
   if (method == "GET" && path == "/api/log/live") {
     listen(w);
-  } else if (const std::string asked = old::call(method, path); asked == "GET ") {
-    const robot::Seen s = robot::seen();
-    send(w, 200, old::answer({}, s.machine, s.age()).dump());
-  } else if (!asked.empty()) {
-    robot::ask("POST", robot::path(asked.substr(5)), "", [w](const agrigate::Answer& a) {
-      const robot::Seen s = robot::seen();
-      send(w, a.status == 200 ? 200 : 502, old::answer(a, s.machine, s.age()).dump());
-    });
   } else {
     robot::ask(method, target, given, [w](const agrigate::Answer& a) { send(w, a.status, a.body.dump()); });
   }

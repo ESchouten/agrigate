@@ -1,35 +1,41 @@
-# Agrigate Farm
+# A computer that is always on
 
-A program for a computer that is always on. It keeps reading the farm and answers other programs on
-the network with [the API](api.md): a camera system that wants to know which cow it sees, a dashboard,
-the [app](app.md) on a phone.
+Leave [the app](app.md) on at one computer on the farm, and it keeps reading every machine and animal: for the
+app on a phone, a browser, and other programs, such as a camera system that wants to know which cow it sees. They
+ask it with [the API](api.md). It is also how the farm program on a computer itself is read, such as GEA's.
 
-## On Windows
+## With the app
 
-Install `agrigate-farm-<version>-windows.exe` from its
-[newest release](https://github.com/ESchouten/agrigate/releases/tag/farm) (not signed: More info >
-Run anyway). It puts an icon next to the clock, starts when you sign in to Windows and installs each
-new version by itself.
+<a name="on-windows"></a>
 
-- Click the icon for its **settings**: a window with the farm's sources (what kind, its address, what
-  to log in with) and the access code other computers have to send. Save and it starts again on them.
-- The menu tells of every source whether it answers; the icon is grey while one does not.
-- A source on the computer itself (`vc3`, `dairyplan`) takes an administrator: Windows asks for that
-  once, when the settings first name such a source. The Windows user has to be one.
-- Once there is an access code, Windows asks whether its firewall may let other computers in.
-- The settings are kept in `farm_server.json` in `%APPDATA%\Agrigate Farm`, the file below, with
-  `farm.log` next to it, which tells what happened.
+1. [Install the app](app.md#install) on that computer and add the farm's machines and servers.
+2. **Settings > This computer > Always on**. It then goes on when you close the window, starts when you sign in,
+   and installs each new version by itself, without asking (on Linux with apt).
+3. **Settings > Web page and API**, for the others: their address and access code are there. Windows asks once
+   whether its firewall may let other computers in. With the access code left empty only programs on this computer
+   itself get an answer.
 
-## Anywhere else
+- There is an icon next to the clock, where a desktop has a place for one. It is grey while something does not
+  answer. Click it, or start the app again, for the window.
+- What takes the computer itself (GEA's selection gate and DairyPlan) is only there to add on Windows. Only an
+  administrator can read it: the app then starts again and Windows asks for your permission, once.
+- What happened is in `agrigate.log` in the folder `.config\agrigate-clean` of your own (`C:\Users\<you>`).
 
-With Python 3.9 or newer and a C++ compiler, from this repository:
+**From Agrigate Farm**, which was a program of its own until 2.0: it installs the app by itself, and the app takes
+over its settings, its port (8099) and its access code. The addresses of its API did change:
+[the old ones and the new](farm/API.md).
+
+## Without a screen
+
+The farm service does the same from the command line. With Python 3.9 or newer and a C++ compiler, from this
+repository:
 
 ```bash
 pip install -e python
 FARM_SERVER_TOKEN=<access code> FARM_SERVER_PASSWORD=<licence key> agrigate serve farm.json
 ```
 
-## Its settings
+`farm.json` holds its settings:
 
 ```json
 {
@@ -67,8 +73,8 @@ There is one source per robot, gate or server:
 | [`t4c`](../drivers/t4c/API.md) | A Lely T4C server | The farm's licence key as the `password` without a `user`, or a user of the server |
 | [`astronaut`](../drivers/astronaut/API.md) | A Lely Astronaut A4 itself: which cow is in it, as it happens (experimental) | Its address on the robot network |
 | [`fullsense`](../drivers/fullsense/API.md) | A Fullwood FULLSENSE server | A user of its own there, made once with `agrigate setup` |
-| [`vc3`](../drivers/vc3/API.md) | A GEA selection gate: which cow passes, as it happens (experimental) | DairyPlan C21's own computer; no address |
-| [`dairyplan`](../drivers/dairyplan/API.md) | The herd in GEA DairyPlan C21 (experimental) | DairyPlan's own computer; no address |
+| [`vc3`](../drivers/vc3/API.md) | A GEA selection gate: which cow passes, as it happens (experimental) | DairyPlan C21's own computer, as an administrator; no address |
+| [`dairyplan`](../drivers/dairyplan/API.md) | The herd in GEA DairyPlan C21 (experimental) | DairyPlan's own computer, as an administrator; no address |
 | `agrigate` | Everything another Agrigate knows, and its commands: [the app](app.md#from-everywhere-on-the-farm) on a computer, [the buttons](buttons.md), another farm service | Its address with the port, and its access code |
 
 What each of them tells is in [the API](api.md#what-each-driver-gives). A new kind is

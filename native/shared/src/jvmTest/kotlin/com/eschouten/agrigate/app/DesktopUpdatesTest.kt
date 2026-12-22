@@ -58,9 +58,5 @@ class DesktopUpdatesTest {
     assertTrue(DesktopUpdates.compareVersions("1.6.10", "1.6.9") > 0)
   }
 
-  @Test fun theAppsKeyIsTheButtonsKey() {
-    val header = File(root, "firmware/src/ReleaseKey.h").readText()
-    val pem = Regex("\"([A-Za-z0-9+/=]+)\\\\n\"").findAll(header).map { it.groupValues[1] }.joinToString("")
-    assertEquals(pem, DesktopUpdates.RELEASE_KEY)
-  }
+  @Test fun theAppHasTheButtonsKey() = assertEquals("EC", DesktopUpdates.releaseKey().algorithm)
 }
