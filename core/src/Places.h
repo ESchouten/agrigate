@@ -4,7 +4,6 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
 #include <optional>
 #include <string>
 #include <utility>
@@ -35,7 +34,7 @@ struct Place {
   Sighting visitor;           // the animal of that visit (or of the last one), for its end
   int64_t lastEnd = 0;        // the last visit end
   int64_t pendingStart = 0;   // a start not yet told: an identification may still come with it
-  std::deque<std::pair<int64_t, Sighting>> recent;   // the last identifications here
+  std::vector<std::pair<int64_t, Sighting>> recent;   // the last identifications here
 
   bool occupied() const { return since != 0; }
 };
@@ -57,7 +56,7 @@ struct Happening {
 class Places {
  public:
   /** Every place, in the order they were first told of. A reference holds until the next new place. */
-  std::deque<Place> all;
+  std::vector<Place> all;
   /** What happened and was not taken yet, oldest first. */
   std::vector<Happening> told;
 

@@ -70,7 +70,7 @@ def test_what_it_shows():
         assert before["cleaning"]["schedule"] is None and before["cleaning"]["routes"][0] == {"id": "A", "name": "Feed alley", "runs": None}
         m = farm.command("Barn", "refresh")
         assert m["online"] and m["updated"] and m["state"] == "idle" and "start" in m["can"] and m["running"] is None
-        assert m["cleaning"]["schedule"] is True and m["cleaning"]["nextRun"] == "21:00:00" and m["cleaning"]["batteryVolt"] == 13.5
+        assert m["cleaning"]["schedule"] is True and m["cleaning"]["nextRun"] == "21:00" and m["cleaning"]["batteryVolt"] == 13.5
         assert m["cleaning"]["route"] is None and m["cleaning"]["asks"] is None
         until(lambda: not connected(farm))   # let go at once: it takes one connection at a time
         assert Air.robot.pressed == [] and farm.events()["events"] == []   # what it does was not known before
@@ -103,7 +103,7 @@ def test_its_routes():
     kept = links.kept("discovery " + ADDRESS)["memory"]   # for the next time, with what it showed last
     with barn(memory=kept) as farm:
         m = farm.machine("Barn")
-        assert m["cleaning"]["routes"][2]["runs"] == "1 2 3" and m["cleaning"]["schedule"] is True and m["cleaning"]["nextRun"] == "21:00:00" and m["updated"] and not m["online"]
+        assert m["cleaning"]["routes"][2]["runs"] == "1 2 3" and m["cleaning"]["schedule"] is True and m["cleaning"]["nextRun"] == "21:00" and m["updated"] and not m["online"]
 
 
 def test_the_schedule():
@@ -165,7 +165,7 @@ def test_a_command_as_it_goes():
 
 
 def test_the_first_connection_takes_its_images():
-    with barn(memory=None) as farm:
+    with barn(memory=None, version=b"DIS0020T1") as farm:
         assert farm.command("Barn", "refresh")["online"] and Air.robot.images_sent == 52
         until(lambda: not connected(farm))
         Air.robot.images_sent = 0
@@ -186,6 +186,18 @@ def test_bluetooth_that_fails_is_tried_again():
     with barn(refuse=9) as farm:
         assert refused(farm.command, "Barn", "refresh") == "unreachable" and Air.tries == 3
         assert farm.sources()[0]["message"] == "Connection failed."
+
+
+def test_a_lost_connection_is_made_good():
+    with barn(planning=True, slow=True) as farm:
+        robot, start = Air.robot, threading.Thread(target=refused, args=(farm.start, "Barn", "A"))
+        start.start()
+        until(lambda: not robot.planning)   # off for the start
+        Air.link.drop()
+        start.join()
+        until(lambda: robot.planning)       # another connection, without being asked
+        until(lambda: not connected(farm))
+        assert robot.mode == "home" and Air.tries == 2
 
 
 def test_what_the_robot_is_owed_is_paid_back():
@@ -230,6 +242,34 @@ def test_the_panel():
         assert 0.8 < time.monotonic() - t < 2
         assert refused(farm.command, "Barn", "panel/nothing") == "notFound"
         until(lambda: not connected(farm))   # nobody looks any more
+
+
+def test_by_hand():
+    with barn(planning=True) as farm:
+        assert "manual" in farm.machine("Barn")["can"]
+        panel = lambda: farm.call("GET", "/api/machines/Barn/panel")
+        assert farm.command("Barn", "manual/on") and Air.robot.mode == "manual" and not Air.robot.planning
+        before = panel()["manual"]
+        assert before and panel()["charger"] is None
+        farm.command("Barn", "panel/soft1")
+        until(lambda: panel()["manual"]["left"] is not before["left"])
+        farm.command("Barn", "panel/startStop/down")
+        until(lambda: Air.robot.drive_events)
+        farm.command("Barn", "panel/startStop/up")
+        farm.command("Barn", "manual/charger")
+        until(lambda: panel()["charger"] and not panel()["manual"])
+        farm.command("Barn", "manual/off")   # and not: when nobody asks for the panel any more
+        until(lambda: not connected(farm))
+        assert Air.robot.mode == "home" and Air.robot.planning
+    with barn(mode="driving") as farm:
+        assert refused(farm.command, "Barn", "manual/on") == "busy" and Air.robot.pressed == []
+
+
+def test_a_look_leaves_whoever_stands_there_alone():
+    with barn(mode="menu") as farm:
+        farm.command("Barn", "refresh")
+        until(lambda: not connected(farm))
+        assert Air.robot.pressed == [] and Air.robot.mode == "menu"
 
 
 def test_leaving_puts_it_back():

@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -232,11 +231,11 @@ class Source {
   std::optional<Report> setUp_;
   std::string setupUser_, setupPassword_;
 
-  std::deque<Json> asides_;   // asked next to the read, not yet with the host; then by their id:
+  std::vector<Json> asides_;   // asked next to the read, not yet with the host; then by their id:
   std::map<int, std::function<void(int, const std::string&)>> asideThen_;
   int asideId_ = 0;
   Json kept_;              // for the host to keep, not yet with it
-  std::deque<Json> out_;   // to send, or to close
+  std::vector<Json> out_;   // to send, or to close
   bool opening_ = false, open_ = false, stopping_ = false;
   int64_t lineAt_ = 0, openedAt_ = 0, received_ = 0, heard_ = 0;
   std::string trouble_;    // why the line is not there

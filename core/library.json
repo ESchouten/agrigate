@@ -1,0 +1,7 @@
+{
+  "name": "Agrigate",
+  "description": "The core: machines, animals and events from every source, and the API on them",
+  "frameworks": "*",
+  "platforms": "*",
+  "build": { "srcDir": "src", "includeDir": "src", "srcFilter": ["+<*>", "-<Agrigate.cpp>", "-<Drivers.cpp>", "-<HttpSource.cpp>", "-<Icar.cpp>"] }
+}

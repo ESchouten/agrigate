@@ -146,6 +146,7 @@ void Robot::owe(int v) {
 }
 
 void Robot::track() {
+  if (!t_.linkUp()) return;   // what the last key did was not seen any more
   if (planningAtConnect_ >= 0 && screen.isHome() && screen.planning() == planningAtConnect_) owe(-1);
 }
 
@@ -312,10 +313,11 @@ bool Robot::onMainMenu() const { return screen.isMainMenu(); }
 
 // From the main menu: Up to the top row (Werken / Work), then Enter = home screen.
 void Robot::mainMenuToHome() {
-  if (screen.highlightedRow() == screen.topRow())
+  const int row = screen.highlightedRow();
+  if (row == screen.topRow())
     tap(Key::Enter, [](const Screen& s) { return s.isHome(); });
-  else
-    tap(Key::Up, [](const Screen& s) { return s.highlightedRow() == s.topRow(); });
+  else   // a row at a time
+    tap(Key::Up, [row](const Screen& s) { return s.highlightedRow() >= 0 && s.highlightedRow() != row; });
 }
 
 Result Robot::goHome() {
@@ -326,7 +328,7 @@ Result Robot::goHome() {
     if (screen.isHome()) return Result::Ok;
     if (onMainMenu()) { mainMenuToHome(); continue; }
     // Left in manual control (HANDBEDIENING, standing still: nothing is held): Back out of it.
-    if (screen.isManual()) { driveEnd(); tap(Key::Back, [](const Screen& s) { return !s.isManual(); }); continue; }
+    if (screen.isManual()) { holdEnd(); tap(Key::Back, [](const Screen& s) { return !s.isManual(); }); continue; }
     // Any other screen that asks nothing (a submenu someone left open, a notice): Esc, the
     // panel's own way back, until the main menu or home (Erik 2026-11-18).
     if (escapable(screen) && escapes++ < 6) {
@@ -370,7 +372,7 @@ Result Robot::setPlanning(bool on) {
 
 Result Robot::finish() {
   if (!connected_ || !t_.linkUp()) return Result::Ok;
-  driveEnd();
+  holdEnd();
   // HANDM. LADER only when this session (or the panel's keys) took the robot there: one found
   // there at connect may be on its way onto the charger.
   if (screen.isManual() || (screen.isCharger() && owed_ >= 0)) exitManual();
@@ -571,28 +573,12 @@ Result Robot::enterCharger() {
   return Result::Ok;
 }
 
-Result Robot::manualKey(Key k) {
-  if (k != Key::Soft1 && k != Key::Soft2 && k != Key::Soft3) return fail(Result::Unexpected, tr("alleen softkeys", "soft keys only"));
-  bool side = inCharger() && k != Key::Soft2;   // the charger's side
-  if (!inManual() && !side) return fail(Result::Busy, tr("de robot staat niet in handbediening; er is niets ingedrukt", "the robot is not in manual control; nothing was pressed"));
-  if (held_) return fail(Result::Busy, tr("rijdt; eerst loslaten", "driving; release first"));
-  tap(k, [](const Screen&) { return false; }, 300);
-  return Result::Ok;
-}
-
-Result Robot::driveBegin() {
-  if (!inManual() && !inCharger()) return fail(Result::Busy, tr("de robot staat niet in handbediening; er is niets ingedrukt", "the robot is not in manual control; nothing was pressed"));
-  if (driving()) return Result::Ok;
-  holdBegin(Key::StartStop);
-  say(tr("rijden: start ingedrukt", "drive: start pressed"));
-  return Result::Ok;
-}
-
 void Robot::holdBegin(Key k) {
   holdEnd();
   t_.write(key(0, k));
   held_ = (int)k;
   lastRepeat_ = t_.now();
+  if (k == Key::StartStop) say(tr("start ingedrukt", "start pressed"));
 }
 
 void Robot::driveHold(uint32_t ms) {
@@ -610,13 +596,13 @@ void Robot::driveHold(uint32_t ms) {
 
 void Robot::holdEnd() {
   if (!held_) return;
-  if (held_ == (int)Key::StartStop) say(tr("rijden: start losgelaten", "drive: start released"));
+  if (held_ == (int)Key::StartStop) say(tr("start losgelaten", "start released"));
   t_.write(key(7, (Key)held_));
   held_ = 0;
 }
 
 Result Robot::exitManual() {
-  driveEnd();
+  holdEnd();
   for (int i = 0; i < 8 && !screen.isHome(); i++) {
     if (onMainMenu()) {
       mainMenuToHome();

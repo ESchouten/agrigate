@@ -123,5 +123,3 @@ What a robot of another make should do as well:
   route?") is shown (`cleaning.asks`), and only ever answered with what a person chose.
 - Nothing is pressed that the display does not confirm; a command that is refused did nothing.
 - A key that is held comes up by itself when whoever holds it is gone.
-
-The buttons still use this driver by itself (`CleanDriver.h`), until they are on the farm's API too.

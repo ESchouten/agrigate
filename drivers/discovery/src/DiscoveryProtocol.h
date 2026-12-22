@@ -18,6 +18,8 @@ constexpr BleInfo kBle = {"6e400001-b5a3-f393-e0a9-e50e24dcca9e", "6e400002-b5a3
 // Older robots speak classic Bluetooth instead: the serial port profile (SPP), the same
 // address prefix and the same frames.
 constexpr const char* kSppService = "00001101-0000-1000-8000-00805f9b34fb";
+// The buttons (firmware/) keep their settings in flash under this name, since their first version.
+constexpr const char* kButtonsStore = "lely";
 
 using Bytes = std::vector<uint8_t>;
 

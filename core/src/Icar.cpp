@@ -72,16 +72,16 @@ Animal* Herd::animal(const Json& identifier) {
   return it == byId.end() ? nullptr : &animals[it->second];
 }
 
-const Json& items(const Json& list) { return list["member"].type == Json::Array ? list["member"] : list["data"]; }
+const Json& items(const Json& list) { return list["member"].isArray() ? list["member"] : list["data"]; }
 
 std::string idOf(const Json& identifiers, const char* scheme) {
-  for (const Json& i : identifiers.items)
+  for (const Json& i : identifiers.items())
     if (i["scheme"].str() == scheme) return i["id"].str();
   return "";
 }
 
 void read(Herd& herd, const Json& list, Read event) {
-  for (const Json& e : items(list).items)
+  for (const Json& e : items(list).items())
     if (Animal* a = herd.animal(e["animal"])) event(herd, *a, e);
 }
 

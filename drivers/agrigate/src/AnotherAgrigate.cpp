@@ -63,7 +63,7 @@ class AnotherAgrigate : public HttpSource {
   void readAnimals() override {
     renew();
     get("/api/animals", [this](const Json& answer) {
-      for (const Json& a : answer["animals"].items) found.animals.push_back(animal(a));
+      for (const Json& a : answer["animals"].items()) found.animals.push_back(animal(a));
     });
   }
 
@@ -74,9 +74,9 @@ class AnotherAgrigate : public HttpSource {
   void take(const Json& answer) {
     tag_ = answer["tag"].str();
     machines.clear();
-    std::deque<Place> here;
-    alone_ = answer["machines"].items.size() == 1;
-    for (const Json& m : answer["machines"].items) {
+    std::vector<Place> here;
+    alone_ = answer["machines"].items().size() == 1;
+    for (const Json& m : answer["machines"].items()) {
       machines.push_back(called(machine(m)));
       if (!m["identifies"].isTrue()) continue;
       Place p;
@@ -104,15 +104,16 @@ class AnotherAgrigate : public HttpSource {
   // ---- what changes there, as it does: two requests that wait for it
   void tick() override {
     if (!online() || !followed_) return;
-    listen(changes_, "/api/machines?tag=" + escape(tag_), [this](const Json& answer) {
+    listen(changes_, "/api/machines?tag=" + escape(tag_), [this, told = told_](const Json& answer) {
       if (answer["tag"].str() == tag_) return false;
+      if (told != told_) return true;   // from before a command's answer, maybe: asked again at once
       take(answer);
       return true;
     });
     listen(events_, "/api/events?after=" + last_, [this](const Json& answer) {
-      for (const Json& e : answer["events"].items) tell(e);
+      for (const Json& e : answer["events"].items()) tell(e);
       last_ = answer["last"].str();
-      return !answer["events"].items.empty();
+      return !answer["events"].items().empty();
     });
   }
 
@@ -171,6 +172,7 @@ class AnotherAgrigate : public HttpSource {
       const Json& after = answer["machine"];
       for (Machine& m : machines)
         if (m.id == after["id"].str()) m = called(machine(after));
+      if (c->what.rfind("panel/", 0) != 0) told_++;
       c->answered(status, answer);
     });
   }
@@ -179,6 +181,7 @@ class AnotherAgrigate : public HttpSource {
   bool alone_ = false;      // there is one machine there
   std::string last_, tag_;
   bool renew_ = false;
+  uint32_t told_ = 0;       // commands that were answered, but for the panel's
   Listening changes_, events_;
   std::deque<std::shared_ptr<Command>> keys_;
 };

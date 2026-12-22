@@ -9,28 +9,31 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace agrigate {
 
-struct Json {
-  enum Type { Null, Bool, Number, String, Array, Object } type = Null;
-  std::string text;   // a string's text; a number or boolean as written
-  std::vector<Json> items;
-  std::vector<std::pair<std::string, Json>> members;
+class Json {
+ public:
+  using Items = std::vector<Json>;
+  using Members = std::vector<std::pair<std::string, Json>>;
+  struct Member;
 
   Json() = default;
-  Json(const char* s) : type(String), text(s) {}
-  Json(std::string s) : type(String), text(std::move(s)) {}
-  Json(bool b) : type(Bool), text(b ? "true" : "false") {}
+  Json(const char* s) : is_(std::string(s)) {}
+  Json(std::string s) : is_(std::move(s)) {}
+  Json(bool b) : is_(b) {}
   template <class N, std::enable_if_t<std::is_integral_v<N> && !std::is_same_v<N, bool>, int> = 0>
-  Json(N n) : type(Number), text(std::to_string(n)) {}
+  Json(N n) : is_(Number{std::to_string(n)}) {}
   Json(double n);
   Json(const std::optional<double>& n) { if (n) *this = Json(*n); }
-  static Json object(std::initializer_list<std::pair<const char*, Json>> members);
-  static Json array() { Json j; j.type = Array; return j; }
-  void add(Json item) { items.push_back(std::move(item)); }
-  void set(const char* key, Json value) { members.emplace_back(key, std::move(value)); }
+  static Json object(std::initializer_list<Member> members);
+  static Json array() { Json j; j.is_ = Items(); return j; }
+  /** Of an array. */
+  void add(Json item) { std::get<Items>(is_).push_back(std::move(item)); }
+  /** Of an object. */
+  void set(std::string key, Json value) { std::get<Members>(is_).emplace_back(std::move(key), std::move(value)); }
 
   /** Null (and [ok] false) for text that is not JSON. */
   static Json parse(const std::string& text, bool* ok = nullptr);
@@ -39,12 +42,34 @@ struct Json {
   /** The member [key]; exactly as written, else ignoring ASCII case. */
   const Json& operator[](const char* key) const;
   const Json& at(size_t index) const;
-  bool isNull() const { return type == Null; }
+  bool isNull() const { return is<std::monostate>(); }
+  bool isNumber() const { return is<Number>(); }
+  bool isText() const { return is<std::string>(); }
+  bool isArray() const { return is<Items>(); }
+  bool isObject() const { return is<Members>(); }
+  bool isTrue() const { return is<bool>() && std::get<bool>(is_); }
   /** A string, number or boolean as text; "" for anything else. */
   const std::string& str() const;
-  bool isTrue() const { return type == Bool && text == "true"; }
-  double num(double fallback) const { return number().value_or(fallback); }
   std::optional<double> number() const;
+  double num(double fallback) const { return number().value_or(fallback); }
+  /** What is in an array, or an object; empty for anything else. */
+  const Items& items() const&;
+  const Items& items() && = delete;
+  const Members& members() const&;
+  const Members& members() && = delete;   // it would be gone before a loop over them begins
+
+ private:
+  struct Parser;
+  struct Number { std::string text; };   // as written
+  template <class T> bool is() const { return std::holds_alternative<T>(is_); }
+
+  std::variant<std::monostate, bool, Number, std::string, Items, Members> is_;
+};
+
+/** One of [Json::object]; its value is moved from here to there: a microcontroller has little room for two. */
+struct Json::Member {
+  const char* key;
+  mutable Json value;
 };
 
 /** Text that is not known ("") is null. */

@@ -162,7 +162,7 @@ std::string Source::next(int64_t at) {
   if (!kept_.isNull()) return Json::object({{"do", "keep"}, {"memory", std::exchange(kept_, Json())}}).dump();
   if (!out_.empty()) {
     const std::string task = out_.front().dump();
-    out_.pop_front();
+    out_.erase(out_.begin());
     return task;
   }
   if (stopping_) {
@@ -173,7 +173,7 @@ std::string Source::next(int64_t at) {
   }
   if (!asides_.empty()) {
     const std::string task = asides_.front().dump();
-    asides_.pop_front();
+    asides_.erase(asides_.begin());
     return task;
   }
   if (open_ && silentMs() && now - std::max(received_, openedAt_) > silentMs()) {

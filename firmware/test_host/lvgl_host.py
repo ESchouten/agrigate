@@ -11,7 +11,7 @@ import json
 import os
 import re
 import subprocess
-import sys
+
 
 FW = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(FW)
@@ -64,11 +64,3 @@ def objects(cc="cc"):
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
         return list(pool.map(one, files))
-
-
-def link_flags():
-    """main.cpp calls into WiFi, OTA and others that only exist on the M5: leave them unresolved
-    (the preview never calls them)."""
-    if sys.platform == "darwin":
-        return ["-Wl,-undefined,dynamic_lookup"]
-    return ["-no-pie", "-Wl,--unresolved-symbols=ignore-all"]
