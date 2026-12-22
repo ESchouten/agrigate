@@ -4,7 +4,7 @@ Reads the herd and the milking robots' figures of any server that offers them in
 [ICAR Animal Data Exchange standard](https://github.com/adewg/ICAR) (ADE), as its "location based API". Link:
 `http` or `https`. The driver only asks, with `GET`; it never writes. How the standard is read is in the core
 ([`IcarSource`](../../core/src/IcarSource.h)), which the [`fullsense`](../fullsense/API.md) driver uses too;
-`src/Icar.cpp` has what the standard leaves open.
+`src/IcarServer.cpp` has what the standard leaves open.
 
 Experimental: checked against a public test server (below), not yet at a farm.
 

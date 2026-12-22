@@ -4,15 +4,15 @@ name: ci
 # (native/: shared Kotlin module with the robot driver, Compose for Android and desktop, SwiftUI
 # for iOS). Main runs again after a merge: a release needs a green run of its own commit, and
 # only main's runs save the caches every branch reads. Run it by hand for everything, with the
-# Windows scenario tests and iOS (macOS minutes count 10x; also once a day when something
-# changed). Releases: workflow release, by hand.
+# Windows scenario tests; what needs a Mac only when that is ticked, as GitHub often has none
+# free. Releases: workflow release, by hand.
 on:
   push:
     branches: [main] # a pull request's own run covers its branch
   pull_request:
   workflow_dispatch:
-  schedule:
-    - cron: "17 3 * * *" # iOS once a day, only if native/, core/ or drivers/ changed
+    inputs:
+      mac: { type: boolean, default: false, description: "On a Mac too: its installer and update, the iPhone app" }
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -215,40 +215,37 @@ jobs:
       - name: Installed in the place of Agrigate Farm, updated by itself and removed (with a release key made for the test)
         run: python tests/test_windows_app.py "native/composeApp/build/compose/binaries/main/app/Agrigate"
 
-  apps-ios:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+  apps-mac:
+    if: inputs.mac
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
-      - name: Anything changed in the last day?
-        id: changed
-        run: |
-          if [ "${{ github.event_name }}" = schedule ] && [ -z "$(git log --since=25.hours --format=%h -- native core drivers)" ]; then
-            echo "run=no" >> "$GITHUB_OUTPUT"; else echo "run=yes" >> "$GITHUB_OUTPUT"; fi
+          fetch-depth: 0 # the build number is the commit count
       - uses: actions/setup-java@v6
-        if: steps.changed.outputs.run == 'yes'
         with:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v5
-        if: steps.changed.outputs.run == 'yes'
       - uses: actions/setup-dotnet@v6 # for Velopack's vpk, as in release
-        if: steps.changed.outputs.run == 'yes'
         with:
           dotnet-version: "10.0.x"
       - name: macOS installer that updates itself (Velopack, without build secrets), as release builds it
-        if: steps.changed.outputs.run == 'yes'
         working-directory: native
         run: ./gradlew :composeApp:velopack --console=plain && ls composeApp/build/velopack
+      - name: An installed Agrigate Clean, as it was released last, updates to it and starts
+        working-directory: native/composeApp/build/velopack
+        run: |
+          curl -fsSL -o clean.pkg https://github.com/ESchouten/agrigate/releases/download/v1.6.245/agrigate-clean-1.6.245-macos.pkg
+          sudo installer -pkg clean.pkg -target /
+          sudo chown -R "$USER" "/Applications/Agrigate Clean.app" # the updater asks for the password otherwise
+          "/Applications/Agrigate Clean.app/Contents/MacOS/UpdateMac" apply --package "$(ls "$PWD"/*-full.nupkg)"
+          sleep 10; ls -d /Applications/Agrigate*; pgrep -fl 'Contents/MacOS/Agrigate$'
       - uses: actions/cache@v6 # the Kotlin/Native compiler and its iOS libraries (~1 GB)
-        if: steps.changed.outputs.run == 'yes'
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('native/build.gradle.kts') }}
       - name: iOS app (SwiftUI + Shared framework); its scenarios are only run by hand (native/iosApp/run-ui-tests.sh)
-        if: steps.changed.outputs.run == 'yes'
         working-directory: native/iosApp
         run: |
           brew install xcodegen && xcodegen
