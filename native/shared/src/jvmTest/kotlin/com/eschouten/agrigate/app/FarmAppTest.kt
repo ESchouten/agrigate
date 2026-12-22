@@ -137,10 +137,11 @@ class FarmAppTest {
     app.close()
   }
 
-  /** The first time the robot is searched, and sends its images; the next time neither. */
+  /** The first time the robot is searched, and one with other images than most sends them; the next time neither. */
   @Test fun remembersWhatItFoundOut() = runBlocking {
     val store = MemoryStore()
-    val app = simulated(simulator(frameMs = 5), robot(memory = null, address = "").copy(device = null), store = store)
+    val images = "444953303031395434"   // not the ones that most robots have: those are known
+    val app = simulated(simulator("--version", images, frameMs = 5), robot(memory = null, address = "").copy(device = null), store = store)
     val shares = mutableListOf<Double>()
     val following = launch(Dispatchers.Default) { app.state.collect { s -> s.machine("robot")?.running?.progress?.let { shares += it } } }
     assertTrue(app.command("robot", "refresh").ok)
@@ -150,9 +151,9 @@ class FarmAppTest {
     val kept = AppSettings.load(store).connection("robot")!!
     assertEquals("00:12:FF:51:4D:00", kept.address)
     assertEquals("Simulator", kept.device?.name)
-    assertEquals("444953303031385434", kept.memory!!.word("image"))
+    assertEquals(images, kept.memory!!.word("image"))
 
-    val again = simulator()
+    val again = simulator("--version", images)
     val next = FarmApp(app.host.let { com.eschouten.agrigate.host.DeviceHost(it.platform, again) }, store)
     assertEquals(true, next.state.value.robot.cleaning?.schedule)   // as it was, before it is asked
     assertFalse(next.state.value.robot.online)

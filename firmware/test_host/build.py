@@ -37,9 +37,11 @@ def program(files, exe):
             f.write('#include "device.h"\n')
     include = [flag for d in (headers, HERE, os.path.join(FW, "src"), os.path.join(ROOT, "core", "src"), os.path.join(ROOT, "drivers", "discovery", "src")) for flag in ("-I", d)]
 
+    lvgl = lvgl_host.flags()   # also fetches it, once
+
     def compiled(path):
         obj = os.path.join(out, os.path.basename(path) + ".o")
-        subprocess.check_call(["c++", "-std=c++17", "-O1", "-g", "-Wall", "-c", *include, *lvgl_host.flags(), path, "-o", obj])
+        subprocess.check_call(["c++", "-std=c++17", "-O1", "-g", "-Wall", "-c", *include, *lvgl, path, "-o", obj])
         return obj
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
