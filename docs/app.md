@@ -37,7 +37,7 @@ On Windows and macOS the app checks for a new version at start and once a day. I
 unless it is [always on](farm.md); it only takes a release signed with the release key.
 
 **From Agrigate Clean**: that app updates into this one and keeps its robots, names, PINs, logbook and
-widgets. On Windows and macOS the program itself is still called that on the disk, so that it does.
+widgets.
 
 ## The first machine
 

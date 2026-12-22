@@ -213,7 +213,7 @@ jobs:
           path: native/composeApp/build/velopack/*Setup.exe
           if-no-files-found: error
       - name: Installed in the place of Agrigate Farm, updated by itself and removed (with a release key made for the test)
-        run: python tests/test_windows_app.py "native/composeApp/build/compose/binaries/main/app/Agrigate Clean"
+        run: python tests/test_windows_app.py "native/composeApp/build/compose/binaries/main/app/Agrigate"
 
   apps-ios:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -242,6 +242,17 @@ jobs:
         if: steps.changed.outputs.run == 'yes'
         working-directory: native
         run: ./gradlew :composeApp:velopack --console=plain && ls composeApp/build/velopack
+      - name: TRY the rename on a Mac
+        working-directory: native/composeApp/build/velopack
+        run: |
+          curl -fsSLO https://github.com/ESchouten/agrigate/releases/download/v1.6.245/agrigate-clean-1.6.245-macos.pkg
+          ls -la; pkgutil --payload-files Agrigate*.pkg | head -5
+          sudo installer -pkg agrigate-clean-1.6.245-macos.pkg -target /; ls -ld /Applications/Agri*
+          "/Applications/Agrigate Clean.app/Contents/MacOS/UpdateMac" apply --package "$PWD/$(ls *-full.nupkg)" || true
+          sleep 20; ls -ld /Applications/Agri*; ls /Applications/Agri*/Contents/MacOS; pgrep -fl Agrigate || true
+          find ~/Library/Logs /tmp -name "velopack*.log" -maxdepth 2 2> /dev/null | xargs tail -40
+          pkill -f Contents/MacOS/Agrigate || true
+          sudo installer -pkg Agrigate*.pkg -target /; ls -ld /Applications/Agri*
       - uses: actions/cache@v6 # the Kotlin/Native compiler and its iOS libraries (~1 GB)
         if: steps.changed.outputs.run == 'yes'
         with:

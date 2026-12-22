@@ -58,7 +58,7 @@ iosApp/run-ui-tests.sh                    # iOS scenarios + screenshots (/tmp/sh
 ```
 
 The apps keep the ids of Agrigate Clean, which they were until version 1.6
-(`com.eschouten.agrigate.clean`, the app group, the names of the widgets and of the installed programs):
+(`com.eschouten.agrigate.clean`, the app group, the names of the widgets, and of the updates on Windows and macOS):
 they update the app people have, with its settings and widgets.
 
 ## The web page
