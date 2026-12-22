@@ -61,7 +61,7 @@
 #define LV_USE_WIN 0
 #define LV_USE_GRID 0
 #define LV_USE_OBSERVER 0
-#define LV_USE_QRCODE 1                // settings > wifi: a phone's camera adds this robot to the app
+#define LV_USE_QRCODE 1                // settings > link the app: a phone's camera adds this robot to the app
 
 #define LV_BUILD_EXAMPLES 0
 

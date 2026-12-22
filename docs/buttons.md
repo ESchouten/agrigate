@@ -9,14 +9,16 @@ no app, no account. One robot per M5Stack.
 | Middle | Route B | Drive by hand |
 | Right | Route C | Settings |
 
-- The screen shows the robot as it was last seen; it is read every 15 minutes and after every command.
-  The screen dims, but every press acts at once.
-- A route's button while a route runs is a safety stop. The robot then asks whether to finish the
-  route: Yes, No or Later. That is never answered by itself.
+- The top of the screen says how the robot is: light when all is well, green while it drives, amber when
+  somebody has to do something (the schedule is off, the robot asks something), red when something went wrong.
+  It is as the robot was last seen; it is read every 15 minutes and after every command.
+- **While it drives, any button is a safety stop**, at once. The robot then asks whether to finish the route:
+  Yes, Later or No. That is never answered by itself.
 - Any button cancels what is under way, until the robot starts the route. It is then put back as it was.
 - **By hand**: tap left / middle / right for the left motor, the direction and the right motor; hold
   the middle one to drive. Hold right for the way onto the charger (choose its side with left / right,
   hold the middle one to start) and left when you are done.
+- The screen dims, but every press acts at once.
 - It speaks the language of the robot, Dutch or English.
 
 ## Install
@@ -27,8 +29,8 @@ An M5Stack Basic v2.7 (16 MB), with the [browser installer](https://eschouten.gi
 `esptool write-flash 0x0 agrigate-clean-m5stack-core-<version>-full.bin`. That erases the M5Stack.
 
 The first time it asks the robot's PIN and takes the robot that is nearest. Hold the right button for
-the settings: another PIN, another robot, and the wifi (choose a network and type its password with the
-buttons, or WPS).
+the settings: another robot, another PIN, the wifi (choose a network and type its password with the
+buttons, or take WPS at the end of the list), linking the app, and the version with its update.
 
 ## With wifi
 
@@ -36,12 +38,12 @@ It works without. With it the buttons
 
 - update themselves: once a day they look for a new release, and take only one that is signed with the
   release key;
-- answer [the API](api.md) at `http://agrigate-clean-1a2b.local` (Settings > Wifi shows the name), so
-  that the app and other programs reach the robot from the whole network. The access code is the
-  robot's PIN. **Settings > Wifi** shows a QR code that adds them to the app.
+- answer [the API](api.md) at `http://agrigate-clean-1a2b.local`, so that the app and other programs
+  reach the robot from the whole network. The access code is the robot's PIN. **Settings > Link the app**
+  shows the name, and a QR code that adds the buttons to the app.
 
 What an app has the robot do is on the buttons' screen too. Next to an older robot with classic Bluetooth
-there may be no room in memory for the API; Settings > Wifi says so then, and everything else works.
+there may be no room in memory for the API; Settings > Link the app says so then, and everything else works.
 
 ## What happened
 
