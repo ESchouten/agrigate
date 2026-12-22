@@ -607,7 +607,10 @@ Result Robot::exitManual() {
     if (onMainMenu()) {
       mainMenuToHome();
     } else {
-      tap(Key::Back, [](const Screen& s) { return s.isHome() || s.isMainMenu(); });
+      // Out of the charger's screen to manual control, from there to the route menu, and then home.
+      tap(Key::Back, [charger = screen.isCharger(), manual = screen.isManual()](const Screen& s) {
+        return charger ? !s.isCharger() : manual ? !s.isManual() : s.isHome() || s.isMainMenu();
+      });
     }
   }
   if (!screen.isHome()) return fail(Result::Unexpected, tr("beginscherm niet bereikt", "home screen not reached"));

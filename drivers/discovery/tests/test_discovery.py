@@ -258,7 +258,9 @@ def test_by_hand():
         farm.command("Barn", "panel/startStop/up")
         farm.command("Barn", "manual/charger")
         until(lambda: panel()["charger"] and not panel()["manual"])
+        t = time.monotonic()
         farm.command("Barn", "manual/off")   # and not: when nobody asks for the panel any more
+        assert time.monotonic() - t < 2   # screen by screen, without a wait for one that does not come
         until(lambda: not connected(farm))
         assert Air.robot.mode == "home" and Air.robot.planning
     with barn(mode="driving") as farm:
