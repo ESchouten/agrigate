@@ -217,7 +217,8 @@ jobs:
 
   apps-ios:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26, macos-14] } }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
         with:
