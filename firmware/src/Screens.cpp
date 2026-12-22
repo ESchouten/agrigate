@@ -1,6 +1,7 @@
 #include "Screens.h"
 
 #include <cstdio>
+#include <iterator>
 
 #include "Ui.h"
 
@@ -12,10 +13,10 @@ namespace screens {
 using namespace ui;
 
 static constexpr int kRight = kW - kMargin;
-static constexpr int kBand = 106;   // the top, that says how it is
-static constexpr int kHold = 114;   // under it, what holding the buttons does
-static constexpr int kTap = 168;    // and what a tap does
-static constexpr int kLow = 190;    // that alone, where the top needs the room
+static constexpr int kBeside = 177;   // up to here words stand next to the robot
+static constexpr int kHold = 122;     // under it, what holding the buttons does
+static constexpr int kTap = 173;      // and what a tap does
+static constexpr int kLow = 192;      // that alone, where the top needs the room
 static constexpr int kStaleMs = 30 * 60000;   // a route seen this long ago may well be over
 
 /** "13,5 V" */
@@ -27,7 +28,6 @@ static std::string figure(double v, const char* unit) {
   return s;
 }
 
-static void band(Color fill, int h = kBand) { box(0, 0, kW, h, 0, fill); }
 static void hold(int i, const std::string& word, uint32_t ms = kHoldMs, int end = kTap) { holdKey(i, kHold, end, tx->holdWord, word, ms); }
 /** A key above all three buttons: whichever is pressed. */
 static void anyKey(Look look, const std::string& label, int y = kTap) { key(0, 2, y, look, label, kTitle); }
@@ -55,107 +55,102 @@ std::string homeText(const Machine& m, int64_t age, const Note& note) {
          (c.batteryVolt ? figure(*c.batteryVolt, "V") : "") + "|" + ago(m, age) + "|" + note.text;
 }
 
+/** The robot while the floor goes by. */
+static void driving() {
+  art(ui_art_drives[0]);
+  film(ui_art_drives + 1, std::size(ui_art_drives) - 1, 110);
+}
+
+/** Words next to the robot. */
+static int beside(const std::string& s, int y, Font f, Color c, int maxY = kHold) { return wrap(s, kMargin, y, kBeside - kMargin, f, c, maxY); }
+
 void home(const Machine& m, int64_t age, const Note& note) {
   Screen s("home");
   const Cleaning c = m.cleaning.value_or(Cleaning());
   const Home what = about(m, age);
-  const bool drives = what == Home::Drives, off = c.schedule && !*c.schedule, amber = !drives && (off || what == Home::Asks);
-  const Color ink = drives ? kWhite : amber ? kInk : kMuted;
-  if (drives || amber) band(drives ? kGreen : kAmber);
-  if (c.batteryVolt && what != Home::Asks) before(ICON_BATTERY " " + figure(*c.batteryVolt, "V"), kRight, 13, kBody, ink);
+  const bool drives = what == Home::Drives, asks = what == Home::Asks, off = c.schedule && !*c.schedule;
+  if (drives) driving();
+  else art(asks || off ? *ui_art_asks : *ui_art_home);
+  if (c.batteryVolt && !asks) before(ICON_BATTERY " " + figure(*c.batteryVolt, "V"), kRight, 9, kBody, kMuted);
 
-  int x = kMargin, y = 72;   // of what is new
+  int y = 44;   // of what is new
   if (drives) {
-    text(tx->drives, x, 15, kBig, ink);
-    y = 66;
-  } else if (what == Home::Asks || off || !c.schedule) {
-    text(what == Home::Asks ? tx->finishRoute : off ? tx->scheduleOff : tx->notReadYet, x, 10, kTitle, kInk);
-    text(what == Home::Asks ? tx->waitsForYou : off ? tx->drivesNotByItself : tx->readEvery, x, 46, kBody, ink);
+    text(tx->drives, kMargin, 14, kBig, kWhite);
+    y = 64;
+  } else if (asks || off || !c.schedule) {
+    text(asks ? tx->finishRoute : off ? tx->scheduleOff : tx->notReadYet, kMargin, 6, kTitle, kWhite);
+    y = beside(asks ? tx->waitsForYou : off ? tx->drivesNotByItself : tx->readEvery, y, kBody, kMuted);
   } else {
-    dot(x + 7, 25, 7, kGreen);
-    text(tx->scheduleOn, x + 24, 10, kTitle, kInk);
+    dot(kMargin + 5, 20, 5, kGreen);
+    text(tx->scheduleOn, kMargin + 18, 9, kBold, kWhite);
     if (!c.nextRun.empty()) {
-      text(c.nextRun, x, 58, kBig, kInk);
-      x += textW(c.nextRun, kBig) + 12;
-      text(tx->nextRide, x, 53, kBody, ink);
-      y = 75;
+      text(c.nextRun, kMargin, 38, kBig, kWhite);
+      text(tx->nextRide, kMargin, 76, kBody, kMuted);
+      y = 97;
     }
   }
-  if (!note.text.empty()) text(fit(note.text, kBold, kRight - x), x, y, kBold, ink != kMuted ? ink : note.good ? kGreen : kRed);
-  else text(ago(m, age), x, y, age < 60 * 60000 ? kBody : kBold, ink != kMuted || age < 60 * 60000 ? ink : kRed);   // it is read every 15 minutes
+  if (!note.text.empty()) beside(drives ? note.text : fit(note.text, kBold, kBeside - kMargin), y, kBold, note.good ? kWhite : kRed);
+  else text(ago(m, age), kMargin, y, age < 60 * 60000 ? kBody : kBold, age < 60 * 60000 ? kMuted : kRed);   // it is read every 15 minutes
 
-  if (drives) return key(0, 2, 112, Look::Stop, "STOP", kBig, tx->anyButton);
+  if (drives) return key(0, 2, 146, Look::Stop, "STOP", kBig, tx->anyButton);
   hold(0, tx->planning);
   hold(1, tx->byHand);
   hold(2, tx->settings);
-  if (what == Home::Asks) return anyKey(Look::Start, tx->answerIt);
-  for (int i = 0; i < 3; i++) key(i, kTap, Look::Start, std::string(1, "ABC"[i]), kBig, tx->startIt);
+  if (asks) return anyKey(Look::Start, tx->answerIt);
+  for (int i = 0; i < 3; i++) key(i, kTap, Look::Start, std::string(1, "ABC"[i]), kBig);
 }
 
-void progress(const std::string& title, const std::string& now, int done, int total, bool cancellable) {
+void progress(const std::string& title, const std::string& now, int done, int total, bool cancellable, bool drives) {
   Screen s("progress " + title);
-  text(title, kMargin, 14, kTitle, kInk);
-  spinner(kRight - 36, 12, 36);
-  wrap(now, kMargin, 54, kRight - kMargin, kBody, kInk, 100);
-  progressBar(kMargin, 112, kRight - kMargin, done, total);
+  if (drives) driving();
+  else art(*ui_art_home);
+  text(title, kMargin, 8, kTitle, kWhite);
+  spinner(kRight - 26, 10, 26);
+  beside(now, 46, kBody, kMuted, 136);
+  progressBar(kMargin, 146, kRight - kMargin, done, total);
   if (cancellable) anyKey(Look::Plain, tx->cancelWord);
 }
 
 void failed(const std::string& what, const std::string& why) {
   Screen s("failed");
-  static constexpr int kTop = 84;
-  band(kRed, kTop);
-  centred(ICON_WARNING, 36, (kTop - fontH(kIcon)) / 2, kIcon, kWhite);
-  wrap(what, 68, textW(what, kTitle) > kRight - 68 ? 10 : 26, kRight - 68, kTitle, kWhite, kTop);
-  wrap(why, kMargin, kTop + 8, kRight - kMargin, kBody, kInk, kLow);
+  art(*ui_art_wrong);
+  text(ICON_WARNING, kMargin, 10, kTitle, kRed);
+  wrap(what, kMargin, 42, 186, kBold, kWhite, 92);
+  wrap(why, kMargin, 96, kRight - kMargin, kBody, kMuted, kLow - 2);
   anyKey(Look::Plain, "OK", kLow);
 }
 
 void finishRoute() {
   Screen s("question");
-  band(kAmber);
-  text(tx->finishRoute, kMargin, 12, kTitle, kInk);
-  wrap(tx->finishRouteWhy, kMargin, 48, kRight - kMargin, kBody, kInk, kBand);
-  key(0, kHold, Look::Go, std::string(ICON_PLAY " ") + tx->yesWord, kTitle, tx->yesComes);
-  key(1, kHold, Look::Plain, tx->laterWord, kBold, tx->laterComes);
-  key(2, kHold, Look::Stop, std::string(ICON_STOP " ") + tx->noWord, kTitle, tx->noComes);
+  static constexpr int kTop = 138;
+  art(*ui_art_asks);
+  text(tx->finishRoute, kMargin, 8, kTitle, kWhite);
+  beside(tx->finishRouteWhy, 44, kBody, kMuted, kTop);
+  key(0, kTop, Look::Go, tx->yesWord, kTitle, tx->yesComes);
+  key(1, kTop, Look::Plain, tx->laterWord, kBold, tx->laterComes);
+  key(2, kTop, Look::Stop, tx->noWord, kTitle, tx->noComes);
 }
 
 // ---- driving by hand
 
-/** The robot from above: its wheels green when they are on, and where it goes. */
-static void robotFromAbove(int cx, bool left, bool right, const Json& forward) {
-  const Color to = left || right ? kGreen : kMuted;
-  box(cx - 24, 34, 48, 44, 10, kInk);
-  box(cx - 38, 38, 10, 36, 4, left ? kGreen : kLine);
-  box(cx + 28, 38, 10, 36, 4, right ? kGreen : kLine);
-  if (forward.isTrue()) centred(ICON_UP, cx, 4, kTitle, to);
-  else if (!forward.isNull()) centred(ICON_DOWN, cx, 76, kTitle, to);
-}
-
-/** Instead of it while it drives: only one thing matters then. */
-static void drives(const std::string& how) {
-  band(kGreen);
-  text(how, kMargin, 14, kTitle, kWhite);
-  text(tx->letGo, kMargin, 58, kBody, kWhite);
-}
-
 /** A key that switches something: green when it is on. */
 static void toggle(int i, bool on, const std::string& state, const std::string& name, int y = kTap) { key(i, y, on ? Look::Go : Look::Plain, state, kBold, name); }
 
-void manual(const Json& m, bool driving) {
+void manual(const Json& m, bool drives) {
   Screen s("manual");
   const bool left = m["left"].isTrue(), right = m["right"].isTrue();
   const Json& forward = m["forward"];
-  if (driving) {
-    drives(forward.isTrue() ? tx->drivesForward : tx->drivesBackward);
-  } else {
-    robotFromAbove(56, left, right, forward);
-    text(tx->manual, kKeyX[1], 13, kBold, kInk);
-    wrap(left || right ? tx->holdToDrive : tx->motorFirst, kKeyX[1], 40, kRight - kKeyX[1], kBody, kMuted, kBand);
-  }
+  const Art* const robot = drives ? ui_art_hand_drives : ui_art_hand;   // from above, and then its left motor, right motor, ahead, back
+  art(robot[0]);
+  if (left) art(robot[1]);
+  if (right) art(robot[2]);
+  if (!forward.isNull()) art(robot[forward.isTrue() ? 3 : 4]);
+  static constexpr int kX = 142;
+  const std::string how = !drives ? tx->manual : forward.isTrue() ? tx->drivesForward : tx->drivesBackward;
+  const int y = wrap(how, kX, drives ? 4 : 12, kRight - kX, drives ? kTitle : kBold, kWhite, 90);
+  wrap(drives ? tx->letGo : left || right ? tx->holdToDrive : tx->motorFirst, kX, y + 2, kRight - kX, kBody, kMuted, kHold);
   hold(0, tx->done);
-  hold(1, std::string(ICON_PLAY " ") + tx->drive, kDriveAfterMs);
+  hold(1, tx->drive, kDriveAfterMs);
   hold(2, tx->chargerWord);
   const auto state = [](const Json& on) { return on.isNull() ? "?" : on.isTrue() ? tx->on : tx->off; };
   toggle(0, left, state(m["left"]), tx->motorL);
@@ -163,17 +158,15 @@ void manual(const Json& m, bool driving) {
   toggle(2, right, state(m["right"]), tx->motorR);
 }
 
-void charger(const Json& c, bool driving) {
+void charger(const Json& c, bool drives) {
   Screen s("charger");
-  if (driving) {
-    drives(tx->charger);
-  } else {
-    text(tx->charger, kMargin, 10, kTitle, kInk);
-    if (!c["volt"].isNull()) text(figure(c["volt"].num(0), "V") + "   " + figure(c["amp"].num(0), "A"), kMargin, 46, kBody, kInk);
-    text(tx->chargerSide, kMargin, 72, kBody, kMuted);
-  }
+  if (drives) driving();
+  else art(*ui_art_home);
+  text(tx->charger, kMargin, 6, kTitle, kWhite);
+  const int y = beside(drives ? tx->letGo : tx->chargerSide, 44, kBody, drives ? kWhite : kMuted);
+  if (!drives && !c["volt"].isNull()) text(figure(c["volt"].num(0), "V") + "  " + figure(c["amp"].num(0), "A"), kMargin, y, kBold, kWhite);
   hold(0, tx->done);
-  hold(1, std::string(ICON_PLAY " ") + tx->startWord, kDriveAfterMs, kKeyEnd);
+  hold(1, tx->startWord, kDriveAfterMs, kKeyEnd);
   toggle(0, c["left"].isTrue(), tx->left, tx->chargerIs);
   toggle(2, c["right"].isTrue(), tx->right, tx->chargerIs, kHold);
 }
@@ -189,12 +182,12 @@ void list(const std::string& title, const std::vector<Row>& rows, int chosen) {
   for (int i = chosen >= kFit ? chosen - kFit + 1 : 0; i < (int)rows.size() && y < 34 + kFit * kRow; i++, y += kRow) {
     const Row& row = rows[i];
     const bool here = i == chosen;
-    if (here) box(6, y, kW - 12, kRow, 8, kInk);
+    if (here) tile(6, y, kW - 12, kRow, 9, true);
     int right = kRight - 2;
-    if (row.rssi) bars(right -= 26, y + 6, row.rssi, here ? kWhite : kInk, here ? kMuted : kLine);
+    if (row.rssi) bars(right -= 26, y + 6, row.rssi, here ? kInk : kWhite, here ? kMuted : kLine);
     const int w = textW(row.text, kBold);
-    text(fit(row.text, kBold, right - 14 - 8), 14, y + 3, kBold, here ? kWhite : kInk);
-    if (!row.value.empty()) before(fit(row.value, kBody, right - w - 14 - 16), right, y + 3, kBody, here ? kWhite : kMuted);
+    text(fit(row.text, kBold, right - 14 - 8), 14, y + 3, kBold, here ? kInk : kWhite);
+    if (!row.value.empty()) before(fit(row.value, kBody, right - w - 14 - 16), right, y + 3, kBody, here ? kInk : kMuted);
   }
   key(0, kLow, Look::Plain, tx->next);
   key(1, kLow, Look::Start, tx->choose);
@@ -203,7 +196,7 @@ void list(const std::string& title, const std::vector<Row>& rows, int chosen) {
 
 void pin(const PinEditor& e, const std::string& why) {
   Screen s("pin");
-  text(why, kMargin, 10, kBold, kInk);
+  text(why, kMargin, 12, kBold, kWhite);
   const std::string& digits = e.digits();
   const int n = (int)digits.size(), okW = 58, gap = 6;
   const int w = std::min(48, (kRight - kMargin - okW - gap * n) / std::max(n, 1));
@@ -212,8 +205,8 @@ void pin(const PinEditor& e, const std::string& why) {
     const bool here = i == (int)e.cursor();
     const int bw = i < n ? w : okW;
     const Font f = i == n ? kBold : w >= 32 ? kBig : kTitle;
-    box(x, 42, bw, 62, 10, here ? kInk : kCard, here ? kNone : kLine, 2);
-    centred(i < n ? std::string(1, digits[i]) : "OK", x + bw / 2, 73 - fontH(f) / 2, f, here ? kWhite : kInk);
+    tile(x, 46, bw, 62, 11, here);
+    centred(i < n ? std::string(1, digits[i]) : "OK", x + bw / 2, 77 - fontH(f) / 2, f, here ? kInk : kWhite);
     x += bw + gap;
   }
   hold(1, tx->cancelWord);
@@ -224,18 +217,18 @@ void pin(const PinEditor& e, const std::string& why) {
 
 void typing(const TextEditor& e, const std::string& network) {
   Screen s("typing");
-  text(fit(std::string(tx->passwordFor) + " " + network, kBody, kRight - kMargin), kMargin, 6, kBody, kMuted);
+  text(fit(std::string(tx->passwordFor) + " " + network, kBody, kRight - kMargin), kMargin, 8, kBody, kMuted);
   std::string end = e.text() + "_";   // of it, when it is long
   while (textW(end, kBold) > kRight - kMargin) end.erase(0, 1);
-  text(end, kMargin, 30, kBold, kInk);
+  text(end, kMargin, 32, kBold, kWhite);
   const int w = 56, gap = 4;
   for (int k = -2; k <= 2; k++) {
     const bool here = k == 0;
     const int cx = kW / 2 + k * (w + gap);
-    box(cx - w / 2, 60, w, 48, 10, here ? kInk : kCard, here ? kNone : kLine, 2);
+    tile(cx - w / 2, 64, w, 48, 11, here);
     const std::string label = e.label((e.cursor() + k + e.size()) % e.size());
     const Font f = label.size() == 1 && label != " " ? kTitle : kBold;
-    centred(label == " " ? tx->spaceWord : label == "<-" ? ICON_DELETE : label, cx, 84 - fontH(f) / 2, f, here ? kWhite : kInk);
+    centred(label == " " ? tx->spaceWord : label == "<-" ? ICON_DELETE : label, cx, 88 - fontH(f) / 2, f, here ? kInk : kWhite);
   }
   hold(1, tx->cancelWord);
   key(0, kTap, Look::Plain, ICON_PREV, kTitle);
@@ -247,16 +240,17 @@ void link(const std::string& name, const std::string& pin) {
   Screen s("link");
   static constexpr int kSize = 184;
   qr("agrigate-clean://add?via=" + name + ".local&pin=" + pin, 14, (kH - kSize) / 2, kSize);
-  wrap(tx->linkApp, kKeyX[2], 24, kRight - kKeyX[2], kBold, kInk, 100);
+  wrap(tx->linkApp, kKeyX[2], 24, kRight - kKeyX[2], kBold, kWhite, 100);
   wrap(name + ".local", kKeyX[2], 104, kRight - kKeyX[2], kSmall, kMuted, kLow);
   key(2, kLow, Look::Plain, tx->back);
 }
 
 void update(const std::string& to, const std::string& from) {
   Screen s("update");
-  text(tx->newVersion, kMargin, 14, kBody, kMuted);
-  text(to, kMargin, 38, kTitle, kInk);
-  text(std::string(tx->versionNow) + " " + from, kMargin, 78, kBody, kMuted);
+  art(*ui_art_home);
+  text(tx->newVersion, kMargin, 12, kBody, kMuted);
+  text(to, kMargin, 36, kTitle, kWhite);
+  text(std::string(tx->versionNow) + " " + from, kMargin, 76, kBody, kMuted);
   key(0, 1, kTap, Look::Start, tx->install, kTitle);
   key(2, kTap, Look::Plain, tx->back);
 }
@@ -265,18 +259,20 @@ void update(const std::string& to, const std::string& from) {
 
 void busy(const std::string& what, bool stop) {
   Screen s("busy");
-  spinner(kMargin, 16, 40);
-  wrap(what, 68, 14, kRight - 68, kBold, kInk, 130);
+  art(*ui_art_home);
+  spinner(kRight - 26, 10, 26);
+  beside(what, 12, kBold, kWhite, 136);
   if (stop) anyKey(Look::Plain, tx->stopWord);
 }
 
-void share(int done, int total) { progressBar(kMargin, 140, kRight - kMargin, done, total); }
+void share(int done, int total) { progressBar(kMargin, 146, kRight - kMargin, done, total); }
 
 void notice(const std::string& what, bool good) {
   if (!good) return failed(what.substr(0, what.find('\n')), what.substr(what.find('\n') + 1));
   Screen s("notice");
-  centred(ICON_OK, 36, 20, kIcon, kGreen);
-  wrap(what, 68, 18, kRight - 68, kTitle, kInk, 160);
+  art(*ui_art_home);
+  text(ICON_OK, kMargin, 10, kTitle, kGreen);
+  beside(what, 44, kBold, kWhite, 150);
   anyKey(Look::Plain, "OK", kLow);
 }
 

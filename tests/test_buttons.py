@@ -23,6 +23,12 @@ def ready(m):
 
 # ---- the robot
 
+def asked(m, *texts):
+    """The question, and a second later: a press before that was still meant for the stop."""
+    m.shows(*texts)
+    time.sleep(1)
+
+
 def test_the_home_screen():
     with M5(**READY) as m:
         m.shows("Tijdpad aan", "13,5 V", "21:00 volgende rit", "zojuist", "A", "B", "C")   # read by itself
@@ -35,7 +41,7 @@ def test_a_route():
         robot = m.barn.robot
         ready(m)
         m.press(MIDDLE)
-        m.shows("RIJDT", "Route B gestart in", "STOP")
+        m.shows("Rijdt", "Route B gestart in", "STOP")
         assert robot.mode == "driving" and robot.sel == 1 and robot.answer == "ja"
         m.press(LEFT)   # by who was still pressing to start it
         time.sleep(1)
@@ -49,25 +55,37 @@ def test_a_route():
 def test_a_route_that_was_started_elsewhere():
     with M5(**READY, barn=Barn(mode="driving", planning=False)) as m:
         robot = m.barn.robot
-        m.shows("RIJDT", "zojuist", "STOP")   # read by itself
+        m.shows("Rijdt", "zojuist", "STOP")   # read by itself
         time.sleep(1)
         m.press(RIGHT)
-        m.shows("Route afmaken?", "Ja rijdt verder", "Later", "Nee route stopt")
+        asked(m, "Route afmaken?", "Ja rijdt verder", "Later", "Nee route stopt")
         assert robot.stopped and robot.mode == "abort"
         m.press(LEFT)
-        m.shows("RIJDT", "Route gaat verder", "STOP")
+        m.shows("Rijdt", "Route gaat verder", "STOP")
         assert robot.mode == "driving"
         time.sleep(1)
         m.press(LEFT)
-        m.shows("Later")
+        asked(m, "Later")
         m.press(MIDDLE)
         m.shows("Route afmaken?", "De robot wacht op antwoord", "Antwoord geven")   # it stays the person's to answer
         assert robot.mode == "abort"
         m.press(LEFT)
-        m.shows("Ja", "Nee")   # again, without a stop
+        asked(m, "Ja", "Nee")   # again, without a stop
         m.press(RIGHT)
         m.shows("Tijdpad uit", "Rijdt niet vanzelf", "Route afgebroken", "A")
         assert robot.mode == "home" and not robot.planning
+
+
+def test_a_stop_pressed_twice():
+    with M5(**READY, barn=Barn(slow=True, mode="driving", planning=False)) as m:
+        m.shows("STOP")
+        time.sleep(1)
+        until(lambda: m.press(LEFT) or "Ja" in m.look())   # again and again, until the question is there, and once more
+        m.press(LEFT)
+        time.sleep(1)
+        assert m.barn.robot.stopped and m.barn.robot.mode == "abort"   # no press took the stop back, or made it drive on
+        m.press(LEFT)
+        m.shows("Rijdt", "Route gaat verder")
 
 
 def test_what_the_screen_did_not_know_yet():
@@ -83,7 +101,7 @@ def test_what_the_screen_did_not_know_yet():
         until(lambda: not m.barn.line)
         m.barn.robot.mode = "driving"   # somebody answered it on the robot itself
         m.press(LEFT)
-        m.shows("RIJDT", "STOP")
+        m.shows("Rijdt", "STOP")
         assert m.barn.robot.pressed == []
 
 
@@ -170,18 +188,18 @@ def test_a_robot_out_of_reach():
         m.press(LEFT)
         m.shows("Geen verbinding met de robot", "op de robot zelf")
         m.press(LEFT)
-        m.shows("RIJDT", "Route mislukt", "STOP")   # as far as it knows
+        m.shows("Rijdt", "Route mislukt", "STOP")   # as far as it knows
 
 
 def test_a_robot_that_speaks_english():
     with M5(**READY, barn=Barn(lang="en")) as m:
         m.shows("Schedule on", "13.5 V", "21:00 next run", "just now")
         m.press(RIGHT)
-        m.shows("DRIVING", "Route C started in")
+        m.shows("Driving", "Route C started in")
         assert m.settings()["lang"] == "en"
         time.sleep(1)
         m.press(RIGHT)
-        m.shows("Finish the route?", "If no, the schedule stays off.", "Later")
+        asked(m, "Finish the route?", "If no, the schedule stays off.", "Later")
         m.press(RIGHT)
         m.shows("Schedule off", "Route cancelled")
 

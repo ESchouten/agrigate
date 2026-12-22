@@ -62,7 +62,7 @@ Screen::~Screen() {
 
 // ---- text ---------------------------------------------------------------------------------
 int textW(const std::string& s, Font f) { return (int)lv_text_get_width(s.c_str(), (uint32_t)s.size(), f, 0); }
-int fontH(Font f) { return (int)lv_font_get_line_height(f); }
+int fontH(Font f) { return f == kBig ? 32 : (int)lv_font_get_line_height(f); }
 
 static void noRoom(const std::string& s) { say("no room on the screen for: %s", s.c_str()); }   // no test lets that pass
 
@@ -117,8 +117,42 @@ int wrap(const std::string& s, int x, int y, int w, Font f, Color c, int maxY) {
   return y;
 }
 
+// ---- pictures -----------------------------------------------------------------------------
+void art(const Art& a) {
+  Lock l;
+  lv_obj_t* o = lv_image_create(parent());
+  lv_image_set_src(o, &a.image);
+  lv_obj_set_pos(o, a.x, a.y);
+}
+
+void film(const Art* first, int n, uint32_t ms) {
+  if (!animate) return art(*first);
+  Lock l;
+  lv_obj_t* o = lv_image_create(parent());
+  lv_obj_set_pos(o, first->x, first->y);
+  lv_obj_set_user_data(o, (void*)first);
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, o);
+  lv_anim_set_exec_cb(&a, [](void* o, int32_t i) {
+    const lv_image_dsc_t* const now = &((const Art*)lv_obj_get_user_data((lv_obj_t*)o))[i].image;
+    if (lv_image_get_src((lv_obj_t*)o) != now) lv_image_set_src((lv_obj_t*)o, now);
+  });
+  lv_anim_set_values(&a, 0, n);
+  lv_anim_set_path_cb(&a, [](const lv_anim_t* a) { return std::min(a->act_time * a->end_value / a->duration, a->end_value - 1); });
+  lv_anim_set_duration(&a, n * ms);
+  lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+  lv_anim_start(&a);
+}
+
 // ---- shapes -------------------------------------------------------------------------------
-lv_obj_t* box(int x, int y, int w, int h, int r, Color fill, Color border, int bw) {
+static void fade(lv_obj_t* o, Color top, Color low, lv_style_selector_t when = 0) {
+  lv_obj_set_style_bg_color(o, col(top), when);
+  lv_obj_set_style_bg_grad_color(o, col(low), when);
+  lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_VER, when);
+}
+
+lv_obj_t* box(int x, int y, int w, int h, int r, Color fill, Color border, Color low) {
   Lock l;
   lv_obj_t* o = lv_obj_create(parent());
   lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
@@ -129,12 +163,20 @@ lv_obj_t* box(int x, int y, int w, int h, int r, Color fill, Color border, int b
   if (fill != kNone) {
     lv_obj_set_style_bg_color(o, col(fill), 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    if (low != kNone) fade(o, fill, low);
   }
   if (border != kNone) {
     lv_obj_set_style_border_color(o, col(border), 0);
-    lv_obj_set_style_border_width(o, bw, 0);
+    lv_obj_set_style_border_width(o, 1, 0);
   }
   return o;
+}
+
+static constexpr Color kTile = 0x262B32, kTileLow = 0x14171B, kKey = 0xFFFFFF, kKeyLow = 0xCDD2D9;
+
+void tile(int x, int y, int w, int h, int r, bool chosen) {
+  if (chosen) box(x, y, w, h, r, kKey, kNone, kKeyLow);
+  else box(x, y, w, h, r, kTile, kLine, kTileLow);
 }
 
 void dot(int cx, int cy, int r, Color c) { box(cx - r, cy - r, 2 * r, 2 * r, LV_RADIUS_CIRCLE, c); }
@@ -163,7 +205,7 @@ void spinner(int x, int y, int d) {
   lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
   for (const auto part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
     lv_obj_set_style_arc_width(o, 5, part);
-    lv_obj_set_style_arc_color(o, col(part == LV_PART_MAIN ? kSoft : kInk), part);
+    lv_obj_set_style_arc_color(o, col(part == LV_PART_MAIN ? kSoft : kWhite), part);
   }
   lv_obj_set_style_arc_rounded(o, true, LV_PART_INDICATOR);
 }
@@ -176,10 +218,10 @@ void progressBar(int x, int y, int w, int done, int total) {
     d.bar = lv_bar_create(parent());
     lv_obj_remove_flag(d.bar, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_pos(d.bar, x, y);
-    lv_obj_set_size(d.bar, w, 14);
+    lv_obj_set_size(d.bar, w, 10);
     for (const auto part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
-      lv_obj_set_style_radius(d.bar, 7, part);
-      lv_obj_set_style_bg_color(d.bar, col(part == LV_PART_MAIN ? kSoft : kInk), part);
+      lv_obj_set_style_radius(d.bar, 5, part);
+      lv_obj_set_style_bg_color(d.bar, col(part == LV_PART_MAIN ? kSoft : kWhite), part);
       lv_obj_set_style_bg_opa(d.bar, LV_OPA_COVER, part);
     }
     lv_obj_set_style_anim_duration(d.bar, 350, 0);
@@ -192,20 +234,29 @@ void progressBar(int x, int y, int w, int done, int total) {
 }
 
 // ---- the three buttons ----------------------------------------------------------------------
-static constexpr int kRound = 14;   // of a key's corners
+static constexpr int kRound = 15;   // of a key's corners
+
+/** A key: its face, that goes down when it is pressed, on the edge it stands on. */
+struct Face {
+  Color top, low, edge, ink;
+};
 
 void key(int i, int last, int y, Look look, const std::string& what, Font font, const std::string& under) {
   Lock l;
-  static const Color fill[] = {kInk, kSoft, kGreen, kRed}, pressed[] = {0x5E5857, 0xBEBEBB, 0x0F4D23, 0x7D081B};
-  const int w = kKeyX[last] + kKeyW - kKeyX[i], h = kKeyEnd - y;
-  lv_obj_t* o = box(kKeyX[i], y, w, h, kRound, fill[(int)look]);
-  lv_obj_set_style_bg_color(o, col(pressed[(int)look]), LV_STATE_PRESSED);
-  const int gap = font == kBig ? 5 : 0;   // the others have some of their own
+  static const Face faces[] = {{kKey, kKeyLow, 0x858C96, kInk}, {kTile, kTileLow, kTileLow, kWhite}, {0x1FA455, 0x0E6E37, 0x063C1C, kWhite}, {0xEA2541, 0xAE0B25, 0x5E0714, kWhite}};
+  const Face& f = faces[(int)look];
+  static constexpr int kEdge = 3;
+  const int w = kKeyX[last] + kKeyW - kKeyX[i], h = kKeyEnd - y - kEdge;
+  if (look != Look::Plain) box(kKeyX[i], y + kEdge, w, h, kRound, f.edge);
+  lv_obj_t* o = box(kKeyX[i], y, w, look == Look::Plain ? h + kEdge : h, kRound, f.top, look == Look::Plain ? kLine : kNone, f.low);
+  fade(o, f.low, f.low, LV_STATE_PRESSED);
+  if (look != Look::Plain) lv_obj_set_style_translate_y(o, 2, LV_STATE_PRESSED);
+  const int gap = font == kBig ? 4 : 0;   // the others have some of their own
   int top = (h - fontH(font) - (under.empty() ? 0 : gap + fontH(kSmall))) / 2;
-  const auto line = [&](const std::string& s, Font f) {
-    if (textW(s, f) > w - 4) noRoom(s);
-    lv_obj_align(label(o, s, f, look == Look::Plain ? kInk : kWhite), LV_ALIGN_TOP_MID, 0, top);
-    top += fontH(f) + gap;
+  const auto line = [&](const std::string& s, Font font) {
+    if (textW(s, font) > w - 4) noRoom(s);
+    lv_obj_align(label(o, s, font, f.ink), LV_ALIGN_TOP_MID, 0, top);
+    top += fontH(font) + gap;
   };
   line(what, font);
   if (!under.empty()) line(under, kSmall);
@@ -215,12 +266,12 @@ void key(int i, int last, int y, Look look, const std::string& what, Font font, 
 void holdKey(int i, int y, int end, const char* caption, const std::string& word, uint32_t ms) {
   Lock l;
   const int x = kKeyX[i], cx = x + kKeyW / 2;
-  box(x, y, kKeyW, kKeyEnd - y, kRound, kCard, kLine, 2);   // the key for a tap comes over the lower part of it
-  lv_obj_t* fill = box(x + 2, y + 2, 0, end - y - 2 + kRound, kRound - 2, kLine);
+  box(x, y, kKeyW, kKeyEnd - y, kRound, kTile, kLine, kTileLow);   // the key for a tap comes over the lower part of it
+  lv_obj_t* fill = box(x + 1, y + 1, 0, end - y - 1 + kRound, kRound - 1, 0x6B7480);
   lv_obj_add_flag(fill, LV_OBJ_FLAG_HIDDEN);
   const int top = y + 1 + (end - y - fontH(kSmall) - fontH(kBold)) / 2;
   centred(caption, cx, top, kSmall, kMuted);
-  centred(word, cx, top + fontH(kSmall), kBold, kInk);
+  centred(word, cx, top + fontH(kSmall), kBold, kWhite);
   now().hold[i] = {fill, 0, ms};
 }
 
@@ -235,7 +286,7 @@ static void showPresses() {
     if (!down[i]) since[i] = 0;
     else if (!since[i]) since[i] = millis() | 1;
     Hold& h = shown.hold[i];
-    const int full = kKeyW - 4;
+    const int full = kKeyW - 2;
     const int w = !h.fill || !since[i] ? 0 : (int)(std::min(millis() - since[i], h.ms) * full / h.ms);
     if (!h.fill || w == h.w) continue;
     h.w = w;
@@ -285,7 +336,7 @@ void begin() {
   // held up by drawing. A key press is "down, 80 ms, up" and the robot's answer has to be read
   // in time; with this task above the loop task on the same core, a screen being drawn stretched
   // both and the robot stopped following the keys (seen 2026-11-12: planning did not switch).
-  xTaskCreatePinnedToCore(task, "lvgl", 6144, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(task, "lvgl", 7168, nullptr, 1, nullptr, 0);
 }
 
 void refresh() {

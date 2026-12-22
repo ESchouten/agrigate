@@ -7,7 +7,7 @@
 struct Texts {
   const char* code;
   // home: the robot as last seen, read every 15 minutes (printf formats: %d)
-  const char *drives, *route, *anyButton, *startIt, *waitsForYou, *answerIt, *notReadYet, *readEvery, *scheduleOn, *scheduleOff, *drivesNotByItself, *nextRide,
+  const char *drives, *route, *anyButton, *waitsForYou, *answerIt, *notReadYet, *readEvery, *scheduleOn, *scheduleOff, *drivesNotByItself, *nextRide,
       *reading, *justNow, *minAgo, *hourAgo;
   // what holding a button does there
   const char *holdWord, *planning, *byHand, *settings;
@@ -39,9 +39,9 @@ struct Texts {
 
 inline constexpr Texts kNl = {
     "nl",
-    "RIJDT", "Route", "een van de drie knoppen", "start", "De robot wacht op antwoord", "Antwoord geven", "Nog niet gelezen", "Leest de robot elk kwartier",
+    "Rijdt", "Route", "een van de drie knoppen", "De robot wacht op antwoord", "Antwoord geven", "Nog niet gelezen", "Leest de robot elk kwartier",
     "Tijdpad aan", "Tijdpad uit", "Rijdt niet vanzelf", "volgende rit", "leest de robot", "zojuist", "%d min geleden", "%d uur geleden",
-    "HOUD VAST", "Tijdpad", "Besturen", "Instellen",
+    "Houd vast", "Tijdpad", "Besturen", "Instellen",
     "gestart in", "Klaar in", "Route gaat verder", "Route afgebroken", "Geannuleerd", "Handbediening uit", "Rijdt niet meer", "mislukt",
     "Verbinden", "Pincode controleren", "Synchroniseren met de robot", "Status lezen", "Tijdpad omzetten", "Tijdpad tijdelijk uitzetten",
     "Routemenu openen", "Afronden", "Veiligheidsvraag: Ja", "Route kiezen", "Start indrukken", "Tijdpadvraag beantwoorden", "Stoppen", "Annuleren...",
@@ -67,9 +67,9 @@ inline constexpr Texts kNl = {
 
 inline constexpr Texts kEn = {
     "en",
-    "DRIVING", "Route", "any of the three buttons", "start", "The robot waits for an answer", "Give an answer", "Not read yet", "Reads the robot every 15 min",
+    "Driving", "Route", "any of the three buttons", "The robot waits for an answer", "Give an answer", "Not read yet", "Reads the robot every 15 min",
     "Schedule on", "Schedule off", "Does not drive by itself", "next run", "reading the robot", "just now", "%d min ago", "%d h ago",
-    "HOLD", "Schedule", "Manual", "Settings",
+    "Hold", "Schedule", "Manual", "Settings",
     "started in", "Done in", "Route continues", "Route cancelled", "Cancelled", "Manual control off", "Drives no more", "failed",
     "Connecting", "Checking the PIN", "Syncing with the robot", "Reading its status", "Switching the schedule", "Pausing the schedule",
     "Opening the route menu", "Finishing", "Safety question: Yes", "Choosing the route", "Pressing Start", "Answering the schedule question", "Stopping",

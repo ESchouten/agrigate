@@ -51,6 +51,9 @@ static std::string titleOf(const std::string& what) {
   return starts(what, "routes/") ? std::string(tx->route) + " " + what[7] : starts(what, "manual/") ? tx->manual : starts(what, "schedule/") || what == "refresh" ? tx->planning : tx->route;
 }
 
+/** Whether a button can still take [what] back: never a stop, which is what somebody in a hurry presses twice. */
+static bool cancellable(const std::string& what, const Machine& m) { return what != "stop" && (!m.running || m.running->cancellable); }
+
 /** Draws how far [what] is: the step that comes after the last one it took. */
 static void drawProgress(const std::string& what, const Machine& m, bool cancelling) {
   const bool route = starts(what, "routes/"), byHand = starts(what, "manual/"), scheduled = !m.cleaning || m.cleaning->schedule.value_or(true);
@@ -72,11 +75,10 @@ static void drawProgress(const std::string& what, const Machine& m, bool cancell
   else if (last == "menu") now = byHand ? tx->safetyYes : tx->choosingRoute;
   else if (last == "selected") now = tx->pressingStart;
   else if (last == "startPressed") now = tx->answeringQuestion;
-  if (what == "stop" && !last.empty()) now = tx->stopping;
   std::string text = cancelling ? tx->cancelling : now;
   if (last == "syncing" && m.running->progress && !cancelling) text += " " + std::to_string((int)*m.running->progress) + "%";
-  screens::progress(titleOf(what), text, done, route ? scheduled ? 8 : 7 : byHand ? scheduled ? 6 : 5 : starts(what, "schedule/") ? 4 : 3,
-                    !cancelling && (!m.running || m.running->cancellable));
+  screens::progress(what == "stop" ? tx->stopping : titleOf(what), text, done, route ? scheduled ? 8 : 7 : byHand ? scheduled ? 6 : 5 : starts(what, "schedule/") ? 4 : 3,
+                    !cancelling && cancellable(what, m), what == "stop");
 }
 
 /** Shows how [what] goes until [over]. */
@@ -95,7 +97,7 @@ static void follow(const std::string& what, const std::function<bool()>& over) {
     for (int i = 0; i < 5; i++) {
       delay(10);
       buttons::read();
-      if (cancel || !buttons::pressed() || (m.running && !m.running->cancellable)) continue;
+      if (cancel || !buttons::pressed() || !cancellable(what, m)) continue;
       cancel = true;
       beep(Tone::Heard);
     }
@@ -189,15 +191,12 @@ static void tell(const std::string& what, const Outcome& o) {
 static void finishRoute() {
   if (!cleaning().finishRoute) return;
   screens::finishRoute();
-  buttons::release();
-  for (const uint32_t t0 = millis(); millis() - t0 < kIdleMs && cleaning().finishRoute;) {
-    for (int i = 0; i < 10; i++) {
-      delay(10);
-      buttons::read();
-      if (buttons::all[1]->wasReleased()) return;
-      for (const char* const answer : {"answer/yes", "answer/no"})
-        if (buttons::all[answer[7] == 'y' ? 0 : 2]->wasReleased()) return tell(answer, run(answer));
-    }
+  for (const uint32_t t0 = millis(); millis() - t0 < kIdleMs && cleaning().finishRoute; delay(10)) {
+    const int pressed = buttons::pressedOn(t0);
+    if (pressed == 1) return;
+    if (pressed < 0) continue;
+    const char* const answer = pressed == 0 ? "answer/yes" : "answer/no";
+    return tell(answer, run(answer));
   }
 }
 

@@ -17,6 +17,13 @@ void read() {
 
 bool pressed() { return all[0]->wasPressed() || all[1]->wasPressed() || all[2]->wasPressed(); }
 
+int pressedOn(uint32_t shown) {
+  read();
+  for (int i = 0; i < 3; i++)
+    if (all[i]->wasPressed() && millis() - shown >= kMeantMs) return i;
+  return -1;
+}
+
 static bool down() { return all[0]->isPressed() || all[1]->isPressed() || all[2]->isPressed(); }
 
 void release() {

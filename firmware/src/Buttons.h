@@ -12,6 +12,10 @@ extern m5::Button_Class* const all[3];   // left, middle, right
 void read();
 /** One went down since the last read(). */
 bool pressed();
+/** A press this soon after a screen came was meant for the one before it: somebody in a hurry presses twice. */
+constexpr uint32_t kMeantMs = 1000;
+/** Reads them: the one that went down now, on a screen that came at [shown]; -1 without. */
+int pressedOn(uint32_t shown);
 /** Waits until none is down. */
 void release();
 /** Waits until one is pressed, and let go; false after [ms] without. */

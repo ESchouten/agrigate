@@ -107,7 +107,7 @@ void loop() {
     down = down || b.isPressed();
     if (b.wasPressed()) since[i] = millis();
     if (about == screens::Home::Drives) {   // at once, by any of them; but not by who still pressed to start it
-      if (!b.wasPressed() || millis() - aboutSince < 1000) continue;
+      if (!b.wasPressed() || millis() - aboutSince < buttons::kMeantMs) continue;
       commands::stop();
     } else {
       const bool held = buttons::held(i, since[i]);

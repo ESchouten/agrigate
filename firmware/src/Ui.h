@@ -1,9 +1,9 @@
 // The buttons' screens, drawn with LVGL: 2 inches, looked at from an arm's length or more, with gloves on.
 //
-//   - The top says how it is, in letters that can be read from there, and in a colour that can be seen from
-//     further away: calm when all is well, green while the robot drives, amber when somebody has to do
-//     something, red when it went wrong.
-//   - The keys below it stand right above the three buttons, as wide as the buttons they go with. Dark
+//   - The top says how it is, in letters that can be read from there. The robot stands there itself, and its
+//     light can be seen from further away: white when all is well, green while it drives, amber when somebody
+//     has to do something, red when it went wrong.
+//   - The keys below it stand right above the three buttons, as wide as the buttons they go with. White
 //     starts something, green drives on, red stops. What holding a button does stands above its key, and
 //     fills up while it is held.
 //
@@ -20,6 +20,7 @@
 
 #include "Icons.h"
 #include "lvgl.h"
+#include "ui/Art.h"
 
 extern "C" {
 LV_FONT_DECLARE(ui_font_body)
@@ -33,14 +34,14 @@ LV_FONT_DECLARE(ui_font_small)
 namespace ui {
 // ---- the colours (0xRRGGBB) and fonts -----------------------------------------------------
 using Color = uint32_t;
-const Color kBg = 0xF6F6F5, kCard = 0xFFFFFF, kLine = 0xCECECC, kSoft = 0xE6E6E4;
-const Color kInk = 0x1C1B1B, kMuted = 0x5E5857, kWhite = 0xFFFFFF;
-const Color kGreen = 0x1B7F3B, kAmber = 0xFFC233, kRed = 0xC8102E;
+const Color kBg = 0x080808, kLine = 0x3E444D, kSoft = 0x23272D;
+const Color kWhite = 0xFFFFFF, kInk = 0x0B0D10, kMuted = 0xA9AFB8;   // words: on the background, on a white key, less important
+const Color kGreen = 0x2ED573, kRed = 0xFF5468;
 const Color kNone = 0xFF000000;   // no fill / no border
 
 using Font = const lv_font_t*;
-// body, bold and title also hold the icons (Icons.h); kIcon is icons only, large; kBig has figures and
-// capitals only, and its height is theirs; kSmall (no icons) is for what is read from nearby
+// body, bold and title also hold the icons (Icons.h); kIcon is icons only, large; kBig is for the one thing that
+// matters most; kSmall (no icons) is for what is read from nearby
 const Font kBody = &ui_font_body, kBold = &ui_font_bold, kTitle = &ui_font_title, kBig = &ui_font_big,
                   kIcon = &ui_font_icon, kSmall = &ui_font_small;
 
@@ -73,6 +74,7 @@ struct Screen {
 
 // ---- text
 int textW(const std::string& s, Font f);
+/** Of a line; of kBig: of its capitals. */
 int fontH(Font f);
 void text(const std::string& s, int x, int y, Font f, Color c);
 void centred(const std::string& s, int cx, int y, Font f, Color c);
@@ -83,9 +85,16 @@ std::string fit(std::string s, Font f, int w);
 /** Inside width [w], wrapped at spaces and at '\n', above [maxY]; the y below the last line. */
 int wrap(const std::string& s, int x, int y, int w, Font f, Color c, int maxY);
 
+// ---- pictures (ui/Art.h), each at its own place
+void art(const Art& a);
+/** One after the other, [ms] each, and again. */
+void film(const Art* first, int n, uint32_t ms);
+
 // ---- shapes
-/** A rounded box: fill and/or border (kNone = without). */
-lv_obj_t* box(int x, int y, int w, int h, int r, Color fill, Color border = kNone, int bw = 1);
+/** A rounded box: fill and/or border (kNone = without); with [low] the fill goes over into that at the bottom. */
+lv_obj_t* box(int x, int y, int w, int h, int r, Color fill, Color border = kNone, Color low = kNone);
+/** A box for a digit, a letter or a row: white with dark words when it is [chosen]. */
+void tile(int x, int y, int w, int h, int r, bool chosen);
 void dot(int cx, int cy, int r, Color c);
 /** How strong a signal is, as a phone shows it. */
 void bars(int x, int y, int rssi, Color on, Color off);
@@ -97,7 +106,7 @@ void spinner(int x, int y, int d);
 void progressBar(int x, int y, int w, int done, int total);
 
 // ---- the three buttons
-enum class Look { Start, Plain, Go, Stop };   // dark, light, green, red
+enum class Look { Start, Plain, Go, Stop };   // white, dark, green, red
 /** What a tap does: a key above button [i], or above all of [i] to [last], from [y] down to them. [label]
  *  may start with an icon; with [under], in small, what comes of it. */
 void key(int i, int last, int y, Look look, const std::string& label, Font font, const std::string& under = "");
