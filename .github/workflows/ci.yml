@@ -242,6 +242,15 @@ jobs:
         if: steps.changed.outputs.run == 'yes'
         working-directory: native
         run: ./gradlew :composeApp:velopack --console=plain && ls composeApp/build/velopack
+      - name: An installed Agrigate Clean, as it was released last, updates to it and starts
+        if: steps.changed.outputs.run == 'yes'
+        working-directory: native/composeApp/build/velopack
+        run: |
+          curl -fsSL -o clean.pkg https://github.com/ESchouten/agrigate/releases/download/v1.6.245/agrigate-clean-1.6.245-macos.pkg
+          sudo installer -pkg clean.pkg -target /
+          sudo chown -R "$USER" "/Applications/Agrigate Clean.app" # the updater asks for the password otherwise
+          "/Applications/Agrigate Clean.app/Contents/MacOS/UpdateMac" apply --package "$(ls "$PWD"/*-full.nupkg)"
+          sleep 10; ls -d /Applications/Agrigate*; pgrep -fl 'Contents/MacOS/Agrigate$'
       - uses: actions/cache@v6 # the Kotlin/Native compiler and its iOS libraries (~1 GB)
         if: steps.changed.outputs.run == 'yes'
         with:
