@@ -16,6 +16,8 @@ bool pressed();
 void release();
 /** Waits until one is pressed, and let go; false after [ms] without. */
 bool wait(uint32_t ms);
+/** How long a screen with news stays, unless a button closes it. */
+constexpr uint32_t kNewsMs = 20000;
 /** Whether the hold action of button [i], down since [since] (0: it is not), fires: at once when it is down
  *  long enough, while it still is, with a short beep. Its hold key on the screen is full at that moment. */
 bool held(int i, uint32_t since);

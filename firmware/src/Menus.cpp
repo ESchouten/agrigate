@@ -2,12 +2,10 @@
 
 #include <Arduino.h>
 
-#include <algorithm>
-#include <functional>
-
 #include "ApiServer.h"
 #include "BtLink.h"
 #include "Buttons.h"
+#include "Config.h"
 #include "Robot.h"
 #include "Screens.h"
 #include "Updates.h"
@@ -18,18 +16,16 @@ bool btClassicInUse();
 
 namespace menus {
 
-using screens::Mood;
-
-static void tell(const std::string& title, const std::string& what, Mood mood) {
-  screens::notice(title, what, mood);
-  if (mood != Mood::Plain) beep(mood == Mood::Good ? Tone::Good : Tone::Wrong);
-  buttons::wait(screens::kResultMs);
+static void tell(const std::string& what, bool good) {
+  screens::notice(what, good);
+  beep(good ? Tone::Good : Tone::Wrong);
+  buttons::wait(buttons::kNewsMs);
 }
 
-/** The button that is pressed, 0 to 2; -1 after [ms] without, or once it is [over]. */
-static int choice(uint32_t ms, const std::function<bool()>& over = nullptr) {
+/** The button that is pressed, 0 to 2; -1 after a minute without. */
+static int choice() {
   buttons::release();
-  for (const uint32_t t0 = millis(); millis() - t0 < ms && !(over && over()); delay(10)) {
+  for (const uint32_t t0 = millis(); millis() - t0 < 60000; delay(10)) {
     buttons::read();
     network::tick();
     for (int i = 0; i < 3; i++)
@@ -41,14 +37,14 @@ static int choice(uint32_t ms, const std::function<bool()>& over = nullptr) {
   return -1;
 }
 
-/** The chosen one of [lines]; -1: none. */
-static int choose(const std::string& title, const std::vector<std::string>& lines, int chosen) {
+/** The chosen one of [rows], from [chosen] on; -1: none. */
+static int choose(const std::string& title, const std::vector<screens::Row>& rows, int chosen) {
   for (;;) {
-    screens::list(title, lines, chosen);
-    const int button = choice(60000);
+    screens::list(title, rows, chosen);
+    const int button = choice();
     if (button == 1) return chosen;
     if (button != 0) return -1;
-    chosen = (chosen + 1) % (int)lines.size();
+    chosen = (chosen + 1) % (int)rows.size();
   }
 }
 
@@ -82,20 +78,24 @@ bool pin(const std::string& why) {
 
 // ---- which robot
 
+/** Without a name the end of its address, as it stands on the robot. */
+static std::string nameOf(const std::string& name, const std::string& address) {
+  return !name.empty() || address.size() < 5 ? name : std::string(tx->robotRow) + " " + address.substr(address.size() - 5);
+}
+
 static void robots() {
-  screens::busy(tx->robotWord, tx->searching);
+  screens::busy(tx->searching);
   robot::off();
   static const bool classic = btClassicInUse();   // as Bluetooth was started
   std::vector<BtRobot> found = bt::search(robot::bluetooth(), true);
-  if (found.size() > 4) found.resize(4);
   const Config before = config();
-  std::vector<std::string> lines = {tx->strongest};
+  std::vector<screens::Row> rows = {{tx->strongest, ""}};
   int chosen = 0;
   for (const BtRobot& r : found) {
-    if (r.address == before.address) chosen = (int)lines.size();
-    lines.push_back((r.name.empty() ? r.address : r.name) + "  " + std::to_string(r.rssi) + " dBm");
+    if (r.address == before.address) chosen = (int)rows.size();
+    rows.push_back({nameOf(r.name, r.address), "", r.rssi});
   }
-  if (!found.empty()) chosen = choose(tx->robotWord, lines, chosen);
+  if (!found.empty()) chosen = choose(tx->robotRow, rows, chosen);
   if (!found.empty() && chosen >= 0) {
     const BtRobot robot = chosen ? found[chosen - 1] : BtRobot();   // the first: none, so the strongest at the next connection
     configure([&robot](Config& c) {
@@ -104,11 +104,11 @@ static void robots() {
       c.name = robot.name;
       c.classic = robot.classic;
     });
-    tell(tx->robotWord, tx->robotSaved, Mood::Good);
+    tell(tx->robotSaved, true);
     if (btClassicInUse() != classic) ESP.restart();   // LE only, or classic too, is chosen once: at the start
   }
   robot::on();
-  if (found.empty()) tell(tx->robotWord, tx->noneFound, Mood::Bad);
+  if (found.empty()) tell(tx->noneFound, false);
 }
 
 // ---- the wifi
@@ -151,37 +151,8 @@ static bool type(const std::string& network, std::string& password) {
   return false;
 }
 
-static void networks() {
-  screens::busy(tx->wifiRow, tx->scanningWifi);
-  std::vector<network::Found> found;
-  {
-    const network::Alone alone;
-    found = network::search();
-  }
-  if (found.empty()) return tell(tx->wifiRow, tx->noNetworks, Mood::Bad);
-  if (found.size() > 8) found.resize(8);
-  std::vector<std::string> lines;
-  int chosen = 0;
-  for (const network::Found& f : found) {
-    if (f.name == config().wifi) chosen = (int)lines.size();
-    lines.push_back(f.name + "  " + std::to_string(f.rssi) + " dBm");
-  }
-  chosen = choose(tx->networkWord, lines, chosen);
-  std::string password;
-  if (chosen < 0 || (!found[chosen].open && !type(found[chosen].name, password))) return;
-  const std::string name = found[chosen].name;
-  screens::busy(tx->wifiRow, tx->wifiConnecting);
-  bool joined;
-  {
-    const network::Alone alone;
-    joined = network::join(name, password);
-    if (joined) saved(name, password);
-  }
-  tell(tx->wifiRow, joined ? std::string(tx->wifiSaved) + "\n" + name : tx->wifiFailed, joined ? Mood::Good : Mood::Bad);
-}
-
 static void wps() {
-  screens::busy(tx->wpsWord, tx->wpsPress, tx->pressToStop);
+  screens::busy(tx->wpsPress, true);
   std::string name, password;
   int got;
   {
@@ -193,59 +164,92 @@ static void wps() {
     if (got == 1) saved(name, password);
   }
   buttons::release();
-  if (got >= 0) tell(tx->wpsWord, got ? std::string(tx->wifiSaved) + "\n" + name : tx->wpsFailed, got ? Mood::Good : Mood::Bad);
+  if (got >= 0) tell(got ? std::string(tx->wifiSaved) + " " + name : tx->wpsFailed, got);
+}
+
+static void networks() {
+  screens::busy(tx->scanningWifi);
+  std::vector<network::Found> found;
+  {
+    const network::Alone alone;
+    found = network::search();
+  }
+  std::vector<screens::Row> rows;
+  int chosen = 0;
+  for (const network::Found& f : found) {
+    if (f.name == config().wifi) chosen = (int)rows.size();
+    rows.push_back({f.name, "", f.rssi});
+  }
+  rows.push_back({tx->wpsRow, ""});
+  chosen = choose(tx->wifiRow, rows, chosen);
+  if (chosen < 0) return;
+  if (chosen == (int)found.size()) return wps();
+  std::string password;
+  if (!found[chosen].open && !type(found[chosen].name, password)) return;
+  const std::string name = found[chosen].name;
+  screens::busy(tx->wifiConnecting);
+  bool joined;
+  {
+    const network::Alone alone;
+    joined = network::join(name, password);
+    if (joined) saved(name, password);
+  }
+  tell(joined ? std::string(tx->wifiSaved) + " " + name : tx->wifiFailed, joined);
+}
+
+/** The app finds the buttons on the wifi: once their API runs there is a QR code for that. */
+static void app() {
+  if (!server::running()) return tell(network::up() ? tx->apiNoRoom : tx->apiOffline, false);
+  screens::link(network::name(), config().pin);
+  buttons::wait(120000);
 }
 
 // ---- updates
 
 static void update() {
-  const char* const title = tx->updateTitle;
-  if (config().wifi.empty()) return tell(title, tx->noWifi, Mood::Bad);
-  screens::busy(title, tx->checkingUpdate);
-  updates::Latest latest = updates::latest();
+  if (config().wifi.empty()) return tell(tx->noWifi, false);
+  screens::busy(tx->checkingUpdate);
+  const updates::Latest latest = updates::latest();
   switch (latest.is) {
-    case updates::Is::Unknown: return tell(title, tx->noUpdateInfo, Mood::Bad);
-    case updates::Is::Forged: return tell(title, tx->notTrusted, Mood::Bad);
-    case updates::Is::Ours: return tell(title, std::string(tx->upToDate) + "\n" + tx->versionRow + " " + kVersion, Mood::Plain);
+    case updates::Is::Unknown: return tell(tx->noUpdateInfo, false);
+    case updates::Is::Forged: return tell(tx->notTrusted, false);
+    case updates::Is::Ours: return tell(tx->upToDate, true);
     case updates::Is::Newer: break;
   }
   screens::update(latest.release.version, kVersion);
-  if (choice(60000) != 1) return;
-  screens::busy(title, tx->downloading);
+  const int button = choice();
+  if (button < 0 || button == 2) return;
+  screens::busy(tx->downloading);
   switch (updates::install(latest.release, false)) {
     case updates::Installed::Yes:
-      tell(title, tx->restarting, Mood::Good);
+      tell(tx->restarting, true);
       ESP.restart();
       return;
-    case updates::Installed::Forged: return tell(title, tx->notTrusted, Mood::Bad);
-    default: return tell(title, tx->updateFailed, Mood::Bad);
+    case updates::Installed::Forged: return tell(tx->notTrusted, false);
+    default: return tell(tx->updateFailed, false);
   }
 }
 
-// ---- the menus
-
-static void wifi() {
-  const auto noApi = [] { return server::running() ? "" : network::up() ? tx->apiNoRoom : tx->apiOffline; };
-  const char* why;
-  int button;
-  do {   // once more when the API starts meanwhile: there is a QR code then
-    why = noApi();
-    screens::wifi(config(), kVersion, network::name(), why);
-    button = choice(20000, [&] { return noApi() != why; });
-  } while (button < 0 && noApi() != why);
-  switch (button) {
-    case 0: return networks();
-    case 1: return wps();
-    case 2: return update();
-  }
-}
+// ---- all of them
 
 void settings() {
-  screens::settings(config(), kVersion);
-  switch (choice(20000)) {
-    case 0: return (void)pin(tx->newPin);
-    case 1: return robots();
-    case 2: return wifi();
+  for (int chosen = 0;;) {
+    const Config c = config();
+    chosen = choose(tx->settingsTitle,
+                    {{tx->robotRow, c.address.empty() ? tx->strongest : nameOf(c.name, c.address)},
+                     {tx->pinRow, std::string(c.pin.size(), '*')},
+                     {tx->wifiRow, c.wifi.empty() ? tx->notSet : c.wifi},
+                     {tx->linkRow, ""},
+                     {tx->versionRow, kVersion}},
+                    chosen);
+    switch (chosen) {
+      case 0: robots(); break;
+      case 1: pin(tx->newPin); break;
+      case 2: networks(); break;
+      case 3: app(); break;
+      case 4: update(); break;
+      default: return;
+    }
   }
 }
 

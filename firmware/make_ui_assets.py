@@ -1,22 +1,19 @@
-"""Makes the screen assets of the buttons: the fonts and the logo, as C files for LVGL.
+"""Makes the fonts of the buttons' screens, as C files for LVGL.
 
 The output (src/ui/*.c) is committed, so a build needs none of this. Run it again only to
-change a font, a size or the logo:
+change a font, a size or an icon:
 
     npm install lv_font_conv@1.5.3 @fontsource/inter@5.1.1      # once, in any folder
     NODE_MODULES=<that folder>/node_modules python3 firmware/make_ui_assets.py
 
-Fonts: Inter (SIL Open Font License 1.1, rsms/inter), ASCII only (the texts in Texts.h
-are ASCII), plus the FontAwesome Free icons (SIL OFL 1.1, as LVGL ships them) listed in
-ICONS; src/Icons.h names them for the code. 4 bits per pixel (anti-aliased). The logo is
-drawn here with PIL.
+Fonts: Inter (SIL Open Font License 1.1, rsms/inter), ASCII and the accented letters of western
+Europe, plus the FontAwesome Free icons (SIL OFL 1.1, as LVGL ships them) listed in
+ICONS; src/Icons.h names them for the code. 4 bits per pixel (anti-aliased).
 """
 import glob
 import os
 import subprocess
 import sys
-
-from PIL import Image, ImageDraw
 
 FW = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(FW, "src", "ui")
@@ -24,23 +21,21 @@ NM = os.environ.get("NODE_MODULES", "node_modules")
 INTER = os.path.join(NM, "@fontsource", "inter", "files", "inter-latin-{}-normal.woff")
 # The icons the screens use: name -> FontAwesome 5 code point. src/Icons.h is written from it.
 ICONS = {
-    "OK": 0xF00C, "PLAY": 0xF04B, "WARNING": 0xF071, "CALENDAR": 0xF073, "HAND": 0xF256,
-    "GEAR": 0xF013, "BATTERY": 0xF240, "CLOCK": 0xF017, "WIFI": 0xF1EB, "ROBOT": 0xF544,
-    "STOP": 0xF04D, "PAUSE": 0xF04C, "CLOSE": 0xF00D, "UP": 0xF062, "DOWN": 0xF063,
-    "LEFT": 0xF060, "RIGHT": 0xF061, "PREV": 0xF053, "NEXT": 0xF054, "PLUS": 0xF067,
-    "MINUS": 0xF068, "SYNC": 0xF021, "DOWNLOAD": 0xF019, "KEY": 0xF084, "SEARCH": 0xF002,
-    "BOLT": 0xF0E7, "ROUTE": 0xF4D7, "UNDO": 0xF0E2, "POWER": 0xF011,
+    "OK": 0xF00C, "WARNING": 0xF071, "PLAY": 0xF04B, "STOP": 0xF04D, "BATTERY": 0xF240, "UP": 0xF062, "DOWN": 0xF063,
+    "PREV": 0xF053, "NEXT": 0xF054, "PLUS": 0xF067, "MINUS": 0xF068, "DELETE": 0xF55A,
 }
 SYMBOLS = ",".join("0x%X" % c for c in ICONS.values())
 
-# name: (weight, px, icons); weight None = icons only
+# name: (weight, px, characters, icons); weight None = icons only
+ALL, ASCII = "0x20-0x7E,0xC0-0xFF", "0x20-0x7E"
+FIGURES = "0x20,0x2D-0x2E,0x30-0x3A,0x41-0x50,0x52-0x5A"   # and capitals, none of which goes below the line
 FONTS = {
-    "ui_font_body": (400, 16, True),
-    "ui_font_bold": (600, 16, True),
-    "ui_font_title": (700, 22, True),
-    "ui_font_big": (700, 32, False),
-    "ui_font_small": (600, 12, False),
-    "ui_font_icon": (None, 30, True),
+    "ui_font_body": (400, 18, ALL, True),
+    "ui_font_bold": (600, 18, ALL, True),
+    "ui_font_title": (700, 26, ALL, True),
+    "ui_font_big": (700, 44, FIGURES, False),
+    "ui_font_small": (600, 13, ASCII, False),
+    "ui_font_icon": (None, 40, None, True),
 }
 
 
@@ -57,10 +52,10 @@ def awesome():
 
 def fonts():
     conv = os.path.join(NM, ".bin", "lv_font_conv")
-    for name, (weight, px, symbols) in FONTS.items():
+    for name, (weight, px, characters, symbols) in FONTS.items():
         cmd = [conv, "--bpp", "4", "--size", str(px), "--no-compress", "--format", "lvgl"]
         if weight:
-            cmd += ["--font", INTER.format(weight), "-r", "0x20-0x7E"]
+            cmd += ["--font", INTER.format(weight), "-r", characters]
         if symbols:
             cmd += ["--font", awesome(), "-r", SYMBOLS]
         path = os.path.join(OUT, name + ".c")
@@ -77,43 +72,6 @@ def fonts():
         print("wrote", name)
 
 
-def logo(size=30, scale=8):
-    """The app's mark: white rounded tile, red ring, red play triangle (ARGB8888)."""
-    S = size * scale
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    red = (0xC8, 0x10, 0x2E, 255)
-    d.rounded_rectangle([0, 0, S - 1, S - 1], radius=S * 27 // 100, fill=(255, 255, 255, 255))
-    r, w = S * 30 // 100, max(scale * 2, S * 7 // 100)
-    c = S // 2
-    d.ellipse([c - r, c - r, c + r, c + r], outline=red, width=w)
-    d.polygon([(S * 43 // 100, S * 36 // 100), (S * 43 // 100, S * 64 // 100), (S * 66 // 100, c)], fill=red)
-    img = img.resize((size, size), Image.LANCZOS)
-    data = bytearray()
-    for y in range(size):
-        for x in range(size):
-            r_, g, b, a = img.getpixel((x, y))
-            data += bytes((b, g, r_, a))   # LVGL ARGB8888 is B, G, R, A in memory
-    rows = ",\n".join("  " + ",".join("0x%02x" % v for v in data[i:i + 24]) for i in range(0, len(data), 24))
-    with open(os.path.join(OUT, "ui_logo.c"), "w") as f:
-        f.write(f"""// Made by firmware/make_ui_assets.py: the app's mark, {size}x{size} ARGB8888.
-#include "lvgl.h"
-
-static const uint8_t kLogo[] = {{
-{rows}
-}};
-
-const lv_image_dsc_t ui_logo = {{
-  .header = {{.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_ARGB8888, .flags = 0,
-             .w = {size}, .h = {size}, .stride = {size * 4}, .reserved_2 = 0}},
-  .data_size = sizeof kLogo,
-  .data = kLogo,
-  .reserved = NULL,
-}};
-""")
-    print("wrote ui_logo")
-
-
 def icons():
     """src/Icons.h: each icon as a UTF-8 string, to put in any text of these fonts."""
     lines = ["// Made by firmware/make_ui_assets.py: the icons in the screen fonts (FontAwesome Free,",
@@ -128,5 +86,4 @@ def icons():
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     fonts()
-    logo()
     icons()

@@ -4,11 +4,8 @@
 #include <M5Unified.h>
 
 #include <algorithm>
-#include <cstring>
 
 #include "Log.h"
-
-LV_IMAGE_DECLARE(ui_logo);
 
 namespace ui {
 static auto& D = M5.Display;
@@ -19,35 +16,48 @@ Lock::Lock() { xSemaphoreTakeRecursive(mutex, portMAX_DELAY); }
 Lock::~Lock() { xSemaphoreGiveRecursive(mutex); }
 
 // ---- what is being built, and what is shown ----------------------------------------------
-static lv_obj_t* building = nullptr;   // the screen being built (not on the display yet)
-static lv_obj_t* shown = nullptr;      // the screen on the display
-static char buildTitle[48], shownTitle[48];
-static lv_obj_t *buildPill[3], *shownPill[3];   // labels above the buttons, for the presses
-static bool armed[3];                            // a press is shown only once the button was up
-// Hold keys (holdKey): the outline and the fill that grows while the button is held.
+/** What holding a button does (holdKey): its fill grows while the button is held. */
 struct Hold {
-  lv_obj_t *key = nullptr, *fill = nullptr, *caption = nullptr;
-  int w = 0, full = 0;
+  lv_obj_t* fill = nullptr;
+  int w = 0;
   uint32_t ms = kHoldMs;
 };
-static Hold buildHold[3], shownHold[3];
-static lv_obj_t *buildBar = nullptr, *shownBar = nullptr;
-static int buildBarV = -1, buildBarT = -1, shownBarV = -1, shownBarT = -1;
+/** A screen, and what still moves on it once it is there. */
+struct Drawn {
+  std::string name;
+  lv_obj_t* screen = nullptr;
+  lv_obj_t* key[3] = {};   // above each button, for its presses
+  Hold hold[3];
+  lv_obj_t* bar = nullptr;
+  int value = 0, total = 0;   // of the bar
+};
+static Drawn building, shown;   // building.screen: null when none is
+static bool armed[3];           // a press is shown only once the button was up
 
-static lv_obj_t* parent() { return building ? building : shown ? shown : lv_screen_active(); }
-
+static Drawn& now() { return building.screen ? building : shown; }
+static lv_obj_t* parent() { return now().screen ? now().screen : lv_screen_active(); }
 static lv_color_t col(Color c) { return lv_color_hex(c & 0xFFFFFF); }
-
-static lv_obj_t* plain(lv_obj_t* p) {
-  lv_obj_t* o = lv_obj_create(p);
-  lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
-  return o;
-}
 
 static std::string trim(const std::string& s) {
   const size_t a = s.find_first_not_of(' ');
   return a == std::string::npos ? "" : s.substr(a, s.find_last_not_of(' ') - a + 1);
+}
+
+Screen::Screen(const std::string& name) {
+  building = Drawn();
+  building.name = name;
+  building.screen = lv_obj_create(nullptr);
+  lv_obj_remove_flag(building.screen, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_bg_color(building.screen, col(kBg), 0);
+  lv_obj_set_style_bg_opa(building.screen, LV_OPA_COVER, 0);
+}
+
+Screen::~Screen() {
+  const bool fade = animate && building.name != shown.name;
+  shown = std::move(building);
+  building = Drawn();
+  std::fill(std::begin(armed), std::end(armed), false);
+  lv_screen_load_anim(shown.screen, fade ? LV_SCR_LOAD_ANIM_FADE_IN : LV_SCR_LOAD_ANIM_NONE, fade ? 140 : 0, 0, true);
 }
 
 // ---- text ---------------------------------------------------------------------------------
@@ -56,18 +66,32 @@ int fontH(Font f) { return (int)lv_font_get_line_height(f); }
 
 static void noRoom(const std::string& s) { say("no room on the screen for: %s", s.c_str()); }   // no test lets that pass
 
-lv_obj_t* text(const std::string& s, int x, int y, Font f, Color c) {
-  Lock l;
-  if (x < 4 || x + textW(s, f) > kW - 14) noRoom(s);
-  lv_obj_t* o = lv_label_create(parent());
+static lv_obj_t* label(lv_obj_t* on, const std::string& s, Font f, Color c) {
+  lv_obj_t* o = lv_label_create(on);
   lv_label_set_text(o, s.c_str());
   lv_obj_set_style_text_font(o, f, 0);
   lv_obj_set_style_text_color(o, col(c), 0);
-  lv_obj_set_pos(o, x, y);
   return o;
 }
 
+void text(const std::string& s, int x, int y, Font f, Color c) {
+  Lock l;
+  if (x < 4 || x + textW(s, f) > kW - 4) noRoom(s);
+  lv_obj_set_pos(label(parent(), s, f, c), x, y);
+}
+
 void centred(const std::string& s, int cx, int y, Font f, Color c) { text(s, cx - textW(s, f) / 2, y, f, c); }
+void before(const std::string& s, int right, int y, Font f, Color c) { text(s, right - textW(s, f), y, f, c); }
+
+std::string fit(std::string s, Font f, int w) {
+  if (textW(s, f) <= w) return s;
+  const auto part = [&s] { return (s.back() & 0xC0) == 0x80; };   // of a character in several bytes
+  while (s.size() > 1 && (textW(s + "...", f) > w || s.back() == '.' || s.back() == ' ')) {
+    while (s.size() > 1 && part()) s.pop_back();
+    s.pop_back();
+  }
+  return s + "...";
+}
 
 int wrap(const std::string& s, int x, int y, int w, Font f, Color c, int maxY) {
   const int lineH = fontH(f);   // Inter's line height already has room between lines
@@ -96,7 +120,9 @@ int wrap(const std::string& s, int x, int y, int w, Font f, Color c, int maxY) {
 // ---- shapes -------------------------------------------------------------------------------
 lv_obj_t* box(int x, int y, int w, int h, int r, Color fill, Color border, int bw) {
   Lock l;
-  lv_obj_t* o = plain(parent());
+  lv_obj_t* o = lv_obj_create(parent());
+  lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_pos(o, x, y);
   lv_obj_set_size(o, w, h);
   lv_obj_set_style_radius(o, r, 0);
@@ -111,174 +137,14 @@ lv_obj_t* box(int x, int y, int w, int h, int r, Color fill, Color border, int b
   return o;
 }
 
-void redden(lv_obj_t* o) {
-  lv_obj_set_style_bg_grad_color(o, col(kRedDeep), 0);
-  lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_VER, 0);
-}
+void dot(int cx, int cy, int r, Color c) { box(cx - r, cy - r, 2 * r, 2 * r, LV_RADIUS_CIRCLE, c); }
 
-void card(int x, int y, int w, int h, Color fill, bool border) {
-  Lock l;
-  lv_obj_t* o = box(x, y, w, h, 12, fill, border ? kLine : kNone);
-  if (border) {
-    lv_obj_set_style_shadow_width(o, 12, 0);
-    lv_obj_set_style_shadow_offset_y(o, 2, 0);
-    lv_obj_set_style_shadow_color(o, lv_color_black(), 0);
-    lv_obj_set_style_shadow_opa(o, LV_OPA_10, 0);
-  }
-}
-
-// The app's mark (src/ui/ui_logo.c, 30 px).
-static void logo(int x, int y) {
-  Lock l;
-  lv_obj_t* o = lv_image_create(parent());
-  lv_image_set_src(o, &ui_logo);
-  lv_obj_set_pos(o, x, y);
-}
-
-// ---- a screen -----------------------------------------------------------------------------
-Screen::Screen(const std::string& title) {
-  std::strncpy(buildTitle, title.c_str(), sizeof buildTitle - 1);
-  building = lv_obj_create(nullptr);
-  lv_obj_remove_flag(building, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_style_bg_color(building, col(kBg), 0);
-  lv_obj_set_style_bg_opa(building, LV_OPA_COVER, 0);
-  for (auto& p : buildPill) p = nullptr;
-  for (auto& h : buildHold) h = Hold();
-  buildBar = nullptr;
-  lv_obj_t* h = box(0, 0, kW, kHeaderH, 0, kRed);   // brand gradient, like the app's header
-  redden(h);
-  logo(10, 9);
-  text(title, 50, (kHeaderH - fontH(kTitle)) / 2, kTitle, kWhite);
-}
-
-Screen::~Screen() {
-  bool same = std::strcmp(buildTitle, shownTitle) == 0;
-  shown = building;
-  building = nullptr;
-  std::strcpy(shownTitle, buildTitle);
-  for (int i = 0; i < 3; i++) {
-    shownPill[i] = buildPill[i];
-    shownHold[i] = buildHold[i];
-    armed[i] = false;
-  }
-  shownBar = buildBar;
-  shownBarV = buildBarV;
-  shownBarT = buildBarT;
-  bool fade = animate && !same;
-  lv_screen_load_anim(shown, fade ? LV_SCR_LOAD_ANIM_FADE_IN : LV_SCR_LOAD_ANIM_NONE, fade ? 140 : 0, 0, true);
-}
-
-// ---- the labels above the buttons ----------------------------------------------------------
-void pills(const std::string (&label)[3], const Pill (&style)[3], int y, int h, Font font) {
-  Lock l;
-  static const lv_style_prop_t props[] = {LV_STYLE_BG_COLOR, LV_STYLE_TRANSLATE_Y, LV_STYLE_PROP_INV};
-  static lv_style_transition_dsc_t trans;
-  static bool init = false;
-  if (!init) {
-    lv_style_transition_dsc_init(&trans, props, lv_anim_path_ease_out, 90, 0, nullptr);
-    init = true;
-  }
-  for (int i = 0; i < 3; i++) {
-    if (label[i].empty()) continue;
-    bool primary = style[i] == Pill::Primary;
-    lv_obj_t* o = box(kBtnX[i] - 47, y, 94, h, h >= 40 ? 14 : h / 2, primary ? kRed : kCard, primary ? kNone : kLine);
-    if (primary) {   // a little depth, like the app's buttons
-      lv_obj_set_style_bg_grad_color(o, col(0xB00D28), 0);
-      lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_VER, 0);
-      lv_obj_set_style_bg_grad_color(o, col(kRedDeep), LV_STATE_PRESSED);
-    }
-    // held down: a shade darker and 2 px lower, as if pressed into the screen
-    lv_obj_set_style_bg_color(o, col(primary ? kRedDeep : kChip), LV_STATE_PRESSED);
-    lv_obj_set_style_translate_y(o, 2, LV_STATE_PRESSED);
-    lv_obj_set_style_transition(o, &trans, 0);
-    lv_obj_set_style_transition(o, &trans, LV_STATE_PRESSED);
-    // too wide for the pill: drop the icon, keep the word
-    std::string l = label[i];
-    if (textW(l, font) > 84 && l.size() > 4) {
-      if (l[0] == '\xEF') l.erase(0, 3);
-      else if (l[l.size() - 3] == '\xEF') l.resize(l.size() - 3);
-      l = trim(l);
-    }
-    lv_obj_t* t = lv_label_create(o);
-    lv_label_set_text(t, l.c_str());
-    lv_obj_set_style_text_font(t, font, 0);
-    lv_obj_set_style_text_color(t, col(primary ? kWhite : kInk), 0);
-    lv_obj_center(t);
-    if (building) buildPill[i] = o;
-    else shownPill[i] = o;
-  }
-}
-
-void hint(const std::string& s) { centred(s, kW / 2, kFooterY + 12, kBody, kMuted); }
-
-void closeHint(const std::string& s, uint32_t ms) {
-  Lock l;
-  centred(s, kW / 2, kFooterY + 6, kBody, kMuted);
-  lv_obj_t* b = lv_bar_create(parent());
-  lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_pos(b, kW / 2 - 60, kFooterY + 30);
-  lv_obj_set_size(b, 120, 4);
-  lv_obj_set_style_radius(b, 2, 0);
-  lv_obj_set_style_bg_color(b, col(kLine), 0);
-  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(b, 2, LV_PART_INDICATOR);
-  lv_obj_set_style_bg_color(b, col(kMuted), LV_PART_INDICATOR);
-  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_INDICATOR);
-  lv_bar_set_range(b, 0, 1000);
-  lv_bar_set_value(b, 1000, LV_ANIM_OFF);
-  if (animate) {
-    lv_obj_set_style_anim_duration(b, ms, 0);
-    lv_bar_set_value(b, 0, LV_ANIM_ON);
-  }
-}
-
-void holdKey(int i, int y, int h, const char* caption, const char* icon, const std::string& word, uint32_t ms) {
-  Lock l;
-  std::string w = *icon && h < 50 ? std::string(icon) + " " + word : word;
-  int width = 94;
-  if (h < 50) {
-    int need = textW(caption, kSmall) + 8 + textW(w, kBold) + 24;
-    if (need > width) width = need;
-  }
-  int x = kBtnX[i] - width / 2, r = h >= 50 ? 12 : h / 2;
-  Hold k;
-  k.ms = ms;
-  k.key = box(x, y, width, h, r, kCard, kLine);
-  k.fill = box(x + 1, y + 1, 0, h - 2, r - 1, kRedFill);   // inside the outline
-  k.full = width - 2;
-  lv_obj_add_flag(k.fill, LV_OBJ_FLAG_HIDDEN);
-  if (h >= 50) {
-    k.caption = text(caption, kBtnX[i] - textW(caption, kSmall) / 2, y + 6, kSmall, kMuted);
-    if (*icon) centred(icon, kBtnX[i], y + 21, kBold, kRed);
-    centred(w, kBtnX[i], y + (*icon ? 39 : 26), kBold, kInk);
-  } else {
-    int cw = textW(caption, kSmall), tw = textW(w, kBold), x0 = kBtnX[i] - (cw + 8 + tw) / 2;
-    k.caption = text(caption, x0, y + (h - fontH(kSmall)) / 2 + 1, kSmall, kMuted);
-    text(w, x0 + cw + 8, y + (h - fontH(kBold)) / 2, kBold, kInk);
-  }
-  if (building) buildHold[i] = k;
-  else shownHold[i] = k;
-}
-
-void disc(int x, int y, int d, const char* icon, Color fill, Color ink) {
-  Lock l;
-  lv_obj_t* o = box(x, y, d, d, LV_RADIUS_CIRCLE, fill);
-  lv_obj_t* t = lv_label_create(o);
-  lv_label_set_text(t, icon);
-  lv_obj_set_style_text_font(t, d >= 40 ? kIcon : kBold, 0);
-  lv_obj_set_style_text_color(t, col(ink), 0);
-  lv_obj_center(t);
-}
-
-int iconText(const char* icon, const std::string& s, int x, int y, Font f, Color c, Color ic, int gap) {
-  text(icon, x, y, f, ic);
-  int w = textW(icon, f);
-  int iw = w < 18 ? 18 : w;   // icons differ in width: keep the texts in line
-  text(s, x + iw + gap, y, f, c);
-  return x + iw + gap + textW(s, f);
+void bars(int x, int y, int rssi, Color on, Color off) {
+  for (int i = 0; i < 4; i++) box(x + i * 7, y + 12 - i * 4, 5, 4 + i * 4, 1, rssi > -90 + i * 12 ? on : off);
 }
 
 void qr(const std::string& data, int x, int y, int size, int margin) {
+  Lock l;
   box(x - margin, y - margin, size + 2 * margin, size + 2 * margin, 4, kWhite);
   lv_obj_t* q = lv_qrcode_create(parent());
   lv_qrcode_set_size(q, size);
@@ -288,9 +154,6 @@ void qr(const std::string& data, int x, int y, int size, int margin) {
   lv_obj_set_pos(q, x, y);
 }
 
-void dot(int cx, int cy, int r, Color c) { box(cx - r, cy - r, 2 * r, 2 * r, LV_RADIUS_CIRCLE, c); }
-
-// A busy indicator that turns (LVGL spinner) in brand red on a light ring.
 void spinner(int x, int y, int d) {
   Lock l;
   lv_obj_t* o = lv_spinner_create(parent());
@@ -298,51 +161,95 @@ void spinner(int x, int y, int d) {
   lv_obj_set_pos(o, x, y);
   lv_obj_set_size(o, d, d);
   lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_arc_width(o, 5, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(o, col(kChip), LV_PART_MAIN);
-  lv_obj_set_style_arc_width(o, 5, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_color(o, col(kRed), LV_PART_INDICATOR);
+  for (const auto part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
+    lv_obj_set_style_arc_width(o, 5, part);
+    lv_obj_set_style_arc_color(o, col(part == LV_PART_MAIN ? kSoft : kInk), part);
+  }
   lv_obj_set_style_arc_rounded(o, true, LV_PART_INDICATOR);
 }
 
 void progressBar(int x, int y, int w, int done, int total) {
   Lock l;
-  int t = total > 0 ? total : 1;
-  int v = done < 0 ? 0 : done < t ? done : t;
-  if (!building && shownBar) {
-    lv_bar_set_range(shownBar, 0, t);
-    lv_bar_set_value(shownBar, v, animate ? LV_ANIM_ON : LV_ANIM_OFF);
-    shownBarV = v;
-    shownBarT = t;
-    return;
+  Drawn& d = now();
+  const int from = shown.bar && shown.total == total && shown.name == d.name ? shown.value : done;   // it slides on from there
+  if (!d.bar) {
+    d.bar = lv_bar_create(parent());
+    lv_obj_remove_flag(d.bar, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(d.bar, x, y);
+    lv_obj_set_size(d.bar, w, 14);
+    for (const auto part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
+      lv_obj_set_style_radius(d.bar, 7, part);
+      lv_obj_set_style_bg_color(d.bar, col(part == LV_PART_MAIN ? kSoft : kInk), part);
+      lv_obj_set_style_bg_opa(d.bar, LV_OPA_COVER, part);
+    }
+    lv_obj_set_style_anim_duration(d.bar, 350, 0);
   }
-  lv_obj_t* b = lv_bar_create(parent());
-  lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_pos(b, x, y);
-  lv_obj_set_size(b, w, 10);
-  lv_obj_set_style_radius(b, 5, 0);
-  lv_obj_set_style_bg_color(b, col(kChip), 0);
-  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(b, 5, LV_PART_INDICATOR);
-  lv_obj_set_style_bg_color(b, col(kRed), LV_PART_INDICATOR);
-  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_INDICATOR);
-  lv_obj_set_style_anim_duration(b, 350, 0);
-  lv_bar_set_range(b, 0, t);
-  bool goesOn = building && shownBar && shownBarT == t && shownBarV <= v && std::strcmp(buildTitle, shownTitle) == 0;
-  if (goesOn && animate) {
-    lv_bar_set_value(b, shownBarV, LV_ANIM_OFF);
-    lv_bar_set_value(b, v, LV_ANIM_ON);
-  } else {
-    lv_bar_set_value(b, v, LV_ANIM_OFF);
+  lv_bar_set_range(d.bar, 0, std::max(total, 1));
+  lv_bar_set_value(d.bar, from, LV_ANIM_OFF);
+  lv_bar_set_value(d.bar, done, animate && from < done ? LV_ANIM_ON : LV_ANIM_OFF);
+  d.value = done;
+  d.total = total;
+}
+
+// ---- the three buttons ----------------------------------------------------------------------
+static constexpr int kRound = 14;   // of a key's corners
+
+void key(int i, int last, int y, Look look, const std::string& what, Font font, const std::string& under) {
+  Lock l;
+  static const Color fill[] = {kInk, kSoft, kGreen, kRed}, pressed[] = {0x5E5857, 0xBEBEBB, 0x0F4D23, 0x7D081B};
+  const int w = kKeyX[last] + kKeyW - kKeyX[i], h = kKeyEnd - y;
+  lv_obj_t* o = box(kKeyX[i], y, w, h, kRound, fill[(int)look]);
+  lv_obj_set_style_bg_color(o, col(pressed[(int)look]), LV_STATE_PRESSED);
+  const int gap = font == kBig ? 5 : 0;   // the others have some of their own
+  int top = (h - fontH(font) - (under.empty() ? 0 : gap + fontH(kSmall))) / 2;
+  const auto line = [&](const std::string& s, Font f) {
+    if (textW(s, f) > w - 4) noRoom(s);
+    lv_obj_align(label(o, s, f, look == Look::Plain ? kInk : kWhite), LV_ALIGN_TOP_MID, 0, top);
+    top += fontH(f) + gap;
+  };
+  line(what, font);
+  if (!under.empty()) line(under, kSmall);
+  for (; i <= last; i++) now().key[i] = o;
+}
+
+void holdKey(int i, int y, int end, const char* caption, const std::string& word, uint32_t ms) {
+  Lock l;
+  const int x = kKeyX[i], cx = x + kKeyW / 2;
+  box(x, y, kKeyW, kKeyEnd - y, kRound, kCard, kLine, 2);   // the key for a tap comes over the lower part of it
+  lv_obj_t* fill = box(x + 2, y + 2, 0, end - y - 2 + kRound, kRound - 2, kLine);
+  lv_obj_add_flag(fill, LV_OBJ_FLAG_HIDDEN);
+  const int top = y + 1 + (end - y - fontH(kSmall) - fontH(kBold)) / 2;
+  centred(caption, cx, top, kSmall, kMuted);
+  centred(word, cx, top + fontH(kSmall), kBold, kInk);
+  now().hold[i] = {fill, 0, ms};
+}
+
+/** The keys follow the buttons: pressed while held, and what holding does fills up. */
+static void showPresses() {
+  static uint32_t since[3];
+  m5::Button_Class* const b[3] = {&M5.BtnA, &M5.BtnB, &M5.BtnC};
+  bool down[3];
+  for (int i = 0; i < 3; i++) {
+    if (!b[i]->isPressed()) armed[i] = true;   // the press that opened this screen does not count
+    down[i] = armed[i] && b[i]->isPressed();
+    if (!down[i]) since[i] = 0;
+    else if (!since[i]) since[i] = millis() | 1;
+    Hold& h = shown.hold[i];
+    const int full = kKeyW - 4;
+    const int w = !h.fill || !since[i] ? 0 : (int)(std::min(millis() - since[i], h.ms) * full / h.ms);
+    if (!h.fill || w == h.w) continue;
+    h.w = w;
+    lv_obj_set_width(h.fill, w);
+    if (w) lv_obj_remove_flag(h.fill, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(h.fill, LV_OBJ_FLAG_HIDDEN);
   }
-  if (building) {
-    buildBar = b;
-    buildBarV = v;
-    buildBarT = t;
-  } else {
-    shownBar = b;
-    shownBarV = v;
-    shownBarT = t;
+  for (lv_obj_t* key : shown.key) {
+    if (!key) continue;
+    bool pressed = false;   // by any of its buttons
+    for (int i = 0; i < 3; i++) pressed = pressed || (down[i] && shown.key[i] == key);
+    if (pressed == lv_obj_has_state(key, LV_STATE_PRESSED)) continue;
+    if (pressed) lv_obj_add_state(key, LV_STATE_PRESSED);
+    else lv_obj_remove_state(key, LV_STATE_PRESSED);
   }
 }
 
@@ -352,45 +259,6 @@ alignas(4) static uint8_t drawBuf[kW * 8 * 2];   // 8 lines of RGB565 at a time 
 static void flush(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
   D.pushImage(a->x1, a->y1, a->x2 - a->x1 + 1, a->y2 - a->y1 + 1, (const m5gfx::rgb565_t*)px);
   lv_display_flush_ready(d);
-}
-
-void fillHold(int i, uint32_t heldMs) {
-  Hold& k = shownHold[i];
-  if (!k.key) return;
-  int w = heldMs >= k.ms ? k.full : (int)(heldMs * k.full / k.ms);
-  if (w == k.w) return;
-  bool was = k.w > 0;
-  k.w = w;
-  lv_obj_set_width(k.fill, w);
-  if (w > 0 && !was) {
-    lv_obj_remove_flag(k.fill, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_style_border_color(k.key, col(kRed), 0);
-    lv_obj_set_style_text_color(k.caption, col(kRed), 0);
-  } else if (w == 0) {
-    lv_obj_add_flag(k.fill, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_style_border_color(k.key, col(kLine), 0);
-    lv_obj_set_style_text_color(k.caption, col(kMuted), 0);
-  }
-}
-
-// The labels above the buttons follow the buttons: pressed while held; hold keys fill up.
-static void showPresses() {
-  static uint32_t since[3];
-  m5::Button_Class* b[3] = {&M5.BtnA, &M5.BtnB, &M5.BtnC};
-  for (int i = 0; i < 3; i++) {
-    bool down = b[i]->isPressed();
-    if (!down) armed[i] = true;   // the press that opened this screen does not count
-    if (down && armed[i] && !since[i]) since[i] = millis() | 1;
-    if (!down || !armed[i]) since[i] = 0;
-    fillHold(i, since[i] ? millis() - since[i] : 0);
-    lv_obj_t* p = shownPill[i];
-    if (!p) continue;
-    bool show = down && armed[i];
-    if (show != lv_obj_has_state(p, LV_STATE_PRESSED)) {
-      if (show) lv_obj_add_state(p, LV_STATE_PRESSED);
-      else lv_obj_remove_state(p, LV_STATE_PRESSED);
-    }
-  }
 }
 
 static void task(void*) {

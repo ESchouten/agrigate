@@ -167,7 +167,7 @@ bool tick() {
   const Latest found = latest();
   say("update: %s", pressed ? "stopped by a button" : found.is == Is::Unknown ? "no answer" : (found.release.version + (found.is == Is::Newer ? ", installing" : ", not needed")).c_str());
   if (found.is == Is::Newer && !pressed) {
-    screens::busy(tx->updateTitle, std::string(tx->newVersion) + " " + found.release.version + "\n" + tx->autoUpdating);
+    screens::busy(std::string(tx->newVersion) + " " + found.release.version + " " + tx->autoUpdating, true);
     if (install(found.release, true) == Installed::Yes) ESP.restart();
   }
   quiet = false;

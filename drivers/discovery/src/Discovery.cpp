@@ -467,7 +467,13 @@ class Discovery : public Source {
       }
       done = check ? "checked" : "started";
       return r.startRoute(letter, check);
-    }, true, [this] { stoppedAt_ = now; }});
+    }, true, [this] {
+      stoppedAt_ = now;
+      Machine m = machines.front();
+      if (m.state != State::Unknown) return;
+      m.state = State::Working;   // it was told to, and shows something in between
+      put({std::move(m)});
+    }});
   }
 
   /** A safety stop; a start that did not get to starting is called off. */

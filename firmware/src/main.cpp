@@ -1,6 +1,6 @@
-// The Agrigate buttons: an M5Stack Basic next to a barn robot. Left, middle and right start route A, B and C, or
-// stop the one that runs. Held for a second and a half: left the schedule on or off, middle driving by hand,
-// right the settings. A press always acts at once: the screen dims, but never goes off.
+// The Agrigate buttons: an M5Stack Basic next to a barn robot. Left, middle and right start route A, B and C; while
+// one runs each of them stops it. Held for a second and a half: left the schedule on or off, middle driving by
+// hand, right the settings. A press always acts at once: the screen dims, but never goes off.
 //
 //   Robot       the robot, through the same core as the apps (core/agrigate.h); BtLink its Bluetooth
 //   Commands    what it does, on the screen          Menus     the settings
@@ -39,16 +39,21 @@ bool btClassicInUse() {
 }
 
 static std::string shown;   // on the home screen; "": something else is on
+static screens::Home about = screens::Home::Routes;   // that screen, so what a button does
+static uint32_t aboutSince = 0;
 
-/** The home screen, when it is not there or the robot is not as it shows. */
-static void home() {
+/** The home screen, when it is not there or the robot is not as it shows. True: the buttons do something else now. */
+static bool home() {
   const robot::Seen s = robot::seen();
-  const agrigate::Cleaning c = s.machine.cleaning.value_or(agrigate::Cleaning());
-  const bool reading = s.machine.running && s.machine.running->what == "refresh";
-  const std::string now = screens::homeText(c, s.age(), reading);
-  if (now == shown) return;
+  const screens::Note news = commands::news();
+  const std::string now = screens::homeText(s.machine, s.age(), news);
+  if (now == shown) return false;
   shown = now;
-  screens::home(c, s.age(), reading);
+  screens::home(s.machine, s.age(), news);
+  if (screens::about(s.machine, s.age()) == about) return false;
+  about = screens::about(s.machine, s.age());
+  aboutSince = millis();
+  return true;
 }
 
 /** The words, and what the core tells, in the language of the robot's display. */
@@ -78,7 +83,7 @@ void setup() {
   robot::beat = server::live;
   if (const std::string to = config().updated; !to.empty()) {   // the first start after an update
     configure([](Config& c) { c.updated.clear(); });
-    screens::notice(tx->updateTitle, std::string(tx->updatedTo) + " " + to, screens::Mood::Good);
+    screens::notice(std::string(tx->updatedTo) + " " + to);
     buttons::wait(3000);
   }
   robot::on();
@@ -88,7 +93,7 @@ void setup() {
 void loop() {
   static uint32_t since[3] = {0, 0, 0};   // down, on this screen
   buttons::read();
-  buttons::dim();
+  if (about == screens::Home::Routes) buttons::dim();
   network::tick();
   if (commands::fromOutside()) shown.clear();
   if (updates::tick()) {   // the press that stopped it counts
@@ -101,18 +106,23 @@ void loop() {
     m5::Button_Class& b = *buttons::all[i];
     down = down || b.isPressed();
     if (b.wasPressed()) since[i] = millis();
-    const bool held = buttons::held(i, since[i]);
-    if (!held && !(since[i] && b.wasReleased())) continue;
-    if (!held) commands::route("ABC"[i]);
-    else if (i == 0) commands::schedule();
-    else if (i == 1) commands::manual();
-    else menus::settings();
+    if (about == screens::Home::Drives) {   // at once, by any of them; but not by who still pressed to start it
+      if (!b.wasPressed() || millis() - aboutSince < 1000) continue;
+      commands::stop();
+    } else {
+      const bool held = buttons::held(i, since[i]);
+      if (!held && !(since[i] && b.wasReleased())) continue;
+      if (held) i == 0 ? commands::schedule() : i == 1 ? commands::manual() : menus::settings();
+      else if (about == screens::Home::Asks) commands::answer();
+      else commands::route("ABC"[i]);
+    }
     buttons::release();
     buttons::wake();
     for (uint32_t& s : since) s = 0;
     shown.clear();
     return;
   }
-  if (!down) home();   // a hold key that fills up is not drawn anew
+  if (!down && home())   // what holding does fills up on the one that is there
+    for (uint32_t& s : since) s = 0;
   delay(10);
 }
