@@ -85,7 +85,7 @@ Json bluetooth() {
 
 class Discovery : public Source {
  public:
-  Discovery(const Driver& d, const Settings& s) : Source(d, rarely(s)) {
+  Discovery(const Driver& it, const Settings& s) : Source(it, rarely(s)) {
     rest_ = {kReadMs, kReadMs};
     lineWait_ = {kAgainMs, kAgainMs};
     const Json memory = Json::parse(s.memory);
@@ -95,27 +95,26 @@ class Discovery : public Source {
       owedAt_ = (int64_t)owed["at"].num(0);
     }
     Machine m;
-    m.id = s.address.empty() ? s.id : s.address;
+    m.id = s.id;
     m.name = s.name;
-    m.kind = Kind::ManureRobot;
+    m.kind = driver.machine;
     m.can = {"refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"};
-    Cleaning& c = m.cleaning.emplace();
+    Driving& d = m.driving.emplace();
     const Json& seen = memory["seen"];   // the last time, until it is read again
-    if (!seen["schedule"].isNull()) c.schedule = seen["schedule"].isTrue();
-    c.nextRun = seen["nextRun"].str();
-    c.nextRunAt = (int64_t)seen["nextRunAt"].num(0);
-    c.batteryVolt = seen["batteryVolt"].number();
+    if (!seen["schedule"].isNull()) d.schedule = seen["schedule"].isTrue();
+    d.nextRun = seen["nextRun"].str();
+    d.nextRunAt = (int64_t)seen["nextRunAt"].num(0);
+    m.batteryVolt = seen["batteryVolt"].number();
     report_.updated = (int64_t)seen["at"].num(0);
     for (const char* id : {"A", "B", "C", "D"}) {
       const auto named = s.routes.find(id);
-      c.routes.push_back({id, named == s.routes.end() ? "" : named->second, memory["lasting"]["runs"][id].str()});
+      d.routes.push_back({id, named == s.routes.end() ? "" : named->second, memory["lasting"]["runs"][id].str()});
     }
     machines.push_back(std::move(m));
   }
 
   Report report(What) const override { return report_; }
   bool online() const override { return report_.tried && report_.fault == Fault::None; }
-  bool isMachine() const override { return true; }
   bool owes() const override { return owed_ >= 0; }
 
   void command(const std::shared_ptr<Command>& c) override {
@@ -244,7 +243,8 @@ class Discovery : public Source {
   bool dutch() const { return settings.language == "nl"; }
   const char* tr(const char* nl, const char* en) const { return dutch() ? nl : en; }
 
-  Cleaning& cleaning() { return *machines.front().cleaning; }
+  Driving& driving() { return *machines.front().driving; }
+  bool asks() const { return !machines.front().asks.empty(); }
   /** The panel is there for as long as somebody looks at it, once it was opened. */
   bool opened() const {
     return (lookedAt_ && now - lookedAt_ < kPanelMs) || std::any_of(tasks_.begin(), tasks_.end(), [](const Task& t) { return t.opens; });
@@ -254,8 +254,8 @@ class Discovery : public Source {
 
   // ---- commands: what each does, and the steps that takes, of the machine as it was seen last (while a
   // connection is made its screen is still coming)
-  Steps toMenu() { return cleaning().schedule.value_or(true) ? Steps{Step::ScheduleOff, Step::Menu} : Steps{Step::Menu}; }
-  Steps backHome() { return cleaning().schedule.value_or(true) ? Steps{Step::Home, Step::ScheduleOn} : Steps{Step::Home}; }
+  Steps toMenu() { return driving().schedule.value_or(true) ? Steps{Step::ScheduleOff, Step::Menu} : Steps{Step::Menu}; }
+  Steps backHome() { return driving().schedule.value_or(true) ? Steps{Step::Home, Step::ScheduleOn} : Steps{Step::Home}; }
 
   /** What the robot shows once there is a connection. */
   void read(const std::shared_ptr<Command>& c) {
@@ -273,7 +273,7 @@ class Discovery : public Source {
       }};
       t.plan = [this] { return toMenu() + backHome(); };
       t.then = [this, runs] {
-        std::vector<Route>& routes = cleaning().routes;
+        std::vector<Route>& routes = driving().routes;
         for (size_t i = 0; i < routes.size() && i < runs->size(); i++) routes[i].runs = (*runs)[i];
         remember();
       };
@@ -292,7 +292,7 @@ class Discovery : public Source {
     }};
     t.plan = [this, check, button] {
       if (button && machines.front().state == State::Working) return Steps{Step::Stop};
-      if (button && cleaning().finishRoute) return Steps{};
+      if (button && asks()) return Steps{};
       return toMenu() + Steps{Step::Select} + (check ? backHome() : Steps{Step::Start, Step::Answer});
     };
     t.then = [this] {
@@ -318,7 +318,7 @@ class Discovery : public Source {
       const Result result = r.status().stopQuestion ? Result::Ok : r.stopRoute();
       return result == Result::Busy && calledOff ? Result::Ok : result;
     }};
-    t.plan = [this] { return cleaning().finishRoute ? Steps{} : Steps{Step::Stop}; };
+    t.plan = [this] { return asks() ? Steps{} : Steps{Step::Stop}; };
     t.then = [this] { stoppedAt_ = now; };
     t.cancellable = false;
     tasks_.push_back(std::move(t));
@@ -329,7 +329,7 @@ class Discovery : public Source {
       done = on ? "scheduleOn" : "scheduleOff";
       return r.setSchedule(on);
     }};
-    t.plan = [this, on] { return cleaning().schedule == on ? Steps{} : Steps{on ? Step::ScheduleOn : Step::ScheduleOff}; };
+    t.plan = [this, on] { return driving().schedule == on ? Steps{} : Steps{on ? Step::ScheduleOn : Step::ScheduleOff}; };
     tasks_.push_back(std::move(t));
   }
 
@@ -358,7 +358,7 @@ class Discovery : public Source {
       const bool there = ready() && seen_.manual, atCharger = ready() && seen_.charger;
       if (off) return !there && !atCharger ? Steps{} : owed_ == 1 ? Steps{Step::Home, Step::ScheduleOn} : Steps{Step::Home};
       if (atCharger && charger) return Steps{};
-      const Steps steps = there ? Steps{} : (cleaning().finishRoute ? Steps{Step::Answer, Step::Menu} : toMenu()) + Steps{Step::Manual};
+      const Steps steps = there ? Steps{} : (asks() ? Steps{Step::Answer, Step::Menu} : toMenu()) + Steps{Step::Manual};
       return charger ? steps + Steps{Step::Charger} : steps;
     };
     t.opens = !off;
@@ -539,18 +539,18 @@ class Discovery : public Source {
   void look() {
     const Status& s = seen_.status;
     Machine m = machines.front();
-    Cleaning& c = *m.cleaning;
-    if (s.schedule >= 0) c.schedule = s.schedule == 1;   // while it drives it does not show it
+    Driving& d = *m.driving;
+    if (s.schedule >= 0) d.schedule = s.schedule == 1;   // while it drives it does not show it
     if (!s.nextRun.empty() || !s.busy) {
-      c.nextRun = minutes(s.nextRun);
+      d.nextRun = minutes(s.nextRun);
       const int64_t wait = until(s.clock, s.nextRun), at = wait < 0 ? 0 : now + wait;   // its clock and ours need not agree
-      if (std::abs(at - c.nextRunAt) > kSameMs) c.nextRunAt = at;
+      if (std::abs(at - d.nextRunAt) > kSameMs) d.nextRunAt = at;
     }
-    if (s.batteryMv >= 0) c.batteryVolt = s.batteryMv / 1000.0;
-    c.activity = s.action.find_first_not_of("- ") == std::string::npos ? "" : s.action;   // dashes: nothing
-    if (!s.language.empty()) c.language = s.language;
-    c.route = s.driving ? s.route : "";
-    c.finishRoute = s.stopQuestion;
+    if (s.batteryMv >= 0) m.batteryVolt = s.batteryMv / 1000.0;
+    m.stateRaw = s.action.find_first_not_of("- ") == std::string::npos ? "" : s.action;   // dashes: nothing
+    if (!s.language.empty()) m.language = s.language;
+    m.asks = s.stopQuestion ? "finishRoute" : "";
+    d.route = s.driving ? s.route : "";
     m.state = s.driving ? State::Working : s.stopQuestion ? State::Assistance : s.busy ? State::Unknown : State::Idle;
     report_.updated = now;
     news = true;
@@ -560,14 +560,14 @@ class Discovery : public Source {
 
   /** For the next time. */
   void remember() {
-    const Cleaning& c = cleaning();
+    const Driving& d = driving();
     Json runs = Json::object({});
-    for (const Route& r : c.routes)
+    for (const Route& r : d.routes)
       if (!r.runs.empty()) runs.set(r.id, r.runs);
     keep(Json::object({
         {"lasting", Json::object({{"images", hex(images_)}, {"runs", runs}})},
         {"owed", owed_ < 0 ? Json() : Json::object({{"schedule", owed_ == 1}, {"at", owedAt_}})},
-        {"seen", Json::object({{"schedule", c.schedule ? Json(*c.schedule) : Json()}, {"nextRun", known(c.nextRun)}, {"nextRunAt", c.nextRunAt}, {"batteryVolt", c.batteryVolt}, {"at", report_.updated}})}}));
+        {"seen", Json::object({{"schedule", d.schedule ? Json(*d.schedule) : Json()}, {"nextRun", known(d.nextRun)}, {"nextRunAt", d.nextRunAt}, {"batteryVolt", machines.front().batteryVolt}, {"at", report_.updated}})}}));
   }
 
   /** The task [i] is over: what it did, or why not. */
@@ -669,6 +669,6 @@ class Discovery : public Source {
 }  // namespace
 
 extern const Driver discovery;
-const Driver discovery = {"discovery", "Lely Discovery", {Machines}, "bluetooth", 0, "pin", false, make<Discovery>, bluetooth};
+const Driver discovery = {"discovery", "Lely Discovery", {Machines}, "bluetooth", 0, "pin", Kind::ManureRobot, false, make<Discovery>, bluetooth};
 
 }  // namespace agrigate

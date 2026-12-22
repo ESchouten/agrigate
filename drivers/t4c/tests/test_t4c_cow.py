@@ -132,7 +132,7 @@ def test_licence_key_instead_of_a_login():
 def test_robots_as_a_real_server_answers():
     with Farm([source(server(), read=["machines"])]) as farm:
         robot, = farm.machines()
-    assert (robot["id"], robot["name"], robot["group"], robot["stateRaw"]) == ("101", "Melkrobot 1", "Melkveestal", "0")
+    assert (robot["id"], robot["name"], robot["group"], robot["stateRaw"]) == ("t4c.101", "Melkrobot 1", "Melkveestal", "0")
     assert robot["milking"] == {"kg": 790, "count": 103, "failed": 1}
 
 
@@ -169,7 +169,7 @@ def test_the_last_cow_at_each_robot():
         robots[0].update(LastProcessTime="2026-11-23T13:31:02", AniUserNumber=15, VisitResult=1)
         before = time.time() * 1000
         farm.refresh()
-        animal = farm.machine("101")["animal"]
+        animal = farm.machine("t4c.101")["animal"]
         assert animal["number"] == "15" and ms(animal["since"]) >= before - 1
         farm.refresh()
         robots[0].update(LastProcessTime="2026-11-23T13:40:00", AniUserNumber=41, VisitResult=2)

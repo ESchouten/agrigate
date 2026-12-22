@@ -9,10 +9,10 @@ import com.eschouten.agrigate.api.Animal
 import com.eschouten.agrigate.api.Animals
 import com.eschouten.agrigate.api.Answer
 import com.eschouten.agrigate.api.Bluetooth
-import com.eschouten.agrigate.api.Cleaning
 import com.eschouten.agrigate.api.Done
 import com.eschouten.agrigate.api.Driver
 import com.eschouten.agrigate.api.Drivers
+import com.eschouten.agrigate.api.Driving
 import com.eschouten.agrigate.api.Ended
 import com.eschouten.agrigate.api.Event
 import com.eschouten.agrigate.api.EventKind
@@ -85,7 +85,7 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
   private val milking = servers.take(1).flatMap { demoMilking(it.id, herd) }
   private val closed = MutableStateFlow(false)
 
-  private fun Connection.robot() = robots[address] ?: robots.values.first()   // the farm service in the barn has the first one
+  private fun Connection.robot() = robots[address] ?: robots.values.first()   // the Agrigate in the barn has the first one
 
   private fun machines() = own.map { it.robot().machine(it) } + milking
   private fun sources() = own.map { c ->
@@ -136,7 +136,7 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
         parts == listOf("sources") -> ok(Sources(sources(), about().tags.sources))
         parts == listOf("drivers") -> ok(Drivers(DRIVERS))
         parts.size > 2 && parts[0] == "machines" -> {
-          val c = own.firstOrNull { c -> machineId(c) == parts[1] || c.name == parts[1] } ?: throw FarmError("notFound", "no ${parts[1]}")
+          val c = own.firstOrNull { c -> c.machine == parts[1] || c.name == parts[1] } ?: throw FarmError("notFound", "no ${parts[1]}")
           if (c.address.isEmpty()) learned(c.copy(address = DemoHost.FOUND.first().address, device = DemoHost.FOUND.first().device))
           val what = parts.drop(2).joinToString("/")
           if (what == "panel" && method == "GET") {
@@ -158,14 +158,15 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
   private inline fun <reified T> ok(answer: T) = Answer(200, json.encodeToString(answer))
 }
 
-private fun machineId(c: Connection) = c.address.ifEmpty { c.id }
+/** The id of its robot: a connection's own, or what the Agrigate there calls it. */
+private val Connection.machine get() = if (driver == ROBOT) id else "$id.robot"
 private fun Machine.place() = Place(id, name, kind)
 
 private val DRIVERS = listOf(
-  Driver(ROBOT, "Discovery", listOf("machines"), "bluetooth", null, "optional", "pin", Bluetooth("00:12:ff")),
+  Driver(ROBOT, "Discovery", listOf("machines"), "bluetooth", null, "optional", "pin", MachineKind.ManureRobot, Bluetooth("00:12:ff")),
   Driver("t4c", "T4C", listOf("machines", "animals", "presence"), "http", 6969, "required", "userOrKey"),
   Driver("fullsense", "FULLSENSE", listOf("machines", "animals", "presence"), "http", 12080, "required", "user"),
-  Driver("astronaut", "Astronaut", listOf("presence"), "udp", 6000, "required", "none"),
+  Driver("astronaut", "Astronaut", listOf("presence"), "udp", 6000, "required", "none", MachineKind.MilkingRobot),
   Driver("vc3", "GEA VC3", listOf("presence"), "usbpcap", null, "optional", "none"),
   Driver(ANOTHER, "Agrigate", listOf("machines", "animals"), "http", 80, "required", "token"),
 )
@@ -185,7 +186,7 @@ private fun demoHerd(source: String): List<Animal> {
       inseminationsThisLactation = if (pregnant || i % 3 == 1) 1.0 + i % 2 else 0.0,
       inseminations = if (pregnant || i % 3 == 1) listOf(Insemination(daysAgo(25 + i * 4), "ai", "Dynamo")) else emptyList(),
       pregnancyChecks = if (pregnant) listOf(PregnancyCheck(daysAgo(2 + i), "pregnant")) else emptyList(),
-      at = when (i) { 0 -> Place("101", "Robot 1", MachineKind.MilkingRobot, ago(4.minutes)); 5 -> Place("102", "Robot 2", MachineKind.MilkingRobot, ago(11.minutes)); else -> null },
+      at = when (i) { 0 -> Place("$source.101", "Robot 1", MachineKind.MilkingRobot, ago(4.minutes)); 5 -> Place("$source.102", "Robot 2", MachineKind.MilkingRobot, ago(11.minutes)); else -> null },
       source = source,
     )
   }
@@ -193,7 +194,7 @@ private fun demoHerd(source: String): List<Animal> {
 
 private fun demoMilking(source: String, herd: List<Animal>): List<Machine> {
   fun robot(id: String, name: String, state: MachineState, animal: Animal?, visit: Duration?, milking: Milking, alarms: List<Alarm> = emptyList()) = Machine(
-    id, name, MachineKind.MilkingRobot, if (tr.code == "nl") "Stal 1" else "Barn 1", true, ago(9.seconds), state, stateSince = ago(visit ?: 26.minutes), alarms = alarms, identifies = true,
+    "$source.$id", name, MachineKind.MilkingRobot, if (tr.code == "nl") "Stal 1" else "Barn 1", true, ago(9.seconds), state, stateSince = ago(visit ?: 26.minutes), alarms = alarms, identifies = true,
     animal = animal?.copy(since = animal.at?.since ?: ago(26.minutes), at = null), visitSince = if (state == MachineState.Working) ago(visit!!) else null,
     lastVisit = if (state == MachineState.Working) null else ago(26.minutes), milking = milking, sources = listOf(KnownBy(source, id)),
   )
@@ -233,12 +234,13 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
   fun machine(c: Connection): Machine {
     val s = seen.value
     return Machine(
-      machineId(c), c.name.ifEmpty { machineId(c) }, MachineKind.ManureRobot, online = s.at != null, updated = s.at,
+      c.machine, c.name.ifEmpty { "Discovery" }, MachineKind.ManureRobot, online = s.at != null, updated = s.at,
       state = when (s.screen) { "" -> MachineState.Unknown; "driving" -> MachineState.Working; "abort" -> MachineState.Assistance; else -> MachineState.Idle },
-      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"), running = running.value, lastCommand = last, sources = listOf(KnownBy(c.id, machineId(c))),
-      cleaning = Cleaning(
-        s.schedule, "21:00".takeIf { s.at != null }, route = "1".takeIf { s.screen == "driving" }, activity = "WANDVOLG_DST".takeIf { s.screen == "driving" },
-        batteryVolt = 13.5.takeIf { s.at != null }, asks = "finishRoute".takeIf { s.screen == "abort" }, language = language.takeIf { s.at != null },
+      stateRaw = "WANDVOLG_DST".takeIf { s.screen == "driving" }, language = language.takeIf { s.at != null },
+      asks = "finishRoute".takeIf { s.screen == "abort" }, batteryVolt = 13.5.takeIf { s.at != null },
+      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"), running = running.value, lastCommand = last, sources = listOf(KnownBy(c.id, c.machine.removePrefix("${c.id}."))),
+      driving = Driving(
+        s.schedule, "21:00".takeIf { s.at != null }, route = "1".takeIf { s.screen == "driving" },
         routes = ROUTES.zip(RUNS) { id, runs -> Route(id, c.routes[id], if (s.runs) runs.filter(Char::isDigit).toList().joinToString(" ") else null) },
       ),
     )

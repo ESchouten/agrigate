@@ -1,0 +1,101 @@
+// The app without its screens, for a computer that has none: the farm of a settings file, with the API and the web page.
+//   Agrigate serve farm.json
+// The settings are those of core/agrigate.h, with
+//   "port": 8080     where the web page and the API are
+//   "token": ""      what lets others in; without one only this computer's own programs are answered
+// What the sources give to keep is in farm.kept.json next to it.
+package com.eschouten.agrigate.app
+
+import com.eschouten.agrigate.AppVersion
+import com.eschouten.agrigate.api.ApiServer
+import com.eschouten.agrigate.api.Source
+import com.eschouten.agrigate.api.json
+import com.eschouten.agrigate.api.sources
+import com.eschouten.agrigate.host.CoreFarm
+import com.eschouten.agrigate.host.ThisComputer
+import com.eschouten.agrigate.link.DeviceRadio
+import com.eschouten.agrigate.link.Radio
+import com.eschouten.agrigate.texts.tr
+import com.eschouten.agrigate.texts.useLanguage
+import java.io.File
+import kotlin.system.exitProcess
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/** How the sources are, for a log. */
+fun inWords(sources: List<Source>) = sources.joinToString("; ") { "${it.name ?: it.driver}: ${it.message ?: if (it.online) "ok" else "not read yet"}" }
+
+class Serve(settings: JsonObject, private val kept: Store, radio: Radio = DeviceRadio) {
+  private val farm: CoreFarm
+  private val server: ApiServer
+  val port get() = server.port
+  val address get() = server.served.address
+
+  init {
+    useLanguage(settings.word("language"))
+    val sources = settings["sources"]?.jsonArray.orEmpty().map { it.jsonObject }
+    val connections = sources.map(::connection)
+    val whole = JsonObject(settings + mapOf(
+      "version" to JsonPrimitive(AppVersion.NAME), "language" to JsonPrimitive(tr.code),
+      "sources" to JsonArray(sources.zip(connections) { s, c -> JsonObject(s + ("address" to JsonPrimitive(c.address)) + ("memory" to (c.memory ?: JsonNull))) }),
+    ))
+    farm = CoreFarm(whole.toString(), connections, radio, ThisComputer) { kept.putString(it.id, json.encodeToString(it)) }
+    server = try {
+      ApiServer(settings["port"]?.jsonPrimitive?.int ?: 8080, settings.word("token"), call = farm::call)
+    } catch (e: Exception) {
+      runBlocking { farm.close() }
+      throw e
+    }
+  }
+
+  /** A source as it was the last time. */
+  private fun connection(source: JsonObject): Connection {
+    val key = "${source.word("driver")} ${source.word("address")}"
+    return kept.getString(key)?.let { json.decodeFromString<Connection>(it) } ?: Connection(key, address = source.word("address"))
+  }
+
+  /** Tells what becomes of the sources. */
+  suspend fun follow(said: (String) -> Unit) {
+    var before = ""
+    while (true) {
+      val now = inWords(farm.sources())
+      if (now != before) said(now)
+      before = now
+      delay(5.seconds)
+    }
+  }
+
+  /** A robot gets back what it is owed. */
+  suspend fun close() {
+    farm.close()
+    server.close()
+  }
+
+  companion object {
+    /** Until it is told to end. */
+    fun run(file: File) {
+      val serve = try {
+        Serve(json.parseToJsonElement(file.readText()).jsonObject, FileStore(File(file.absoluteFile.parentFile, file.nameWithoutExtension + ".kept.json")))
+      } catch (e: Exception) {
+        System.err.println("$file: ${e.message ?: e}")
+        exitProcess(1)
+      }
+      Runtime.getRuntime().addShutdownHook(Thread { runBlocking { withTimeoutOrNull(15.seconds) { serve.close() } } })
+      println("Agrigate ${AppVersion.NAME}: ${serve.address}")
+      runBlocking { serve.follow(::println) }
+    }
+
+    private fun JsonObject.word(key: String) = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+  }
+}

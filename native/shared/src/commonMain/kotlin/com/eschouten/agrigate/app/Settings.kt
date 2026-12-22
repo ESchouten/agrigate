@@ -25,10 +25,13 @@ const val ANOTHER = "agrigate"
 /** The routes of a manure robot. */
 val ROUTES = listOf("A", "B", "C", "D")
 
+/** Whose machine it is: an id in the API is that of a source that is this machine itself, or begins with that of one that knows it. */
+fun sourceOf(machine: String) = machine.substringBefore('.')
+
 /** One source of the farm, as core/agrigate.h has it. */
 @Serializable
 data class Connection(
-  val id: String = newId(),   // its source's in the API; the widgets refer to it
+  val id: String,   // its source's in the API, and its machines' begin with it; the widgets refer to it
   val driver: String = ROBOT,
   val address: String = "",
   val user: String = "",
@@ -36,21 +39,19 @@ data class Connection(
   val name: String = "",
   /** Only these of what its driver can tell ("machines", "animals", "presence"); empty: everything. */
   val read: Set<String> = emptySet(),
-  /** What the farm calls a manure robot's routes, and those this app does not show. */
+  /** What the farm calls its machine's routes, and those this app does not show. */
   val routes: Map<String, String> = emptyMap(),
   val hidden: Set<String> = emptySet(),
   val device: Device? = null,
   /** What its driver wants to know the next time. */
   val memory: JsonObject? = null,
-) {
-  companion object {
-    fun newId(): String = (1..8).joinToString("") { Random.nextInt(16).toString(16) }
-  }
-}
+)
 
 @Serializable
 data class AppSettings(
   val connections: List<Connection> = emptyList(),
+  /** Machines that two connections know, by their ids in the API: the first is the second. */
+  val same: Map<String, String> = emptyMap(),
   val onboarded: Boolean = false,
   val widgetTipSeen: Boolean = false,
   val language: String = "",   // "" = as the phone, or "nl" / "en"
@@ -64,7 +65,16 @@ data class AppSettings(
 ) {
   fun connection(id: String) = connections.firstOrNull { it.id == id }
 
+  /** For another connection: "t4c-1a2b", never that of one that was removed. */
+  fun newId(driver: String) = generateSequence { "$driver-" + Random.nextInt(0x10000).toString(16).padStart(4, '0') }.first { connection(it) == null }
+
   fun with(c: Connection) = copy(connections = if (connection(c.id) == null) connections + c else connections.map { if (it.id == c.id) c else it })
+
+  /** [machine] is [other], that another connection knows; null: it is not. */
+  fun joined(machine: String, other: String?) = copy(same = if (other == null) same - machine else same + (machine to other))
+
+  fun without(id: String) =
+    copy(connections = connections.filter { it.id != id }, same = same.filter { (one, other) -> sourceOf(one) != id && sourceOf(other) != id })
 
   /** For agrigate_open. A robot over Bluetooth takes one at a time: only an app that is always on asks it how it
    *  is now and then (its driver: every 15 minutes), any other only speaks to it when somebody wants something. */
@@ -86,6 +96,7 @@ data class AppSettings(
         c.memory?.let { put("memory", it) }
       }
     }
+    putJsonObject("same") { same.forEach { (one, other) -> put(one, other) } }
   }.toString()
 
   /** Saves it; of the secrets only those that [before] had otherwise. */
@@ -138,7 +149,7 @@ private data class OldRobot(
   @Serializable data class Snapshot(val at: Long = 0, @SerialName("planning") val schedule: Boolean? = null, @SerialName("nextRide") val nextRun: String = "", val batteryMv: Int? = null)
 
   fun connection(password: String) = Connection(
-    id = uid, driver = if (via.isEmpty()) ROBOT else ANOTHER, address = via.ifEmpty { robotId.orEmpty() }, password = password,
+    id = uid, driver = if (via.isEmpty()) ROBOT else ANOTHER, address = via.replace("agrigate-clean", "agrigate").ifEmpty { robotId.orEmpty() }, password = password,
     name = label.trim().ifEmpty { robotName }, routes = routeNames, hidden = ROUTES.filter { it !in routes }.toSet(),
     device = if (via.isEmpty()) Device(robotName, when (link) { "ble-serial" -> "ble"; "bt-serial" -> "classic"; else -> "" }) else null,
     memory = if (via.isEmpty()) memory() else null,

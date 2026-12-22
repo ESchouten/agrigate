@@ -46,10 +46,9 @@ class ApiServerTest {
   private suspend fun barn(vararg args: String, code: String = "246810"): Pair<FarmApp, Int> {
     val app = simulated(simulator(*args)).opened()
     app.change { it.copy(code = code) }
-    val shell = Shell(app)
-    val server = ApiServer(shell, page) { time }
-    closing += { server.stop(); shell.close() }
-    return app to server.start(0)
+    val server = ApiServer(0, code, page, { time }, app::call)
+    closing += { server.close() }
+    return app to server.port
   }
 
   private suspend fun phone(port: Int, code: String = "246810") = simulated(simulator(), Connection("barn", ANOTHER, "127.0.0.1:$port", password = code))
@@ -75,7 +74,7 @@ class ApiServerTest {
     val phone = phone(port).opened()
     assertEquals("stopped", phone.command("barn", "routes/A/button").done)
     barn.until { robot.state == MachineState.Assistance }
-    assertEquals("finishRoute", phone.until { machine("barn")?.state == MachineState.Assistance }.machine("barn")!!.cleaning!!.asks)
+    assertEquals("finishRoute", phone.until { machine("barn")?.state == MachineState.Assistance }.machine("barn")!!.asks)
   }
 
   @Test fun aWrongCodeIsRefusedAndManyCloseTheDoor() = runBlocking {
@@ -111,6 +110,7 @@ class ApiServerTest {
     File(page.parentFile, "outside.txt").writeText("x")
     assertEquals(404, raw(port, "GET", "/../outside.txt", code = null).first)
     assertEquals(404, raw(port, "GET", "/api/nothing").first)
+    assertEquals(403, raw(port, "POST", "/api/sources/robot/setup").first)   // a server's user is made on the computer itself
   }
 
   @Test fun aComputerThatIsNotThere() = runBlocking {
@@ -125,11 +125,11 @@ class ApiServerTest {
     val app = FarmApp(DeviceHost(Platform.Desktop, simulator()), MemoryStore())   // before its first setup
     val shell = Shell(app)
     assertFalse(shell.openLink("https://example.com"))
-    assertTrue(shell.openLink("agrigate-clean://add?via=agrigate-clean-1a2b.local%3A8080&pin=$PIN"))
-    assertTrue(shell.openLink("agrigate-clean://add?via=agrigate-clean-1a2b.local:8080&pin=1234"))   // scanned again: the new code
+    assertTrue(shell.openLink("agrigate://add?via=agrigate-1a2b.local%3A8080&pin=$PIN"))
+    assertTrue(shell.openLink("agrigate://add?via=agrigate-1a2b.local:8080&pin=1234"))   // scanned again: the new code
     val s = app.state.value.settings
     assertTrue(s.onboarded)
-    assertEquals(Triple(ANOTHER, "agrigate-clean-1a2b.local:8080", "1234"), s.connections.single().let { Triple(it.driver, it.address, it.password) })
+    assertEquals(Triple(ANOTHER, "agrigate-1a2b.local:8080", "1234"), s.connections.single().let { Triple(it.driver, it.address, it.password) })
     shell.close()
     app.close()
   }

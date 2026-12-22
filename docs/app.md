@@ -22,22 +22,22 @@ Everything is in the [latest release](https://github.com/ESchouten/agrigate/rele
 | Android | `.apk` | Open it on the phone and allow installing from your browser or files app. A newer version installs over the old one; [Obtainium](https://github.com/ImranR98/Obtainium) with this repository keeps it up to date. |
 | Windows | `.exe` | Not signed: at the blue warning choose More info > Run anyway. Installs for your user, no administrator needed. |
 | macOS | `.pkg` | Not signed: right-click > Open the first time, then allow Bluetooth. |
-| Linux | `.deb` | Add the apt repository once (below): `sudo apt upgrade` then keeps it up to date. Or just the file: `sudo apt install ./agrigate-clean_*.deb`. |
+| Linux | `.deb` | Add the apt repository once (below): `sudo apt upgrade` then keeps it up to date. Or just the file: `sudo apt install ./agrigate_*.deb`. |
 | iPhone, iPad | none yet | Build it with Xcode ([native/README.md](../native/README.md)). |
 
-The apt repository (Debian, Ubuntu; amd64):
+The apt repository (Debian 13, Ubuntu 24.04 and newer; also for a Raspberry Pi with a 64-bit system):
 
 ```bash
 curl -fsSL https://eschouten.github.io/agrigate/apt/agrigate.gpg | sudo tee /usr/share/keyrings/agrigate.gpg > /dev/null
 echo "deb [signed-by=/usr/share/keyrings/agrigate.gpg] https://eschouten.github.io/agrigate/apt stable main" | sudo tee /etc/apt/sources.list.d/agrigate.list
-sudo apt update && sudo apt install agrigate-clean
+sudo apt update && sudo apt install agrigate
 ```
 
 On Windows and macOS the app checks for a new version at start and once a day. It asks before it installs one,
 unless it is [always on](farm.md); it only takes a release signed with the release key.
 
 **From Agrigate Clean**: that app updates into this one and keeps its robots, names, PINs, logbook and
-widgets. The files keep its name (`agrigate-clean-...`), so that they do.
+widgets. On Windows and macOS the program itself is still called that on the disk, so that it does.
 
 ## The first machine
 
@@ -57,7 +57,7 @@ Bluetooth reaches a few metres. A computer or the buttons near the robot can do 
 that adds them as *another Agrigate* sees their machines and can control them, over wifi.
 
 On a computer: **Settings > Web page and API**. It then shares its farm on the network, at a name of its
-own (`http://agrigate-clean-1a2b.local:8080`), for:
+own (`http://agrigate-1a2b.local:8080`), for:
 
 - **the app** on a phone or another computer: scan the QR code;
 - **a browser**: the same address is the app itself, for a device without it;

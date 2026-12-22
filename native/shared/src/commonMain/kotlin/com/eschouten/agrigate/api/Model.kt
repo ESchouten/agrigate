@@ -48,13 +48,16 @@ enum class MachineState {
 data class Machine(
   val id: String = "", val name: String = "", val kind: MachineKind = MachineKind.Unknown, val group: String? = null,
   val online: Boolean = false, val updated: String? = null,
-  val state: MachineState = MachineState.Unknown, val stateRaw: String? = null, val stateSince: String? = null,
-  val alarms: List<Alarm> = emptyList(),
+  val state: MachineState = MachineState.Unknown, val stateRaw: String? = null, val stateSince: String? = null, val language: String? = null,
+  val alarms: List<Alarm> = emptyList(), val asks: String? = null, val batteryVolt: Double? = null,
   val identifies: Boolean = false, val animal: Animal? = null, val visitSince: String? = null, val lastVisit: String? = null,
-  val milking: Milking? = null, val cleaning: Cleaning? = null,
+  val milking: Milking? = null, val driving: Driving? = null,
   val can: List<String> = emptyList(), val running: Running? = null, val lastCommand: Ended? = null, val sources: List<KnownBy> = emptyList(),
 ) {
   fun can(what: String) = what in can
+
+  /** It is only spoken to when there is something to say, and so as it was then. */
+  val onRequest get() = can("refresh")
 }
 
 @Serializable data class KnownBy(val source: String = "", val id: String = "")
@@ -71,14 +74,13 @@ data class Running(val what: String = "", val steps: List<String> = emptyList(),
 /** How a command ended: with what was [done], or the [error]. */
 @Serializable data class Ended(val what: String = "", val done: String? = null, val error: String? = null, val message: String? = null, val at: String? = null)
 
-/** Of a manure robot; [asks]: "finishRoute" when it waits for a person's answer. */
+/** Of a machine that drives: its routes, and when it drives them by itself. */
 @Serializable
-data class Cleaning(
-  val schedule: Boolean? = null, val nextRun: String? = null, val nextRunAt: String? = null, val route: String? = null, val activity: String? = null,
-  val batteryVolt: Double? = null, val asks: String? = null, val language: String? = null, val routes: List<Route> = emptyList(),
+data class Driving(
+  val schedule: Boolean? = null, val nextRun: String? = null, val nextRunAt: String? = null, val route: String? = null, val routes: List<Route> = emptyList(),
 )
 
-/** [runs]: what it consists of on the robot ("1 2 3"), once that was read. */
+/** [runs]: what it consists of on the machine ("1 2 3"), once that was read. */
 @Serializable data class Route(val id: String = "", val name: String? = null, val runs: String? = null)
 
 /** An animal as a machine read her ([since]), or as the herd knows her (the lists, [at], [source]). */
@@ -133,11 +135,12 @@ data class Source(
 
 @Serializable data class Read(val updated: String? = null, val error: String? = null, val message: String? = null)
 
-/** A kind of source. [login]: none, pin, token, user, userOrKey. [address]: required or optional. */
+/** A kind of source. [login]: none, pin, token, user, userOrKey. [address]: required or optional. [machine]: what it is
+ *  itself; null: a server, or a program, that may know several. */
 @Serializable
 data class Driver(
   val id: String = "", val name: String = "", val reads: List<String> = emptyList(), val over: String = "", val port: Int? = null,
-  val address: String = "", val login: String = "none", val bluetooth: Bluetooth? = null,
+  val address: String = "", val login: String = "none", val machine: MachineKind? = null, val bluetooth: Bluetooth? = null,
 )
 
 /** How a machine is known and spoken to over Bluetooth. */

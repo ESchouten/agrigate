@@ -183,7 +183,7 @@ Recognition by shape (`Screen::isHome()` etc., works in every language):
 | charger approach | one word left and right on the bottom row (L / R) and a voltage `12.9 V`; the inverted box is the charger's side |
 | other | none of the above: nothing is pressed |
 
-The **robot's language** (`Screen::language()`, the API's `cleaning.language`: `nl`, `en` or not known)
+The **robot's language** (`Screen::language()`, the API's `language`: `nl`, `en` or not known)
 does come from words. It is only used for the language of a user interface (the M5 follows it); the
 recognition above does not depend on it. What the driver itself says is in the farm's `language`.
 

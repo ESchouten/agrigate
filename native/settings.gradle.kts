@@ -1,7 +1,7 @@
 // The Agrigate app: shared Kotlin logic + Compose (Android, desktop) + SwiftUI (iOS).
 // Android parts are only configured when an Android SDK is present (ANDROID_HOME), so the
 // shared module and the desktop app also build on a machine without one.
-rootProject.name = "agrigate-clean"
+rootProject.name = "agrigate"
 
 val hasAndroid = listOf("ANDROID_HOME", "ANDROID_SDK_ROOT").any { v ->
   System.getenv(v)?.let { File(it).isDirectory } == true

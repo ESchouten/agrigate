@@ -49,12 +49,15 @@ import kotlinx.serialization.json.jsonPrimitive
 class DeviceHost(override val platform: Platform, private val radio: Radio = DeviceRadio, private val computer: Computer? = null) : Host {
   override fun reaches(over: String) = super.reaches(over) || computer?.reaches(over) == true
   override fun needsAdministrator(over: String) = !super.reaches(over) && computer?.administrator == false
-  override fun open(settings: AppSettings, learned: (Connection) -> Unit): Farm = CoreFarm(settings, radio, computer, learned)
+  override fun open(settings: AppSettings, learned: (Connection) -> Unit): Farm = CoreFarm(settings.core(AppVersion.NAME), settings.connections, radio, computer, learned)
   override fun bluetoothProblem() = radio.problem()
   override suspend fun find(bluetooth: Bluetooth, name: String) = radio.find(bluetooth, name)
 }
 
-private class CoreFarm(settings: AppSettings, private val radio: Radio, private val computer: Computer?, private val learned: (Connection) -> Unit) : Farm {
+/** [settings]: those of core/agrigate.h, whose sources are the [connections]. */
+internal class CoreFarm(
+  settings: String, connections: List<Connection>, private val radio: Radio, private val computer: Computer?, private val learned: (Connection) -> Unit,
+) : Farm {
   private val farm: Long
   private val job = SupervisorJob()   // every call into the core runs in it, so that the last one ends before the core does
   private val scope = CoroutineScope(job + io)
@@ -62,9 +65,9 @@ private class CoreFarm(settings: AppSettings, private val radio: Radio, private 
 
   init {
     val error = arrayOfNulls<ByteArray>(1)
-    farm = Core.open(settings.core(AppVersion.NAME).encodeToByteArray(), error)
+    farm = Core.open(settings.encodeToByteArray(), error)
     check(farm != 0L) { error[0]?.decodeToString().orEmpty() }
-    settings.connections.forEachIndexed { source, connection -> scope.launch { Carrier(source, connection).carry() } }
+    connections.forEachIndexed { source, connection -> scope.launch { Carrier(source, connection).carry() } }
   }
 
   override suspend fun call(method: String, path: String, body: String): Answer {

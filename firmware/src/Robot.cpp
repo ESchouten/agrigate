@@ -219,7 +219,7 @@ int64_t Seen::age() const {
 }
 
 int Seen::wait() const {
-  const int64_t at = machine.cleaning ? machine.cleaning->nextRunAt : 0, wait = at - clockMs();
+  const int64_t at = machine.driving ? machine.driving->nextRunAt : 0, wait = at - clockMs();
   return !at || age() < 0 || wait < 0 ? -1 : (int)(wait / 60000);
 }
 

@@ -170,15 +170,15 @@ class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = 
   /** For the settings page of the computer that serves. */
   fun served(where: Served) = ui.update { it.copy(served = where) }
 
-  /** A link from the QR code of a computer or the buttons: agrigate-clean://add?via=<address>&pin=<access code>.
+  /** A link from the QR code of a computer or the buttons: agrigate://add?via=<address>&pin=<access code>.
    *  Adds that Agrigate, or changes the code of the one that is there already. False when it is no such link. */
   suspend fun openLink(link: String): Boolean {
-    val url = runCatching { Url(link) }.getOrNull()?.takeIf { it.protocol.name == "agrigate-clean" && it.host == "add" } ?: return false
+    val url = runCatching { Url(link) }.getOrNull()?.takeIf { it.protocol.name == "agrigate" && it.host == "add" } ?: return false
     val address = url.parameters["via"]?.ifBlank { null } ?: return false
     val code = url.parameters["pin"].orEmpty()
     app.change { s ->
       val known = s.connections.firstOrNull { it.driver == ANOTHER && it.address.equals(address, ignoreCase = true) }
-      s.with((known ?: Connection(driver = ANOTHER, address = address)).copy(password = code)).copy(onboarded = true)
+      s.with((known ?: Connection(s.newId(ANOTHER), ANOTHER, address)).copy(password = code)).copy(onboarded = true)
     }
     home()
     return true

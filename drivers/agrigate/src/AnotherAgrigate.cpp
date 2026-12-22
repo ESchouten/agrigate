@@ -1,5 +1,5 @@
-// Another Agrigate: the farm service on the barn's computer, a button on the wall, the app on a
-// desktop. It answers this same API (api/openapi.yaml), so what it knows is taken over as it is, it is
+// Another Agrigate: the app on the barn's computer, the buttons on the wall. It
+// answers this same API (api/openapi.yaml), so what it knows is taken over as it is, it is
 // told at once when something changes there, and what its machines can be told to do is passed on.
 #include <cctype>
 #include <cstring>
@@ -95,8 +95,8 @@ class AnotherAgrigate : public HttpSource {
   Machine called(Machine m) const {
     if (!alone_) return m;
     if (!settings.name.empty()) m.name = settings.name;
-    if (m.cleaning)
-      for (Route& r : m.cleaning->routes)
+    if (m.driving)
+      for (Route& r : m.driving->routes)
         if (const auto own = settings.routes.find(r.id); own != settings.routes.end() && !own->second.empty()) r.name = own->second;
     return m;
   }
@@ -191,6 +191,6 @@ class AnotherAgrigate : public HttpSource {
 }  // namespace
 
 extern const Driver another;
-const Driver another = {"agrigate", "Agrigate", {Machines, Animals}, "http", 80, "token", false, make<AnotherAgrigate>};
+const Driver another = {"agrigate", "Agrigate", {Machines, Animals}, "http", 80, "token", Kind::Unknown, false, make<AnotherAgrigate>};
 
 }  // namespace agrigate

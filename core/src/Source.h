@@ -43,11 +43,11 @@ struct Report {
 };
 
 struct Settings {
-  std::string id;   // in the API: as the settings say, else the driver's, with a number when the farm has more of it
+  std::string id;   // in the API: as the settings say, else the driver's, with a number when the farm has more of it; its machines' ids are made of it
   std::string address, user, password, name;
   std::array<bool, kWhats> read{};   // of what the driver reads: what is wanted
   int64_t refreshMs = 300000;        // 0: only when it is asked for
-  std::map<std::string, std::string> routes;   // the farm's own names for a manure robot's routes
+  std::map<std::string, std::string> routes;   // the farm's own names for a machine's routes
   std::string memory;                // what the source gave to keep the last time (Source::keep), JSON
   std::string language;              // of what is said to people: "en" or "nl"
 };
@@ -78,6 +78,8 @@ struct Driver {
   /** What lets Agrigate in: "none"; or as the password a "pin" or a "token" (which may be left out);
    *  or a "user" with a password; or "userOrKey": a password alone is the farm's licence key. */
   const char* login;
+  /** What it is itself, one machine whose id is the source's; Unknown: something else, that may know several. */
+  Kind machine = Kind::Unknown;
   bool setup = false;    // the server wants a user of Agrigate's own (Source::setup)
   std::unique_ptr<Source> (*make)(const Driver&, const Settings&) = nullptr;
   Json (*bluetooth)() = nullptr;   // how its machines are found and spoken to (core/agrigate.h, "bluetooth")
@@ -111,8 +113,6 @@ class Source {
   virtual bool online() const { return answers_; }
   /** It tells by itself which animal is where: that goes before what another source is asked for. */
   virtual bool tells() const { return false; }
-  /** It is one machine itself, not a server that knows several. */
-  virtual bool isMachine() const { return false; }
   /** It was interrupted with its machine not as it was found: it connects again to put that right. */
   virtual bool owes() const { return false; }
 

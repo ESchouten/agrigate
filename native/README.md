@@ -54,7 +54,7 @@ python3 ../tools/secrets.py               # optional: the build secrets (a real 
 ./gradlew :composeApp:jvmTest             # scenarios + screenshots (composeApp/build/screenshots/<language>)
 ./gradlew :androidApp:assembleDebug       # the Android app
 cd iosApp && xcodegen && open Agrigate.xcodeproj   # the iOS app
-iosApp/run-ui-tests.sh                    # iOS scenarios + screenshots (/tmp/shots/<language>)
+iosApp/run-ui-tests.sh                    # iOS scenarios + screenshots (/tmp/shots/<language>); not part of CI
 ```
 
 The apps keep the ids of Agrigate Clean, which they were until version 1.6
@@ -81,6 +81,9 @@ cd scenarios && node web.mjs                      # the API and the page in a br
 clock and the updates that install themselves; `shared/src/jvmMain/.../host/ThisComputer.kt` has what differs
 per system: starting when the user signs in, and on Windows an administrator's rights and what those let it
 read. `app/AgrigateFarm.kt` takes over from Agrigate Farm, which did this until 2.0.
+
+A computer without a screen starts the same program with `serve farm.json` (`app/Serve.kt`): only the core and the
+server, with the settings of that file.
 
 ## The demo
 

@@ -59,7 +59,7 @@ static bool home() {
 /** The words, and what the core tells, in the language of the robot's display. */
 static void language() {
   const robot::Seen s = robot::seen();
-  const std::string of = s.machine.cleaning ? s.machine.cleaning->language : "";
+  const std::string& of = s.machine.language;
   if (of.empty() || s.machine.running || (of == "nl") == tx::dutch) return;
   tx::dutch = of == "nl";
   configure([](Config& c) { c.language = tx::dutch ? "nl" : "en"; });

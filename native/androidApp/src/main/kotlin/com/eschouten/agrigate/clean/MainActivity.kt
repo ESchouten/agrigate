@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
     open(intent)
   }
 
-  /** A agrigate-clean://add link: a QR code the camera saw. */
+  /** An agrigate://add link: a QR code the camera saw. */
   private fun open(intent: Intent) {
     val link = intent.dataString ?: return
     lifecycleScope.launch { shell.openLink(link) }

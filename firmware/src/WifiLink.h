@@ -7,7 +7,7 @@
 
 namespace network {
 
-/** "agrigate-clean-1a2b", with ".local" behind it on the network: a name of its own that never changes (the
+/** "agrigate-1a2b", with ".local" behind it on the network: a name of its own that never changes (the
  *  end of its address), so two never swap names after a restart. */
 std::string name();
 bool up();

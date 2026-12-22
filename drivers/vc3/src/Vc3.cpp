@@ -64,6 +64,6 @@ class Vc3 : public LineSource {
 
 }  // namespace
 
-extern const Driver vc3{"vc3", "GEA VC3", {Presence}, "usbpcap", 0, "none", false, make<Vc3>};
+extern const Driver vc3{"vc3", "GEA VC3", {Presence}, "usbpcap", 0, "none", Kind::Unknown, false, make<Vc3>};
 
 }  // namespace agrigate

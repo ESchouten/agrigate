@@ -33,12 +33,13 @@ object AgrigateFarm {
   internal fun AppSettings.withFarm(farm: JsonObject): AppSettings {
     val sources = farm["sources"]?.takeIf { it != JsonNull }?.jsonArray.orEmpty().map { connection(it.jsonObject) }
     val new = sources.filter { s -> connections.none { it.driver == s.driver && it.address == s.address } }
+      .groupBy { it.driver }.flatMap { (driver, all) -> all.mapIndexed { i, s -> s.copy(id = if (i == 0) driver else "$driver-${i + 1}") } }   // as the core calls them
     val more = copy(connections = connections + new, onboarded = onboarded || new.isNotEmpty(), alwaysOn = true)
     return if (serving) more else more.copy(serving = true, port = farm.text("listen").substringAfterLast(':').toIntOrNull() ?: 8099, code = farm.text("token"))
   }
 
   private fun connection(source: JsonObject) = Connection(
-    driver = source.text("driver"), address = source.text("address"), user = source.text("user"), password = source.text("password"), name = source.text("name"),
+    id = "", driver = source.text("driver"), address = source.text("address"), user = source.text("user"), password = source.text("password"), name = source.text("name"),
     read = (source["read"] ?: source["contracts"])?.takeIf { it != JsonNull }?.jsonArray.orEmpty().map { WORDS[it.word()] ?: it.word() }.toSet(),
     routes = source["routes"]?.takeIf { it != JsonNull }?.jsonObject.orEmpty().mapValues { it.value.word() },
   )

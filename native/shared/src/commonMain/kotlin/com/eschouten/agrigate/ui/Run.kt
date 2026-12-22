@@ -92,7 +92,7 @@ internal fun Shell.runSheet(s: FarmState, run: Run?): RunSheet? {
     outcome != null -> ended(sheet, s, run, machine, outcome, title)
     else -> sheet.copy(
       facts = listOf(
-        Row("schedule", when (machine?.cleaning?.schedule) { true -> tr.sheetScheduleOn; false -> tr.sheetScheduleOff; null -> tr.sheetScheduleUnknown }, glyph = Glyph.Schedule),
+        Row("schedule", when (machine?.driving?.schedule) { true -> tr.sheetScheduleOn; false -> tr.sheetScheduleOff; null -> tr.sheetScheduleUnknown }, glyph = Glyph.Schedule),
         Row("safe", tr.sheetSafe, glyph = Glyph.Shield),
       ),
       slide = Action(tr.slideToStart, "run-slide") { start(false) }, dry = Action(tr.dryRunFirst, "run-dry", primary = false, glyph = Glyph.Science) { start(true) },
@@ -106,7 +106,7 @@ private fun Shell.ended(sheet: RunSheet, s: FarmState, run: Run, machine: Machin
   val again = { runs { Run(it.ref, it.route) } }
   if (o.problem == Problem.Cancelled) return sheet.copy(result = RunSheet.Result(Glyph.Restart, Tone.Ok, tr.cancelledTitle, tr.cancelledBody, true), buttons = listOf(done))
   if (o.ok) return when {
-    o.done == "stopped" && machine?.cleaning?.asks != null -> sheet.copy(
+    o.done == "stopped" && machine?.asks != null -> sheet.copy(
       result = RunSheet.Result(Glyph.Stop, Tone.Warn, tr.routeStoppedTitle, tr.finishRouteQ + " " + tr.finishRouteBody, true),
       buttons = listOf(
         Action(tr.finishRoute, "choice-yes") { answer(run, true) }, Action(tr.dontFinishRoute, "choice-no", primary = false) { answer(run, false) },
@@ -119,7 +119,7 @@ private fun Shell.ended(sheet: RunSheet, s: FarmState, run: Run, machine: Machin
       buttons = listOf(Action(tr.startForReal, "run-for-real", glyph = Glyph.Play, tap = again), close),
     )
     else -> sheet.copy(
-      result = RunSheet.Result(Glyph.Check, Tone.Ok, tr.routeStartedTitle, if (machine?.cleaning?.schedule == true) tr.drivingResumes else tr.drivingStaysOff, true), buttons = listOf(done),
+      result = RunSheet.Result(Glyph.Check, Tone.Ok, tr.routeStartedTitle, if (machine?.driving?.schedule == true) tr.drivingResumes else tr.drivingStaysOff, true), buttons = listOf(done),
     )
   }
   val connection = s.connection(run.ref)
