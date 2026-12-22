@@ -3,7 +3,7 @@
 ```
  a robot, a gate, a server, a file          (sources)
         |  bytes
- host   carries them: HTTP, Bluetooth, WebSocket, UDP, a file, ...    python/agrigate/links.py
+ host   carries them: HTTP, Bluetooth, WebSocket, UDP, a file, ...    Python, the app, the buttons
         |  core/agrigate.h: what is there to do?  what came in
  core   a driver per source ->  one farm: machines, animals, events   drivers/*/src, core/src
         |  agrigate_call("GET", "/api/machines")
@@ -12,7 +12,7 @@
 
 - **The API** ([`api/openapi.yaml`](../api/openapi.yaml)) is what a program sees: machines, animals
   and events, in the farm's own words and the same for every make. The core itself answers it, so
-  the farm service only passes requests on and Python, C++ and HTTP cannot differ.
+  the hosts only pass requests on and Python, C++ and HTTP cannot differ.
 - **The core** (`core/src`) keeps the farm: it decides when a source is read, tried again after a
   failure or logged in to again, puts together what several sources know of one machine, and turns
   what they tell into events.
@@ -56,7 +56,7 @@ class Example : public HttpSource {
 
   void readMachines() override {
     get("/robots", [this](const Json& answer) {
-      for (const Json& r : answer.items) {
+      for (const Json& r : answer.items()) {
         Machine m;
         m.id = r["id"].str();
         m.name = r["name"].str();
@@ -75,7 +75,7 @@ extern const Driver example{"example", "Example Farm", {Machines}, "http", 8080,
 ```
 
 Then a line in [core/src/Drivers.cpp](../core/src/Drivers.cpp), and its make in the tables of the
-[README](../README.md) and [farm/README.md](farm/README.md). It is in every program from then on.
+[README](../README.md), [farm.md](farm.md) and [api.md](api.md). It is in every program from then on.
 
 What is left to the driver, and what is not:
 

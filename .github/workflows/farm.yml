@@ -103,7 +103,7 @@ jobs:
         run: |
           gh release create "farm-v$VERSION" dist/* --target "$GITHUB_SHA" --latest=false \
             --title "Agrigate Farm $VERSION" \
-            --notes "Agrigate Farm $VERSION, the farm service as a Windows program (docs/farm/API.md).
+            --notes "Agrigate Farm $VERSION, the farm service as a Windows program (docs/farm.md).
 
           Install the .exe once; after that the program installs each new version itself. Not signed: More info > Run anyway."
           gh release view farm > /dev/null 2>&1 || gh release create farm --target "$GITHUB_SHA" --latest=false --title "Agrigate Farm" --notes ""

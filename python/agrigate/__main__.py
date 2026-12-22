@@ -13,7 +13,7 @@
     agrigate routes   SOURCE...                      reads what its routes consist of
     agrigate panel    SOURCE...                      its own panel: display and keys
 
-    agrigate serve    farm.json                      the farm service: the same over HTTP (docs/farm/API.md)
+    agrigate serve    farm.json                      the farm service: the same over HTTP (docs/farm.md)
     agrigate setup    SOURCE USER                    make a server's own user for Agrigate
 
 A SOURCE is a driver and its address, or a farm that is read elsewhere:

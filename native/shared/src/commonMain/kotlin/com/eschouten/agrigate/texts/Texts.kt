@@ -427,7 +427,7 @@ class Tr(val code: String) {
   val searchedAutomatically: String get() = t("Wordt automatisch gezocht", "Found automatically")
   val noPin: String get() = t("Geen pincode", "No PIN")
   val testConnectionSub: String get() = t("Verbinden, status lezen en weer los", "Connect, read status and disconnect")
-  fun version(name: String): String = t("Versie $name", "Version $name")   // 1.6.120: the last number is the build
+  fun version(name: String): String = t("Versie $name", "Version $name")   // 2.0.280: the last number is the build
   val readRoutes: String get() = t("Routes uitlezen", "Read routes")
   val readRoutesSub: String get() = t("Lees welke deelroutes onder A t/m D zitten", "Read which sub-routes make up A to D")
   val routesRead: String get() = t("Routes gelezen", "Routes read")

@@ -70,7 +70,7 @@ compose.desktop {
       windows { iconFile.set(project.file("icons/icon.ico")) }
       // Windows and macOS install with Velopack (task velopack below), Linux with this .deb
       targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb)
-      packageVersion = rootProject.extra["appVersion"] as String   // 1.6.120 (build.gradle.kts)
+      packageVersion = rootProject.extra["appVersion"] as String   // 2.0.280 (build.gradle.kts)
     }
   }
 }

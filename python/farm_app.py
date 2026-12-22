@@ -1,4 +1,4 @@
-"""The farm service (docs/farm/API.md) as a Windows program: an icon next to the clock that tells
+"""The farm service (docs/farm.md) as a Windows program: an icon next to the clock that tells
 how the farm's sources are doing, started when the user signs in, and kept up to date from this
 repository's releases. Workflow farm builds its installer (PyInstaller, Velopack).
 
@@ -41,7 +41,7 @@ NAME = "Agrigate Farm"
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("APPDATA", HERE)) / NAME
 CONFIG = DATA / "farm_server.json"
-HELP = "https://github.com/ESchouten/agrigate/blob/main/docs/farm/API.md#on-windows"
+HELP = "https://github.com/ESchouten/agrigate/blob/main/docs/farm.md#on-windows"
 # AGRIGATE_FARM_UPDATES: another server laid out the same (a test of an update)
 RELEASES = os.environ.get("AGRIGATE_FARM_UPDATES", "https://github.com/ESchouten/agrigate/releases")
 FEED_PREFIX = b"agrigate farm desktop feed v1 win\n"   # what a release signs before the feed: as sign_release.py

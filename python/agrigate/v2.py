@@ -1,6 +1,6 @@
 """The farm service's addresses of before the API (api/openapi.yaml), for the programs that read them:
 /api/status, /api/identity/places, /api/identity/events, /api/cow/animals and /api/milk/robots, as
-docs/farm/API-v2.md describes them. The same farm, told in the old words."""
+docs/old-addresses.md describes them. The same farm, told in the old words."""
 from __future__ import annotations
 
 from datetime import datetime

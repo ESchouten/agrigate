@@ -1,6 +1,6 @@
 # The farm service's addresses of before
 
-The farm service answers these next to [its API](API.md), so that a program that reads them keeps
+The farm service answers these next to [its API](api.md), so that a program that reads them keeps
 working. A new program uses the API: it says the same and more. Everything is `GET` with the same
 token; times are milliseconds since 1970-01-01 UTC, dates are `YYYY-MM-DD`, and what is not known
 is `null` (numbers) or `""` (text).

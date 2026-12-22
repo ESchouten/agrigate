@@ -14,7 +14,7 @@ android {
     minSdk = rootProject.extra["androidMinSdk"] as Int
     targetSdk = 36
     versionCode = rootProject.extra["appBuild"] as Int
-    versionName = rootProject.extra["appVersion"] as String   // 1.6.120 (build.gradle.kts)
+    versionName = rootProject.extra["appVersion"] as String   // 2.0.280 (build.gradle.kts)
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
   }
   externalNativeBuild {
