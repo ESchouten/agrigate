@@ -33,6 +33,19 @@ class FileStore(private val file: File = File(FOLDER, "settings.json")) : Store 
 
   companion object {
     /** What the app keeps on a computer. */
-    val FOLDER = File(System.getProperty("user.home"), ".config/agrigate-clean")
+    val FOLDER by lazy { folder(File(System.getProperty("user.home"), ".config")) }
+
+    /** Up to 1.6 the settings were in another folder: they move, or stay there when they cannot. */
+    internal fun folder(config: File): File {
+      val now = File(config, "agrigate/settings.json")
+      val before = File(config, "agrigate-clean/settings.json")
+      if (now.exists() || !before.exists()) return now.parentFile
+      return runCatching {
+        before.copyTo(now)
+        before.delete()
+        before.parentFile.delete()   // when there is nothing else in it
+        now.parentFile
+      }.getOrDefault(before.parentFile)
+    }
   }
 }

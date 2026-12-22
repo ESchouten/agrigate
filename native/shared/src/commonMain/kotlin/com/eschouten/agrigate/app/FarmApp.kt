@@ -79,19 +79,14 @@ data class FarmState(
 ) {
   private fun of(source: String) = machines.filter { m -> m.sources.any { it.source == source } }
 
-  /** What the app remembers a machine by (a widget, the logbook): the connection it is known by, which
-   *  stays the same whatever the machine turns out to be called; with its id where there are more of them. */
-  fun ref(machine: Machine): String {
-    val alone = machine.sources.firstOrNull { of(it.source).size == 1 }
-    return alone?.source ?: machine.sources.firstOrNull()?.let { "${it.source}/${machine.id}" } ?: machine.id
-  }
+  /** What the app remembers a machine by (a widget, the logbook): the connection that has only this one, which is
+   *  known before the machine is; else its id. */
+  fun ref(machine: Machine): String = machine.sources.firstOrNull { of(it.source).size == 1 }?.source ?: machine.id
 
-  fun machine(ref: String): Machine? = machines.firstOrNull { ref(it) == ref } ?: of(ref.substringBefore('/')).let { all ->
-    if ('/' in ref) all.firstOrNull { it.id == ref.substringAfter('/') } else all.firstOrNull()
-  }
+  fun machine(ref: String): Machine? = machines.firstOrNull { ref(it) == ref || it.id == ref } ?: of(ref).firstOrNull()
 
   /** By which a machine is reached; null on the web page, whose computer has them. */
-  fun connection(ref: String): Connection? = settings.connection(ref.substringBefore('/'))
+  fun connection(ref: String): Connection? = settings.connection(sourceOf(ref))
 
   /** Whether one of its connections cannot be read with the rights the app has. */
   fun needsAdministrator(host: Host) = settings.connections.any { c -> drivers.any { it.id == c.driver && host.needsAdministrator(it.over) } }
@@ -99,7 +94,7 @@ data class FarmState(
   fun busy(machine: Machine): Boolean = machine.running != null || ref(machine) in commands
 
   fun routeTitle(ref: String, route: String): String =
-    machine(ref)?.cleaning?.routes?.firstOrNull { it.id == route }?.name?.ifEmpty { null } ?: tr.routeLetter(route)
+    machine(ref)?.driving?.routes?.firstOrNull { it.id == route }?.name?.ifEmpty { null } ?: tr.routeLetter(route)
 
   /** The last time it was really started from here. */
   fun lastStart(ref: String, route: String): LogEntry? =
@@ -152,7 +147,7 @@ class FarmApp(
 
   /** What of the settings is said to the farm. */
   private fun AppSettings.farm() =
-    AppSettings(connections.map { it.copy(hidden = emptySet(), device = null, memory = null) }, language = tr.code, alwaysOn = alwaysOn, code = code)
+    AppSettings(connections.map { it.copy(hidden = emptySet(), device = null, memory = null) }, same, language = tr.code, alwaysOn = alwaysOn, code = code)
 
   // ---- the farm ----
 
@@ -337,7 +332,7 @@ class FarmApp(
   private suspend fun meet(farm: Farm, ref: String) {
     if (state.value.machine(ref)?.online != true) farm.sources(wait = 20)
     look(farm)
-    val source = state.value.sources.firstOrNull { it.id == ref.substringBefore('/') }
+    val source = state.value.sources.firstOrNull { it.id == sourceOf(ref) }
     source?.error?.let { throw FarmError(it, source.message.orEmpty()) }
   }
 
@@ -352,9 +347,9 @@ class FarmApp(
     val word = done.done.orEmpty()
     val title = what.split('/').getOrNull(1)?.let { state.value.routeTitle(ref, it) }.orEmpty()
     return Outcome(word, message = when (word) {
-      "started" -> if (done.machine.cleaning?.schedule == true) tr.routeStartedResumes(title) else tr.routeStartedDot(title)
+      "started" -> if (done.machine.driving?.schedule == true) tr.routeStartedResumes(title) else tr.routeStartedDot(title)
       "checked" -> tr.dryRunDone(title)
-      "stopped" -> if (done.machine.cleaning?.asks != null) tr.finishLeftOpenMsg else tr.routeStoppedMsg
+      "stopped" -> if (done.machine.asks != null) tr.finishLeftOpenMsg else tr.routeStoppedMsg
       "continued" -> tr.routeContinuesMsg
       "ended" -> tr.routeCancelledMsg
       "scheduleOn", "scheduleOff" -> tr.scheduleIs(word == "scheduleOn")
@@ -382,7 +377,7 @@ class FarmApp(
     val began = now()
     val answer = using(null) { it.call(method, path, body) }
     val (name, what) = Regex("/api/machines/([^/?]+)/([^?]+).*").matchEntire(path)?.destructured ?: return answer
-    val machine = name.decodeURLPart().let { asked -> state.value.machines.firstOrNull { it.id == asked || it.name == asked } } ?: return answer
+    val machine = name.decodeURLPart().let { asked -> state.value.machines.run { firstOrNull { it.id == asked } ?: singleOrNull { it.name == asked } } } ?: return answer
     val outcome = runCatching { json.decodeFromString<Done>(answer.body) }.getOrNull()?.takeIf { answer.status == 200 }?.let { outcome(state.value.ref(machine), what, it) }
       ?: runCatching { json.decodeFromString<Refused>(answer.body) }.getOrNull()?.takeIf { answer.status >= 400 }?.let { Outcome(problem = problem(it.error), message = it.message) }
     if (outcome != null) note(state.value.ref(machine), what, outcome, now() - began, false)

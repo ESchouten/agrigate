@@ -1,7 +1,7 @@
 """Holds what an Agrigate answers against its description (openapi.yaml): nothing missing, nothing that is
 not described. The tests hold every answer they get against it; by hand, a running one:
 
-    python3 api/check.py http://localhost:8099 [token]
+    python3 api/check.py http://localhost:8080 [token]
 """
 import json, re, sys, urllib.parse, urllib.request
 from pathlib import Path

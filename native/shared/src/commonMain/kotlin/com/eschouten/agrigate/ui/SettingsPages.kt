@@ -111,18 +111,30 @@ internal fun Shell.connectionPage(s: FarmState, u: Ui, c: Connection): Page {
       else Row("address", tr.address, where(s, c), glyph = Glyph.Server) { askAddress() },
       if (driver.login.startsWith("user")) Row("user", tr.user, c.user.ifEmpty { "–" }, glyph = Glyph.Phone) { askText(tr.user, c.user) { text -> edit(c.id) { it.copy(user = text) } } } else null,
       if (driver.login != "none") Row("password", passwordLabel(driver), dots(c.password).ifEmpty { if (near) tr.noPin else tr.noCode }, glyph = Glyph.Lock) { askPassword(c) } else null,
+      sameMachine(s, driver, s.settings.same[c.id]) { other -> change { it.joined(c.id, other) } },
       Row("test", tr.testConnection, if (near) tr.testConnectionSub else tr.refreshAll, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { if (machine?.can("refresh") == true) tell(c.id, "refresh") else refresh(loud = true) },
     )))
-    machine?.cleaning?.let { add(routes(s, c, machine, busy)) }
+    machine?.driving?.let { add(routes(s, c, machine, busy)) }
     if (driver.reads.size > 1) add(reads(c, driver))
     add(Press(Action(tr.remove, "connection-remove", primary = false, enabled = !busy, glyph = Glyph.Delete, danger = true) {
       ask(Confirm(Glyph.Delete, tr.removeQ(name), tr.removeBody, tr.remove, tr.cancel) {
         back()
-        change { it.copy(connections = it.connections.filter { other -> other.id != c.id }) }
+        change { it.without(c.id) }
       })
     }))
   }
   return Page("connection", name, blocks)
+}
+
+/** Which one it is of those that a server knows too: only the farmer can tell. */
+internal fun Shell.sameMachine(s: FarmState, driver: Driver, same: String?, choose: (String?) -> Unit): Row? {
+  val kind = driver.machine ?: return null
+  val servers = s.sources.filter { s.driver(it.driver).machine == null }.map { it.id }
+  val others = s.machines.filter { m -> m.kind == kind && (m.id == same || m.sources.any { it.source in servers }) }
+  if (others.isEmpty() && same == null) return null
+  return Row("same", tr.sameMachine, others.firstOrNull { it.id == same }?.let(::title) ?: same ?: tr.noOther, glyph = glyph(kind)) {
+    ask(Choices(tr.sameMachine, listOf(Choice(tr.noOther, "same-none", same == null) { choose(null) }) + others.map { m -> Choice(title(m), "same-${m.id}", m.id == same) { choose(m.id) } }))
+  }
 }
 
 /** What is read of it, everything or some: where two know the same, one of them is enough. */
@@ -138,7 +150,7 @@ private fun Shell.reads(c: Connection, driver: Driver): Rows {
 
 private fun Shell.routes(s: FarmState, c: Connection, m: Machine, busy: Boolean): Rows {
   val ref = s.ref(m)
-  return Rows(tr.routes, m.cleaning?.routes.orEmpty().map { r ->
+  return Rows(tr.routes, m.driving?.routes.orEmpty().map { r ->
     val named = s.routeTitle(ref, r.id) != tr.routeLetter(r.id)
     Row(
       "route-${r.id}", s.routeTitle(ref, r.id),
@@ -170,7 +182,7 @@ private fun logRow(s: FarmState, e: LogEntry): Row {
     LogKind.Failed -> Triple(Glyph.Error, Tone.Error, tr.failed)
     LogKind.Stopped -> Triple(Glyph.Stop, Tone.Neutral, tr.stoppedShort)
   }
-  val robot = if (s.machines.count { it.cleaning != null } < 2) null else e.machine?.let { s.machine(it) }?.let { machineName(s, it) }
+  val robot = if (s.machines.count { it.driving != null } < 2) null else e.machine?.let { s.machine(it) }?.name
   return Row(
     "log-${e.at}", e.title,
     listOfNotNull(

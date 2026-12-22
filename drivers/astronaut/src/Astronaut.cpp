@@ -51,9 +51,8 @@ std::string text(const std::string& d, size_t from) {
 class Astronaut : public LineSource {
  public:
   Astronaut(const Driver& driver, const Settings& settings) : LineSource(driver, settings) {
-    box_ = &places.at(settings.address, Kind::MilkingRobot);   // the robot is there from the start, also while it says nothing
+    box_ = &places.at(settings.id, driver.machine);   // the robot is there from the start, also while it says nothing
   }
-  bool isMachine() const override { return true; }
 
  private:
   Json line() override {
@@ -102,6 +101,6 @@ class Astronaut : public LineSource {
 
 }  // namespace
 
-extern const Driver astronaut{"astronaut", "Lely Astronaut", {Presence}, "udp", 6000, "none", false, make<Astronaut>};
+extern const Driver astronaut{"astronaut", "Lely Astronaut", {Presence}, "udp", 6000, "none", Kind::MilkingRobot, false, make<Astronaut>};
 
 }  // namespace agrigate

@@ -16,14 +16,18 @@ And it passes on what a machine that takes commands is told: `POST /api/machines
 [`api/openapi.yaml`](../api/openapi.yaml) describes every address and field, for people and for
 tools that make a client or a page of it.
 
+**It stays.** From Agrigate 2.0 on this API only grows: no address, field or word in it goes away or comes to
+mean something else, and every change is held against the last release before it goes in. What is new comes next
+to it, such as a new kind of machine or event, so a program passes over what it does not know.
+
 ## Who answers it
 
 The same API, wherever you ask:
 
 | | Address | Token |
 |---|---|---|
-| [The app](farm.md) on a computer that is always on | `http://agrigate-clean-1a2b.local:8080`, or its own address | its access code (Settings > Web page and API); without one it only answers that computer |
-| [The buttons](buttons.md#with-wifi) on a manure robot | `http://agrigate-clean-1a2b.local` | the robot's PIN |
+| [The app](farm.md) on a computer that is always on | `http://agrigate-1a2b.local:8080`, or its own address | its access code (Settings > Web page and API); without one it only answers that computer |
+| [The buttons](buttons.md#with-wifi) on a manure robot | `http://agrigate-1a2b.local` | the robot's PIN |
 | Python, C and C++, without a network | | |
 
 Every request carries the token: `Authorization: Bearer <token>`. It is plain HTTP: use it on the farm
@@ -39,15 +43,16 @@ curl -H "Authorization: Bearer $TOKEN" http://192.168.1.5:8080/api/machines
 
 ```json
 {"machines": [
-  {"id": "10.4.1.102", "name": "Robot 2", "kind": "milkingRobot", "group": "Stal 1",
+  {"id": "t4c.102", "name": "Robot 2", "kind": "milkingRobot", "group": "Stal 1",
    "online": true, "updated": "2026-12-21T18:30:05.250Z",
-   "state": "working", "stateRaw": "3", "stateSince": null, "alarms": [],
+   "state": "unknown", "stateRaw": "3", "stateSince": null, "language": null,
+   "alarms": [], "asks": null, "batteryVolt": null,
    "identifies": true,
    "animal": {"number": "73", "name": "JANNA 4", "responder": "1000073", "reproduction": "pregnant",
               "daysInMilk": 232, "...": "her herd record", "since": "2026-12-21T18:28:51.042Z"},
    "visitSince": "2026-12-21T18:29:30.870Z", "lastVisit": "2026-12-21T18:28:51.042Z",
    "milking": {"kg": 790.0, "count": 103, "failed": 1},
-   "cleaning": null, "can": [], "running": null, "lastCommand": null,
+   "driving": null, "can": [], "running": null, "lastCommand": null,
    "sources": [{"source": "astronaut-2", "id": "10.4.1.102"}, {"source": "t4c", "id": "102"}]}],
  "tag": "5f0c2a9e"}
 ```
@@ -63,7 +68,7 @@ loop:   GET /api/events?after=<after>&wait=30    ->  handle "events", after = "l
 ```json
 {"events": [
   {"seq": 1798223331042, "time": "2026-12-21T18:28:51.042Z", "kind": "identified",
-   "machine": {"id": "10.4.1.102", "name": "Robot 2", "kind": "milkingRobot"},
+   "machine": {"id": "t4c.102", "name": "Robot 2", "kind": "milkingRobot"},
    "animal": {"number": "73", "name": "JANNA 4", "responder": "1000073", "...": "her herd record"},
    "state": null, "alarm": null}],
  "last": 1798223331042}
@@ -93,8 +98,12 @@ In C and C++ it is one function, `agrigate_call(farm, "GET", "/api/machines", ..
 
 Good to know:
 
-- A machine that two sources know, by the same name and kind, is one machine: a robot tells which
-  cow is in it, the farm's server adds its figures. Where both tell which cow it is, the robot's own
+- **A machine's `id` is its own** and stays the same, whatever its name or address becomes: remember a machine
+  by that. It is the `id` of its source for a source that is one machine itself (`astronaut-2`), and begins with it
+  for one of a server's (`t4c.102`). In an address its name does too, as long as no other machine has it.
+- **A machine that two sources know** is one machine once the farm says that it is the same: in the app the choice
+  "Same machine as" at the connection, else `same` in [the settings](farm.md#without-a-screen). A robot then tells
+  which cow is in it, and the farm's server adds its figures. Where both tell which cow it is, the robot's own
   word goes first.
 - An animal at a machine or in an event carries her herd record, so a program that follows cows
   usually needs only `/api/events`. A source that only reads responders gets her number and name
@@ -109,12 +118,13 @@ Good to know:
 
 ## Tell a machine what to do
 
-A manure robot has what it shows in `cleaning` and what it takes in `can`:
+What a machine takes is in `can`. One that drives, such as a manure robot, has its routes and its schedule in
+`driving`:
 
 ```json
-{"id": "00:12:FF:A0:80:01", "name": "Barn", "kind": "manureRobot", "state": "idle", "online": true, "...": "",
- "cleaning": {"schedule": true, "nextRun": "21:00", "nextRunAt": "2026-12-21T20:00:12.000Z", "route": null, "activity": null,
-              "batteryVolt": 13.5, "asks": null, "language": "en", "routes": [{"id": "A", "name": "Feed alley", "runs": "1 2 3"}, "..."]},
+{"id": "discovery", "name": "Barn", "kind": "manureRobot", "state": "idle", "online": true, "asks": null, "batteryVolt": 13.5, "...": "",
+ "driving": {"schedule": true, "nextRun": "21:00", "nextRunAt": "2026-12-21T20:00:12.000Z", "route": null,
+             "routes": [{"id": "A", "name": "Feed alley", "runs": "1 2 3"}, "..."]},
  "can": ["refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"], "running": null, "lastCommand": null}
 ```
 
@@ -123,7 +133,7 @@ A manure robot has what it shows in `cleaning` and what it takes in `can`:
 | `routes/A/start` | Starts the route, with the robot's own safety steps |
 | `routes/A/check` | Everything of that but the start: the robot is put back |
 | `routes/A/button` | What a button for the route does: starts it, or stops the one that runs |
-| `stop` | A safety stop. The robot may then ask whether to finish the route: `"asks": "finishRoute"` |
+| `stop` | A safety stop. The robot may then ask a person whether to finish the route: `"asks": "finishRoute"` |
 | `answer/yes`, `answer/no` | A person's answer to that: drive on, or end the route |
 | `schedule/on`, `schedule/off` | Whether it runs its routes by itself, on its own times |
 | `refresh` | Reads it now: it is let go between commands, so what it shows is as old as `updated` |

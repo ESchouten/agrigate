@@ -67,16 +67,13 @@ private fun Shell.troubles(s: FarmState, u: Ui) = s.sources.filter { it.error !=
 private fun Shell.machineRow(s: FarmState, u: Ui, m: Machine, now: Long): Row {
   val ref = s.ref(m)
   return Row(
-    ref, machineName(s, m), if (s.busy(m)) tr.busyDots else line(m, now), glyph = glyph(m.kind), tone = tone(m), busy = s.busy(m), testId = "machine-$ref",
+    ref, title(m), if (s.busy(m)) tr.busyDots else line(m, now), glyph = glyph(m.kind), tone = tone(m), busy = s.busy(m), testId = "machine-$ref",
   ) { open(u, Screen.OfMachine(ref)) }
 }
 
-/** What the farm calls it, else what it is: an address by itself says nothing. */
-internal fun machineName(s: FarmState, m: Machine): String = when {
-  m.name.isNotEmpty() && m.name != m.id -> m.name
-  m.kind == MachineKind.ManureRobot -> s.sources.firstOrNull { it.id == m.sources.firstOrNull()?.source }?.make?.ifEmpty { null } ?: tr.kind(m.kind)
-  else -> "${tr.kind(m.kind)} ${m.id}"
-}
+/** What it is, with the number its system has for it, when nobody gave it a name. */
+internal fun title(m: Machine) = title(m.id, m.name, m.kind)
+internal fun title(id: String, name: String, kind: MachineKind) = if (id.endsWith(".$name")) "${tr.kind(kind)} $name" else name
 
 internal fun glyph(kind: MachineKind) = when (kind) {
   MachineKind.MilkingRobot -> Glyph.Milk
@@ -91,18 +88,14 @@ private fun tone(m: Machine): Tone = when {
   else -> Tone.Neutral
 }
 
-/** A machine that is only spoken to when somebody asks is as it was then; another is as it is now. */
-private fun onRequest(m: Machine) = m.cleaning != null
-
 /** A machine in one line. */
 private fun line(m: Machine, now: Long): String {
   val read = moment(m.updated)
-  if (onRequest(m)) {
+  if (m.onRequest) {
     if (read == null) return tr.notConnectedYet
-    val c = m.cleaning!!
     return listOfNotNull(
-      if (c.asks != null) tr.finishRouteQ else c.schedule?.let(tr::scheduleShort),
-      c.nextRun?.ifEmpty { null }?.let { tr.nextRunLower(Fmt.hm(it)) }, Fmt.ago(read, now),
+      if (m.asks != null) tr.finishRouteQ else m.driving?.schedule?.let(tr::scheduleShort),
+      m.driving?.nextRun?.let { tr.nextRunLower(Fmt.hm(it)) }, Fmt.ago(read, now),
     ).joinToString(" · ")
   }
   if (!m.online) return listOfNotNull(tr.state(MachineState.Offline, m.kind), read?.let { Fmt.ago(it, now) }).joinToString(" · ")
@@ -124,7 +117,7 @@ internal fun Shell.machinePage(s: FarmState, u: Ui, m: Machine, now: Long, first
       if (s.needsCode) add(Note(Glyph.Lock, tr.codeHelp, Tone.Error, tr.codeWrong, "home-code", listOf(Action(tr.accessCode, "home-code-enter") { askCode(s) })))
       addAll(troubles(s, u).filter { !busy })
     }
-    m.cleaning?.asks?.let {
+    if (m.asks == "finishRoute") {
       add(Note(Glyph.Stop, tr.finishRouteBody, Tone.Warn, tr.finishRouteQ, "machine-asks", listOf(
         Action(tr.finishRoute, "choice-yes", enabled = !busy) { tell(ref, "answer/yes") },
         Action(tr.dontFinishRoute, "choice-no", primary = false, enabled = !busy) { tell(ref, "answer/no") },
@@ -151,7 +144,7 @@ internal fun Shell.machinePage(s: FarmState, u: Ui, m: Machine, now: Long, first
   }
   return Page(
     if (first) "home" else "machine", if (first) APP_NAME else tr.kind(m.kind), blocks,
-    Header(machineName(s, m), if (first || connection?.driver != ANOTHER) "" else tr.viaDevice(connection.address), pill(s, u, m, ref, busy, now), facts(m, ref, busy)),
+    Header(title(m), if (first || connection?.driver != ANOTHER) "" else tr.viaDevice(connection.address), pill(s, u, m, ref, busy, now), facts(m, ref, busy)),
     back = !first, tools = if (first) listOf(settingsTool(u)) else emptyList(),
     refresh = Refresh(u.refreshing) { read(m, ref) },
   )
@@ -168,22 +161,22 @@ private fun Shell.pill(s: FarmState, u: Ui, m: Machine, ref: String, busy: Boole
     busy -> Pill(if (m.running == null || m.running.step == "connect") tr.connecting + "..." else tr.busyDots, Tone.Neutral, busy = true)
     u.refreshing -> Pill(tr.busyDots, Tone.Neutral, busy = true)
     read == null -> Pill(tr.notConnectedYet, Tone.Idle, tap = again)
-    onRequest(m) -> if (m.state == MachineState.Working) Pill(tr.wasBusy(Fmt.ago(read, now)), Tone.Warn, tap = again) else Pill(tr.updated(Fmt.ago(read, now)), Tone.Neutral, tap = again)
+    m.onRequest -> if (m.state == MachineState.Working) Pill(tr.wasBusy(Fmt.ago(read, now)), Tone.Warn, tap = again) else Pill(tr.updated(Fmt.ago(read, now)), Tone.Neutral, tap = again)
     !m.online -> Pill(listOf(tr.state(MachineState.Offline, m.kind), Fmt.ago(read, now)).joinToString(" · "), Tone.Idle, tap = again)
     else -> Pill(listOfNotNull(tr.state(m.state, m.kind), moment(m.stateSince)?.let { Fmt.lasting(it, now) }).joinToString(" · "), tone(m), tap = again)
   }
 }
 
 private fun Shell.facts(m: Machine, ref: String, busy: Boolean): List<Fact> {
-  m.cleaning?.let { c ->
-    val schedule = c.schedule
+  m.driving?.let { d ->
+    val schedule = d.schedule
     return listOf(
       Fact(
         "schedule", tr.schedule, when (schedule) { true -> tr.on; false -> tr.off; null -> "–" }, when (schedule) { true -> Tone.Ok; false -> Tone.Idle; null -> null },
         tap = { ask(scheduleQuestion(ref, schedule == true)) }.takeIf { schedule != null && !busy && m.can("schedule") },
       ),
-      Fact("next", tr.nextRun, c.nextRun?.ifEmpty { null }?.let { Fmt.hm(it) } ?: "–"),
-      Fact("battery", tr.battery, c.batteryVolt?.let { Fmt.volts(it) } ?: "–"),
+      Fact("next", tr.nextRun, d.nextRun?.let { Fmt.hm(it) } ?: "–"),
+      Fact("battery", tr.battery, m.batteryVolt?.let { Fmt.volts(it) } ?: "–"),
     )
   }
   m.milking?.let { k ->
@@ -202,7 +195,7 @@ private fun Shell.scheduleQuestion(ref: String, on: Boolean) = Confirm(
 
 private fun Shell.routes(s: FarmState, u: Ui, m: Machine, ref: String, busy: Boolean, now: Long): Rows {
   val connection = s.connection(ref)
-  val shown = m.cleaning?.routes.orEmpty().filter { it.id !in connection?.hidden.orEmpty() }
+  val shown = m.driving?.routes.orEmpty().filter { it.id !in connection?.hidden.orEmpty() }
   return Rows(
     tr.manualRoutes,
     shown.map { r ->

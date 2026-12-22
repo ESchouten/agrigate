@@ -1,69 +1,69 @@
-"""Offline tests: another Agrigate as a source of the farm, with a real farm service on this computer
-that knows a T4C server, a milking robot and a manure robot (all made up).
+"""Offline tests: another Agrigate as a source of the farm, or asked by a program (Farm.at): one on this
+computer that knows milking robots, a T4C server and a manure robot (all made up).
 Run: python3 drivers/agrigate/tests/test_agrigate.py"""
 import sys, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
-sys.path[:0] = [str(ROOT / p) for p in ("drivers", "drivers/discovery/tests", "tests")]
-from farm_test import Bench, FakeFarm, Farm, closed_address, run, until
+sys.path[:0] = [str(ROOT / p) for p in ("drivers", "drivers/discovery/tests")]
+from farm_test import Bench, FakeFarm, Farm, FarmError, closed_address, run, until
+from another import Another, Barn
 from fake_robot import FakeRobot
 from test_discovery import ADDRESS, KNOWN, Air, refused
-from test_farm_server import Server, Service
 
-TOKEN = "geheim"
-MACHINE = ("group", "state", "stateRaw", "stateSince", "alarms", "identifies", "animal", "visitSince", "lastVisit", "milking", "cleaning", "can", "running", "lastCommand", "online", "updated")
+MACHINE = ("group", "state", "stateRaw", "stateSince", "language", "alarms", "asks", "batteryVolt", "identifies", "animal", "visitSince", "lastVisit", "milking", "driving", "can", "running",
+           "lastCommand", "online", "updated")
 
 
 def barn():
-    """The service on the barn's computer, its manure robot not connected until it is told something."""
+    """The one on the barn's computer, its manure robot not connected until it is told something."""
     Air.robot, Air.tries, Air.refuse = FakeRobot(), 0, 0
-    service = Service(token=TOKEN, more=[{"driver": "discovery", "address": ADDRESS, "password": "4321", "name": "Barn", "memory": KNOWN, "refreshSeconds": 0}])
-    return service, {"driver": "agrigate", "address": service.url, "password": TOKEN}
+    there = Barn({"driver": "discovery", "address": ADDRESS, "password": "4321", "name": "Barn", "memory": KNOWN, "refreshSeconds": 0})
+    return there, {"driver": "agrigate", "address": there.url, "password": there.token}
 
 
 def same(there, here):
-    """Every machine as it is there, but for who knows it."""
+    """Every machine as it is there, but for who knows it: its id says so too."""
     theirs, ours = there.get("/api/machines")["machines"], here.machines()
-    return [m["id"] for m in theirs] == [m["id"] for m in ours] and all(a[k] == b[k] for a, b in zip(theirs, ours) for k in ("name", "kind", *MACHINE))
+    return ["agrigate." + m["id"] for m in theirs] == [m["id"] for m in ours] and all(a[k] == b[k] for a, b in zip(theirs, ours) for k in ("name", "kind", *MACHINE))
 
 
 def test_everything_it_knows():
-    service, source = barn()
-    with service, Farm([source]) as farm:
-        assert same(service, farm) and len(farm.machines()) == 4
-        there = service.get("/api/animals")["animals"]
-        assert there and [{**a, "source": ""} for a in farm.animals()] == [{**a, "source": ""} for a in there]
+    there, source = barn()
+    with there, Farm([source]) as farm:
+        assert same(there, farm) and len(farm.machines()) == 4
+        herd = there.get("/api/animals")["animals"]
+        assert herd and [{**a, "source": ""} for a in farm.animals()] == [{**a, "source": ""} for a in herd]
         s, = farm.sources()
         assert s["online"] and s["error"] is None and s["make"] == "Agrigate"
 
 
 def test_what_happens_there():
-    service, source = barn()
-    with service, Farm([source]) as farm:
+    there, source = barn()
+    with there, Farm([source]) as farm:
         news = []
         listening = threading.Thread(target=lambda: news.extend(e for _, e in zip(range(2), farm.follow(0))), daemon=True)
         listening.start()
         started = time.monotonic()
-        service.robots[0].cow(15, "DINA 1", 1000015)
+        there.robots[0].cow(15, "DINA 1", 1000015)
         until(lambda: news)
         assert farm.machine("Robot 1")["animal"]["number"] == "15" and farm.animal("15")["at"]["name"] == "Robot 1"
         assert time.monotonic() - started < 2   # told, not asked every now and then
-        service.robots[1].cow(41, "JANNA 2", 1000041)
+        there.robots[1].cow(41, "JANNA 2", 1000041)
         listening.join(5)
-        there = service.get("/api/events")["events"]
-        assert [{**e, "seq": 0} for e in news] == [{**e, "seq": 0} for e in there] and news[1]["animal"]["name"] == "JANNA 2"
-        until(lambda: same(service, farm), 3)
+        events = there.get("/api/events")["events"]
+        assert [{**e, "seq": 0, "machine": e["machine"]["name"]} for e in news] == [{**e, "seq": 0, "machine": e["machine"]["name"]} for e in events] and news[1]["animal"]["name"] == "JANNA 2"
+        until(lambda: same(there, farm), 3)
 
 
 def test_what_its_machines_are_told():
-    service, source = barn()
-    with service, Farm([source]) as farm:
+    there, source = barn()
+    with there, Farm([source]) as farm:
         m = farm.start("Barn", "B")
         assert m["state"] == "working" and Air.robot.mode == "driving" and Air.robot.sel == 1
-        until(lambda: same(service, farm))
+        until(lambda: same(there, farm))
         assert refused(farm.start, "Barn", "A") == "busy"   # as it says it there
-        assert farm.stop("Barn")["cleaning"]["asks"] == "finishRoute" and farm.answer("Barn", False)["cleaning"]["asks"] is None
+        assert farm.stop("Barn")["asks"] == "finishRoute" and farm.answer("Barn", False)["asks"] is None
         assert refused(farm.command, "Barn", "routes/E/start") == "notFound" and refused(farm.command, "Melkrobot 1", "refresh") == "unsupported"
         # as it goes, and its panel
         Air.robot.slow = True
@@ -89,43 +89,59 @@ def test_what_its_machines_are_told():
 
 def test_a_button_on_the_wall():
     """One machine there: the settings here name it, and its routes."""
-    service, source = barn()
-    with service:
+    there, source = barn()
+    with there:
         with Farm([{**source, "name": "Office", "routes": {"A": "Feed alley"}}]) as farm:
             assert farm.sources()[0]["name"] == "Office" and "Office" not in [m["name"] for m in farm.machines()]
     Air.robot, Air.tries, Air.refuse = FakeRobot(), 0, 0
     alone = {"driver": "discovery", "address": ADDRESS, "password": "4321", "memory": KNOWN, "refreshSeconds": 0, "routes": {"B": "Barn"}}
-    server = Server({"listen": "127.0.0.1:0", "sources": [alone]})
-    with Farm([{"driver": "agrigate", "address": f"http://127.0.0.1:{server.server_port}", "name": "Alley", "routes": {"A": "Feed alley"}}]) as farm:
+    with Another([alone]) as there, Farm([{"driver": "agrigate", "address": there.url, "name": "Alley", "routes": {"A": "Feed alley"}}]) as farm:
         m, = farm.machines()
-        assert m["name"] == "Alley" and [r["name"] for r in m["cleaning"]["routes"]] == ["Feed alley", "Barn", None, None]
-        assert farm.start("Alley", "A")["name"] == "Alley" and farm.machine(ADDRESS)["state"] == "working"
-    server.close()
+        assert m["name"] == "Alley" and [r["name"] for r in m["driving"]["routes"]] == ["Feed alley", "Barn", None, None]
+        assert farm.start("Alley", "A")["name"] == "Alley" and farm.machine("agrigate.discovery")["state"] == "working"
+
+
+def test_the_same_in_a_program():
+    there, _ = barn()
+    with there, Farm.at(there.url, there.token) as farm:
+        assert farm.animal("15")["name"] == "DINA 1" and len(farm.machines()) == 4 and farm.machine("Robot 1")["animal"] is None
+        news = []
+        follower = threading.Thread(target=lambda: news.append(next(farm.follow(0))), daemon=True)
+        follower.start()
+        there.robots[0].cow(41, "JANNA 2", 1000041)
+        follower.join(10)
+        assert news[0]["animal"]["name"] == "JANNA 2" and farm.animal("41")["at"]["name"] == "Robot 1"
+        for call, status, error in ((lambda: farm.animal("999"), 404, "notFound"), (Farm.at(there.url, "fout").machines, 401, "unauthorized"),
+                                    (Farm.at("http://127.0.0.1:9").machines, 0, "unreachable")):
+            try:
+                call()
+            except FarmError as e:
+                assert (e.status, e.error) == (status, error), e
+            else:
+                raise AssertionError(f"not refused: {error}")
 
 
 def test_where_it_is():
     """The QR code of the buttons names no port: they are where any web page is."""
-    for address, asked in {"agrigate-clean-1a2b.local": "http://agrigate-clean-1a2b.local:80/api", "barn.local:8080": "http://barn.local:8080/api"}.items():
+    for address, asked in {"agrigate-1a2b.local": "http://agrigate-1a2b.local:80/api", "barn.local:8080": "http://barn.local:8080/api"}.items():
         assert Bench({"driver": "agrigate", "address": address}).tasks(0)[0]["url"] == asked
 
 
 def test_what_is_wrong():
-    service, source = barn()
-    with service:
+    there, source = barn()
+    with there:
         with Farm([{**source, "password": "fout"}]) as farm:
             assert farm.sources()[0]["error"] == "loginRejected" and farm.machines() == []
         with Farm([source]) as farm:
             assert len(farm.machines()) == 4
-            service.server.shutdown()
-            service.server.server_close()
+            there.away()
             farm.refresh()
             s, = farm.sources()
             assert s["error"] == "unreachable" and not s["online"] and not any(m["online"] for m in farm.machines())   # what it knew stays
             assert refused(farm.start, "Barn", "A") == "unreachable"
-        service.server.shutdown = lambda: None   # it was
+        there.away = lambda: None   # it is
     old = FakeFarm("none", {"GET /api": {"service": "agrigate", "api": 2}})
-    old.token = TOKEN
-    with Farm([{"driver": "agrigate", "address": old.address, "password": TOKEN}, {"driver": "agrigate", "address": closed_address()}]) as farm:
+    with Farm([{"driver": "agrigate", "address": old.address, "password": old.token}, {"driver": "agrigate", "address": closed_address()}]) as farm:
         old_, away = farm.sources()
         assert old_["error"] == "unexpected" and "update" in old_["message"] and away["error"] == "unreachable"
 

@@ -13,7 +13,6 @@
     agrigate routes   SOURCE...                      reads what its routes consist of
     agrigate panel    SOURCE...                      its own panel: display and keys
 
-    agrigate serve    farm.json                      the farm service: the same over HTTP (docs/farm.md)
     agrigate setup    SOURCE USER                    make a server's own user for Agrigate
 
 A SOURCE is a driver and its address, or a farm that is read elsewhere:
@@ -22,8 +21,8 @@ A SOURCE is a driver and its address, or a farm that is read elsewhere:
     t4c://reader@192.168.1.10                        or asks the password of a user of that server
     astronaut://10.4.1.101                           a milking robot itself
     vc3  dairyplan  dairyplan:D:\\Stal                on this computer itself; its folder, if it is not found
-    http://192.168.1.5:8099                          a farm service (token: --token or AGRIGATE_TOKEN)
-    farm.json                                        the settings of one
+    http://192.168.1.5:8080                          an Agrigate elsewhere (token: --token or AGRIGATE_TOKEN)
+    farm.json                                        the settings of a farm (docs/farm.md)
 Several sources are one farm: `agrigate follow vc3 dairyplan` names the cows at the gate from the herd.
 A PIN, password or key can also come from AGRIGATE_PASSWORD.
 """
@@ -35,7 +34,6 @@ import json
 import os
 import sys
 import threading
-import time
 from datetime import datetime
 
 from . import links
@@ -62,17 +60,14 @@ def source(text: str) -> dict:
     return {"driver": kind, "address": address, "user": user, "password": password, **({"refreshSeconds": 0} if known["over"] == "bluetooth" else {})}
 
 
-def settings(path: str) -> dict:
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
-
-
 def farm_of(args, recording: list | None = None) -> Api:
     first = args.source[0]
     if first.startswith(("http://", "https://")):
         return Farm.at(first, args.token or os.environ.get("AGRIGATE_TOKEN", ""))
     if first.endswith(".json"):
-        return Farm(settings(first).get("sources", []), recording=recording)
+        with open(first, encoding="utf-8") as f:
+            settings = json.load(f)
+        return Farm(settings.get("sources", []), same=settings.get("same"), recording=recording)
     return Farm([source(s) for s in args.source], recording=recording)
 
 
@@ -89,16 +84,16 @@ def known(value) -> str:
 
 def show_machine(m: dict) -> None:
     state = m["state"] if m["state"] != "unknown" or not m["stateRaw"] else f"unknown ({m['stateRaw']})"
-    c, milked = m["cleaning"], f"milkings {known(m['milking']['count']):>5}   " if m["milking"] else ""
+    d, milked = m["driving"], f"milkings {known(m['milking']['count']):>5}   " if m["milking"] else ""
     print(f"{m['name']:18} {m['kind']:14} {state:14} {milked}{who(m['animal']) if m['identifies'] else ''}".rstrip())
     for a in m["alarms"]:
         print(f"    {a['time'] or '':24}  {a['severity']:8} {a['text'] or a['code']}")
-    if c:
-        schedule = {True: "on", False: "off", None: "-"}[c["schedule"]]
-        print(f"    schedule {schedule}, next run {known(c['nextRun'])}, battery {known(c['batteryVolt'])} V" + (f", drives {c['route']}" if c["route"] else ""))
-        if c["asks"]:
-            print("    it asks whether to finish the route: agrigate answer yes|no")
-        for r in c["routes"]:
+    if m["asks"]:
+        print("    it asks whether to finish the route: agrigate answer yes|no")
+    if d:
+        schedule = {True: "on", False: "off", None: "-"}[d["schedule"]]
+        print(f"    schedule {schedule}, next run {known(d['nextRun'])}, battery {known(m['batteryVolt'])} V" + (f", drives {d['route']}" if d["route"] else ""))
+        for r in d["routes"]:
             if r["name"] or r["runs"]:
                 print(f"    {r['id']}  {r['runs'] or '':12} {r['name'] or ''}".rstrip())
 
@@ -178,17 +173,6 @@ def scan() -> None:
             print(f"{d['id']}:{found['address']}  {found['name'] or '?':20} {found['signal']} dBm")
 
 
-def serve(path: str) -> None:
-    from .server import Server
-    server = Server(settings(path))
-    print(f"farm service on http://{server.server_address[0]}:{server.server_port}" + ("" if server.token else " (no token: this computer only)"), flush=True)
-    try:
-        while True:
-            time.sleep(3600)
-    finally:
-        server.close()
-
-
 def setup(args) -> None:
     new = getpass.getpass(f"New password for {args.user}: ")
     if new != getpass.getpass("Again: "):
@@ -230,13 +214,12 @@ def main() -> int:
         if takes:
             c.add_argument("what", help=takes)
         c.add_argument("source", nargs="+", metavar="SOURCE")
-        c.add_argument("--token", default="", help="of a farm service")
+        c.add_argument("--token", default="", help="of an Agrigate elsewhere")
         if name in TELL:
             c.add_argument("--machine", default="", metavar="NAME", help="when there are more of them")
         else:
             c.add_argument("--json", action="store_true", help="as the API gives it (api/openapi.yaml)")
             c.add_argument("--record", metavar="FILE", help="save everything the sources say, logins left out")
-    commands.add_parser("serve").add_argument("settings", metavar="farm.json")
     c = commands.add_parser("setup")
     c.add_argument("source", metavar="SOURCE", help="with a user who may make users")
     c.add_argument("user", metavar="USER", help="the new one")
@@ -248,8 +231,6 @@ def main() -> int:
                 print(f"{d['id']:12} {d['name']:18} {d['over']:10} {', '.join(d['reads'])}")
         elif args.command == "scan":
             scan()
-        elif args.command == "serve":
-            serve(args.settings)
         elif args.command == "setup":
             setup(args)
         else:

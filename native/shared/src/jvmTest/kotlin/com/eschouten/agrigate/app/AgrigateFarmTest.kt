@@ -25,10 +25,12 @@ class AgrigateFarmTest {
     val s = movedIn("\uFEFF" + """{"token": "geheim", "listen": "0.0.0.0:8099", "sources": [
       {"driver": "vc3", "address": ""},
       {"driver": "t4c", "address": "10.4.1.1", "user": "", "password": "key", "contracts": ["milk", "cow"]},
-      {"driver": "astronaut", "address": "10.4.1.101", "name": "Robot 1", "read": ["presence"]}]}""")
+      {"driver": "astronaut", "address": "10.4.1.101", "name": "Robot 1", "read": ["presence"]},
+      {"driver": "astronaut", "address": "10.4.1.102"}]}""")
     assertTrue(s.alwaysOn && s.serving && s.onboarded)
     assertEquals(8099 to "geheim", s.port to s.code)
     val (gate, server, robot) = s.connections
+    assertEquals(listOf("vc3", "t4c", "astronaut", "astronaut-2"), s.connections.map { it.id })
     assertEquals("vc3", gate.driver)
     assertEquals(Triple("10.4.1.1", "key", setOf("machines", "animals")), Triple(server.address, server.password, server.read))
     assertEquals("Robot 1" to setOf("presence"), robot.name to robot.read)

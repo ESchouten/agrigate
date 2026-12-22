@@ -50,7 +50,7 @@ object DesktopUpdates {
   private external fun applyFrom(dir: ByteArray, silent: Boolean, words: Array<ByteArray>): ByteArray
 
   /** Where an update is put together; left behind by the update itself, cleared at the next start. */
-  private val work = File(System.getProperty("java.io.tmpdir"), "agrigate-clean-update")
+  private val work = File(System.getProperty("java.io.tmpdir"), "agrigate-update")
 
   /** First thing in main(): Velopack's install, update and uninstall hooks run (and exit) here. */
   fun appRun(args: Array<String>) {
@@ -128,7 +128,7 @@ object DesktopUpdates {
     return md.digest().joinToString("") { "%02x".format(it) }
   }
 
-  private fun request(url: String) = HttpRequest.newBuilder(URI(url)).header("User-Agent", "agrigate-clean").build()
+  private fun request(url: String) = HttpRequest.newBuilder(URI(url)).header("User-Agent", "agrigate").build()
 
   private fun get(url: String): ByteArray? = runCatching {
     val r = http.send(request(url), HttpResponse.BodyHandlers.ofByteArray())

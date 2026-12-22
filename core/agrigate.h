@@ -85,14 +85,17 @@ typedef struct agrigate_farm agrigate_farm;
  *        every 15 minutes); 0: only when it is asked for ("refresh" in the API),
  *    "keepEvents": how many of the last events are kept (default 1000),
  *    "sources": [{"driver", "address", "user", "password",      see GET /api/drivers
- *        "id": of the source in the API (default: its driver's, with a number when there are more),
+ *        "id": of the source in the API (default: its driver's, with a number when there are more).
+ *            Its machines have their id of it, so keep it as it is; without a '.' in it,
  *        "name": of the machine at this address (another Agrigate with one machine: of that), or of
  *            this source,
  *        "read": only these of what the driver reads: "machines", "animals", "presence" (which
  *            animal is where),
  *        "refreshSeconds": of this source,
- *        "routes": {"A": "Feed alley"}      what the farm calls a manure robot's routes,
- *        "memory": what the source gave to keep the last time}]}
+ *        "routes": {"A": "Feed alley"}      what the farm calls a machine's routes,
+ *        "memory": what the source gave to keep the last time}],
+ *    "same": {"robot-1": "t4c.101"}      machines that two sources know, by the ids they would have:
+ *        the first is the second, one machine with that id}
  * NULL when they are not right; *error (may be NULL) then says why. */
 AGRIGATE_API agrigate_farm* agrigate_open(const char* settings, char** error);
 /* Everything ends: open calls return, and every source's loop gets its goodbye to send, then "end". */

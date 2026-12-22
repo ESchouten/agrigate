@@ -21,7 +21,7 @@ GEA's.
 - GEA's selection gate and DairyPlan are on the computer itself, so they are only there to connect on Windows, in
   one step: the gate recognises a responder number, and DairyPlan knows which cow that is. Windows only allows it
   for an administrator: the app then restarts and Windows asks for your permission, once.
-- What happened is in `agrigate.log` in the folder `.config\agrigate-clean` of your own (`C:\Users\<you>`).
+- What happened is in `agrigate.log` in the folder `.config\agrigate` of your own (`C:\Users\<you>`).
 
 **From Agrigate Farm**, which was a program of its own until 2.0: it installs the app by itself, and the app takes
 over its settings, its port (8099) and its access code. The addresses of its API did change:
@@ -29,31 +29,34 @@ over its settings, its port (8099) and its access code. The addresses of its API
 
 ## Without a screen
 
-The farm service does the same from the command line. With Python 3.9 or newer and a C++ compiler, from this
-repository:
+On Linux the app also does this without its screens, for a server or a Raspberry Pi. [Install it](app.md#install)
+from the apt repository, and start it with a file of settings:
 
 ```bash
-pip install -e python
-FARM_SERVER_TOKEN=<access code> FARM_SERVER_PASSWORD=<licence key> agrigate serve farm.json
+/opt/agrigate/bin/Agrigate serve farm.json
 ```
 
-`farm.json` holds its settings:
+It then answers at port 8080, with the web page as well. `farm.json` holds what the app's own settings do elsewhere:
 
 ```json
 {
   "name": "De Hoeve",
   "token": "<access code>",
+  "port": 8080,
   "sources": [
     {"driver": "astronaut", "address": "10.4.1.101", "name": "Robot 1"},
     {"driver": "astronaut", "address": "10.4.1.102", "name": "Robot 2"},
     {"driver": "t4c", "address": "10.4.1.1", "password": "<licence key>", "read": ["machines", "animals"]}
-  ]
+  ],
+  "same": {"astronaut": "t4c.101", "astronaut-2": "t4c.102"}
 }
 ```
 
 `token` is a word of your own choosing that every request has to carry; without one only the computer it
 runs on can connect. Whoever has it can also tell a manure robot in these settings to drive.
-`FARM_SERVER_TOKEN` in the environment does the same. `listen` (`"0.0.0.0:8099"`) is where it answers.
+
+`same` says which machines are known twice: here the robots themselves are the server's robots 101 and 102. They
+are then one machine each, with the second `id`. `agrigate show` and `GET /api/machines` tell the ids.
 
 There is one source per robot, gate or server:
 
@@ -61,11 +64,36 @@ There is one source per robot, gate or server:
 |---|---|
 | `driver` | Which kind, as in the table below; `agrigate drivers` lists them |
 | `address` | Its own on the farm network, with `:port` when that is not the usual one |
-| `name` | What the farm calls the machine there, where it does not say so itself. Give a robot the name its server has for it and the two are one machine |
-| `user`, `password` | What its server lets Agrigate in with. The PIN of a manure robot and the access code of another Agrigate are a `password` too. `FARM_SERVER_PASSWORD` in the environment is that of every source without one |
+| `id` | What its machines' ids begin with, or are. Without one it is the driver, with a number when there are more (`astronaut-2` is the second): give one when you may add a source before it |
+| `name` | What the farm calls the machine there, where it does not say so itself |
+| `user`, `password` | What its server lets Agrigate in with. The PIN of a manure robot and the access code of another Agrigate are a `password` too |
 | `read` | Only these of what it can tell: `machines`, `animals`, `presence` (which animal is where). In the example the robots tell the last themselves, so the server is not asked for it as well |
 | `refreshSeconds` | How often a source that has to be asked is asked again (300). Which animal is where it is asked every 10 seconds, a file is read once an hour, a robot over Bluetooth at most every 15 minutes; 0 is only when it is told to |
 | `routes` | Names for a manure robot's routes: `{"A": "Feed alley"}` |
+
+To have it start with the computer, put `farm.json` in `/var/lib/agrigate/` and this in
+`/etc/systemd/system/agrigate.service`, then `sudo systemctl enable --now agrigate`:
+
+```ini
+[Unit]
+Description=Agrigate
+Wants=network-online.target
+After=network-online.target bluetooth.service
+
+[Service]
+ExecStart=/opt/agrigate/bin/Agrigate serve /var/lib/agrigate/farm.json
+DynamicUser=yes
+StateDirectory=agrigate
+SupplementaryGroups=bluetooth
+SuccessExitStatus=143
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`journalctl -u agrigate` tells how the sources are. A new version comes with `sudo apt upgrade`, and starts with
+`sudo systemctl restart agrigate`.
 
 ## The kinds of source
 
@@ -77,16 +105,18 @@ There is one source per robot, gate or server:
 | [`fullsense`](../drivers/fullsense/API.md) | A Fullwood FULLSENSE server | A user of its own there, made once with `agrigate setup` |
 | [`vc3`](../drivers/vc3/API.md) | A GEA selection gate: which cow passes, as it happens (experimental) | DairyPlan C21's own computer, as an administrator; no address |
 | [`dairyplan`](../drivers/dairyplan/API.md) | The herd in GEA DairyPlan C21 (experimental) | DairyPlan's own computer, as an administrator; no address |
-| `agrigate` | Everything another Agrigate knows, and its commands: [the app](app.md#from-everywhere-on-the-farm) on a computer, [the buttons](buttons.md), another farm service | Its address with the port, and its access code |
+| `agrigate` | Everything another Agrigate knows, and its commands: [the app](app.md#from-everywhere-on-the-farm) on a computer, [the buttons](buttons.md) | Its address with the port, and its access code |
 
 What each of them tells is in [the API](api.md#what-each-driver-gives). A new kind is
 [one file](drivers.md).
 
 ## On the command line
 
-To try a source, or to use the farm from a script:
+To try a source, or to use the farm from a script. With Python 3.9 or newer and a C++ compiler, from this
+repository:
 
 ```bash
+pip install -e python
 agrigate show t4c://10.4.1.1                       # everything the server knows (asks the farm's licence key)
 agrigate show t4c://reader@192.168.1.10              # or with a user of the server (asks the password)
 agrigate follow astronaut://10.4.1.101             # which cow is at the robot, as it happens

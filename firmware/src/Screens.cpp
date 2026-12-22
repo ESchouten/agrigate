@@ -5,7 +5,7 @@
 
 #include "Ui.h"
 
-using agrigate::Cleaning;
+using agrigate::Driving;
 using agrigate::Json;
 
 namespace screens {
@@ -40,7 +40,7 @@ static void anyKey(Look look, const std::string& label, int y = kTap) { key(0, 2
 
 Home about(const robot::Seen& s) {
   if (s.machine.state == agrigate::State::Working && s.age() >= 0 && s.age() < kStaleMs) return Home::Drives;
-  return s.machine.cleaning && s.machine.cleaning->finishRoute ? Home::Asks : Home::Routes;
+  return !s.machine.asks.empty() ? Home::Asks : Home::Routes;
 }
 
 /** [format] with a number in it. */
@@ -60,9 +60,11 @@ static std::string ago(const robot::Seen& s) {
 /** "over 6 uur"; "" when that is not known. */
 static std::string until(int wait) { return wait < 0 ? "" : wait < 100 ? of(tx::inMinutes, wait) : of(tx::inHours, (wait + 30) / 60); }
 
+static std::string battery(const robot::Seen& s) { return s.machine.batteryVolt ? figure(*s.machine.batteryVolt, "V") : ""; }
+
 std::string homeText(const robot::Seen& s, const Note& note) {
-  const Cleaning c = s.machine.cleaning.value_or(Cleaning());
-  return (tx::dutch ? "nl" : "en") + std::to_string((int)about(s)) + (c.schedule ? *c.schedule ? "+" : "-" : "?") + c.nextRun + "|" + until(s.wait()) + "|" + (c.batteryVolt ? figure(*c.batteryVolt, "V") : "") + "|" + ago(s) + "|" + note.text;
+  const Driving d = s.machine.driving.value_or(Driving());
+  return (tx::dutch ? "nl" : "en") + std::to_string((int)about(s)) + (d.schedule ? *d.schedule ? "+" : "-" : "?") + d.nextRun + "|" + until(s.wait()) + "|" + battery(s) + "|" + ago(s) + "|" + note.text;
 }
 
 /** How long ago it was read, and its battery: small, at the top right. */
@@ -73,20 +75,20 @@ static void small(const std::string& ago, bool old, const std::string& battery) 
 
 void home(const robot::Seen& s, const Note& note) {
   Screen screen("home");
-  const Cleaning c = s.machine.cleaning.value_or(Cleaning());
-  const bool drives = about(s) == Home::Drives, asks = about(s) == Home::Asks, off = c.schedule && !*c.schedule;
+  const Driving d = s.machine.driving.value_or(Driving());
+  const bool drives = about(s) == Home::Drives, asks = about(s) == Home::Asks, off = d.schedule && !*d.schedule;
   if (drives) moving(kGreen);
-  else light(asks || off ? kAmber : c.schedule ? kWhite : kNone);
-  small(ago(s), s.age() >= 60 * 60000, c.batteryVolt ? figure(*c.batteryVolt, "V") : "");   // it is read every 15 minutes
+  else light(asks || off ? kAmber : d.schedule ? kWhite : kNone);
+  small(ago(s), s.age() >= 60 * 60000, battery(s));   // it is read every 15 minutes
   if (drives) {
     text(tx::drives, kMargin - 3, 34, kHuge, kWhite);
   } else if (off && !asks) {
     text(tx::scheduleOff, kMargin - 2, 34, kBig, kWhite);
     text(tx::drivesNotByItself, kMargin, 76, kBody, kMuted);
-  } else if (asks || !c.schedule) {
+  } else if (asks || !d.schedule) {
     words(asks ? tx::waitsForYou : tx::readEvery, words(asks ? tx::finishRoute : tx::notReadYet, kTitleY, kTitle), kBody, kMuted);
   } else {
-    const std::string time = c.nextRun.empty() ? "--:--" : c.nextRun, in = until(s.wait());
+    const std::string time = d.nextRun.empty() ? "--:--" : d.nextRun, in = until(s.wait());
     const int x = kMargin - 3, next = x + textW(time, kHuge) + 16;
     dot(kMargin + 5, 21, 5, kGreen);
     text(tx::scheduleOn, kMargin + 18, 10, kBold, kWhite);
@@ -231,7 +233,7 @@ void typing(const TextEditor& e, const std::string& network) {
 void link(const std::string& name, const std::string& pin) {
   Screen s("link");
   static constexpr int kSize = 184;
-  qr("agrigate-clean://add?via=" + name + ".local&pin=" + pin, 14, (kH - kSize) / 2, kSize);
+  qr("agrigate://add?via=" + name + ".local&pin=" + pin, 14, (kH - kSize) / 2, kSize);
   wrap(tx::linkApp, kKeyX[2], 24, kRight - kKeyX[2], kBold, kWhite, 100);
   wrap(name + ".local", kKeyX[2], 104, kRight - kKeyX[2], kSmall, kMuted, kLow);
   key(2, kLow, Look::Plain, tx::back);

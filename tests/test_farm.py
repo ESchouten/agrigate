@@ -31,37 +31,63 @@ def serve(farm, source, t, answers):
 
 
 def test_a_robot_and_its_server_are_one_machine():
-    farm = Bench(SERVER, ROBOT)
+    farm = Bench(SERVER, ROBOT, same={"t4c.101": "astronaut"})
     farm.opened(T0, 1)
     farm.received(T0, cow(1000015, 15, "DINA 1"), 1)
     robots = {"overviews": overview((101, "Robot 1", 7, "2026-11-22T10:00:00"), (102, "Robot 2", 8, "2026-11-22T10:00:00")),
               "101/detail": {"data": {"astronautKpis": [{"numberOfMilking": 162}]}}}
     serve(farm, 0, T0, robots)
     one, two = farm.machines()
-    assert (one["id"], one["name"], one["stateRaw"], one["milking"]["count"], one["animal"]["number"]) == ("10.4.1.101", "Robot 1", "1", 162, "15")
-    assert one["sources"] == [{"source": "astronaut", "id": "10.4.1.101"}, {"source": "t4c", "id": "101"}]
-    assert (two["id"], two["identifies"], two["sources"]) == ("102", True, [{"source": "t4c", "id": "102"}])
-    for key in ("10.4.1.101", "Robot%201", "101"):   # by its own address, its name and what the server calls it
-        assert farm.get("/api/machines/" + key)["id"] == "10.4.1.101"
+    assert (one["id"], one["name"], one["stateRaw"], one["milking"]["count"], one["animal"]["number"]) == ("astronaut", "Robot 1", "1", 162, "15")
+    assert one["sources"] == [{"source": "astronaut", "id": "astronaut"}, {"source": "t4c", "id": "101"}]
+    assert (two["id"], two["identifies"], two["sources"]) == ("t4c.102", True, [{"source": "t4c", "id": "102"}])
+    assert farm.get("/api/machines/astronaut") == farm.get("/api/machines/Robot%201")
     # the server names the same cow later: the robot's own word goes first, and she is not told twice
     robots["overviews"] = overview((101, "Robot 1", 15, "2026-11-22T10:05:00"), (102, "Robot 2", 41, "2026-11-22T10:05:00"))
     farm.received(T0 + 20_000, cow(1000015, 15, "DINA 1"), 1)
     serve(farm, 0, T0 + 20_000, robots)
-    assert farm.events() == [("identified", "10.4.1.101", "15", T0), ("identified", "10.4.1.101", "15", T0 + 20_000), ("identified", "102", "41", T0 + 20_000)]
+    assert farm.events() == [("identified", "astronaut", "15", T0), ("identified", "astronaut", "15", T0 + 20_000), ("identified", "t4c.102", "41", T0 + 20_000)]
     # the robot no longer says anything: then the server's word is what there is
     robots["overviews"] = overview((101, "Robot 1", 77, "2026-11-22T10:30:00"), (102, "Robot 2", 41, "2026-11-22T10:05:00"))
     farm.tasks(T0 + 60_000, 1)
     serve(farm, 0, T0 + 60_000, robots)
-    assert farm.events()[3:] == [("identified", "10.4.1.101", "77", T0 + 60_000)] and farm.machines()[0]["animal"]["number"] == "77"
+    assert farm.events()[3:] == [("identified", "astronaut", "77", T0 + 60_000)] and farm.machines()[0]["animal"]["number"] == "77"
 
 
-def test_machines_of_one_name_but_another_kind_or_no_name():
-    farm = Bench({**ROBOT, "name": ""}, {**ROBOT, "address": "10.4.1.102", "name": ""}, {"driver": "vc3", "name": "Robot 1"}, ROBOT)
+def test_a_machine_keeps_its_id():
+    """Whatever its address and name become, and whether the source it had it of is still there."""
+    def robot(*sources, **settings):
+        farm = Bench(*sources, **settings)
+        if SERVER in sources:
+            serve(farm, sources.index(SERVER), T0, {"overviews": overview((101, "Stal links", 7, "2026-11-22T10:00:00"))})
+        return [(m["id"], m["name"]) for m in farm.machines()]
+    own, same = {**ROBOT, "id": "r1"}, {"r1": "t4c.101"}
+    assert robot(SERVER) == [("t4c.101", "Stal links")]
+    assert robot(SERVER, own, same=same) == [("t4c.101", "Robot 1")]
+    assert robot(SERVER, {**own, "name": "", "address": "10.4.1.7"}, same=same) == [("t4c.101", "Stal links")]
+    assert robot(own, same=same) == [("t4c.101", "Robot 1")]
+    assert robot(own, SERVER, same={"t4c.101": "r1"}) == robot(own) == [("r1", "Robot 1")]
+
+
+def test_a_name_does_not_make_one_machine_of_two():
+    farm = Bench({**ROBOT, "name": ""}, {**ROBOT, "address": "10.4.1.102"}, {"driver": "vc3", "name": "Gate"}, ROBOT)
     farm.opened(T0, 2)
-    farm.received(T0, struct.pack("<HQIHBHHBBI", 27, 0, 0, 9, 1, 1, 5, 0x87, 3, 8) + b"\x02\x60\x070245\r", 2)
-    assert [(m["id"], m["name"], m["kind"]) for m in farm.machines()] == [
-        ("10.4.1.101", "10.4.1.101", "milkingRobot"), ("10.4.1.102", "10.4.1.102", "milkingRobot"),
-        ("10.4.1.101@astronaut-3", "Robot 1", "milkingRobot"), ("1:4", "Robot 1", "gate")]   # one id twice: the second says whose it is
+
+    def telegram(endpoint):
+        farm.received(T0, struct.pack("<HQIHBHHBBI", 27, 0, 0, 9, 1, 1, 5, endpoint, 3, 8) + b"\x02\x60\x070245\r", 2)
+        return [(m["id"], m["name"]) for m in farm.machines()]
+    robots = [("astronaut", "Lely Astronaut"), ("astronaut-2", "Robot 1"), ("astronaut-3", "Robot 1")]
+    assert telegram(0x87) == [*robots, ("vc3.1:4", "Gate")]
+    assert telegram(0x85) == [*robots, ("vc3.1:4", "Gate 1:4"), ("vc3.1:3", "Gate 1:3")]
+    status = ctypes.c_int32()   # which of the two is not for the farm to choose
+    taken(lib().agrigate_call(farm.farm, b"GET", b"/api/machines/Robot%201", b"", ctypes.byref(status)))
+    assert status.value == 404 and farm.get("/api/machines/astronaut-3")["name"] == "Robot 1"
+
+
+def test_ids_that_would_not_be_of_one_machine():
+    for sources, id in (([ROBOT, {**ROBOT, "id": "astronaut"}], "astronaut"), ([{**ROBOT, "id": "a.b"}], "a.b")):
+        error = ctypes.c_void_p()
+        assert not lib().agrigate_open(json.dumps({"sources": sources}).encode(), ctypes.byref(error)) and f"'{id}'" in taken(error.value)
 
 
 def test_a_cow_is_where_she_was_read_last():
@@ -69,7 +95,7 @@ def test_a_cow_is_where_she_was_read_last():
     farm.opened(T0, 0), farm.opened(T0, 1), farm.tasks(T0, 2)
     farm.answer(T0, 200, dpdairy(), 2)
     farm.received(T0 + 1000, cow(43, 2119, "BERTHA 4"), 0)
-    assert farm.get("/api/animals/2119")["at"] == {"id": "10.4.1.101", "name": "Robot 1", "kind": "milkingRobot", "since": "2026-11-23T10:33:21.000Z"}
+    assert farm.get("/api/animals/2119")["at"] == {"id": "astronaut", "name": "Robot 1", "kind": "milkingRobot", "since": "2026-11-23T10:33:21.000Z"}
     farm.received(T0 + 61_000, cow(43, 2119, "BERTHA 4"), 1)   # she walked through to the next one
     assert farm.get("/api/animals/2119")["at"]["name"] == "Robot 2"
     assert [m["animal"] and m["animal"]["name"] for m in farm.machines()] == ["BERTHA 4", "BERTHA 4"]   # each robot still says whom it read last

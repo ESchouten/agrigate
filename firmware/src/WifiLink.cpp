@@ -30,7 +30,7 @@ std::string name() {
   uint8_t m[6];
   esp_read_mac(m, ESP_MAC_WIFI_STA);
   char b[24];
-  snprintf(b, sizeof b, "agrigate-clean-%02x%02x", m[4], m[5]);
+  snprintf(b, sizeof b, "agrigate-%02x%02x", m[4], m[5]);
   return b;
 }
 
@@ -147,7 +147,7 @@ int wps(bool (*stop)(), std::string& name, std::string& password) {
   std::strcpy(how.factory_info.manufacturer, "Agrigate");
   std::strcpy(how.factory_info.model_number, "1");
   std::strcpy(how.factory_info.model_name, "Agrigate");
-  std::strcpy(how.factory_info.device_name, "agrigate-clean");
+  std::strcpy(how.factory_info.device_name, "agrigate");
   if (esp_wifi_wps_enable(&how) != ESP_OK || esp_wifi_wps_start(0) != ESP_OK) said = -1;
   bool stopped = false;
   for (const uint32_t t0 = millis(); !said && !stopped && millis() - t0 < 125000;) {

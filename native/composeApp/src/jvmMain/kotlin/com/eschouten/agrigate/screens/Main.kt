@@ -2,6 +2,7 @@
 //   ./gradlew :composeApp:run                                       this computer's farm
 //   ./gradlew :composeApp:run --args="--demo"                       the demo's (its words: app/AppStart.kt)
 //   ./gradlew :composeApp:run --args="--demo 'setup=done farm=on'"
+//   ./gradlew :composeApp:run --args="serve farm.json"              without its screens (app/Serve.kt)
 //   AGRIGATE_SIMULATOR=<simulator script> ./gradlew :composeApp:run  a simulated robot instead of Bluetooth
 package com.eschouten.agrigate.screens
 
@@ -36,13 +37,15 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.isTraySupported
 import androidx.compose.ui.window.rememberWindowState
 import com.eschouten.agrigate.AppVersion
-import com.eschouten.agrigate.api.ApiServer
+import com.eschouten.agrigate.api.share
 import com.eschouten.agrigate.app.AgrigateFarm
 import com.eschouten.agrigate.app.AppStart
 import com.eschouten.agrigate.app.DesktopUpdates
 import com.eschouten.agrigate.app.FarmApp
 import com.eschouten.agrigate.app.FileStore
 import com.eschouten.agrigate.app.OneApp
+import com.eschouten.agrigate.app.Serve
+import com.eschouten.agrigate.app.inWords
 import com.eschouten.agrigate.host.DeviceHost
 import com.eschouten.agrigate.host.Platform
 import com.eschouten.agrigate.host.ThisComputer
@@ -78,6 +81,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 fun main(args: Array<String>) {
   DesktopUpdates.appRun(args)   // first: the installer's and updater's hooks run (and exit) here
+  if (args.size == 2 && args[0] == "serve") return Serve.run(File(args[1]))
   ThisComputer.waited(args)
   val demo = demoWords(args)
   val showing = MutableStateFlow(ThisComputer.HIDDEN !in args)   // its window
@@ -89,7 +93,7 @@ fun main(args: Array<String>) {
   val settings = shell.app.state.value.settings
   if (!settings.alwaysOn) showing.value = true
   log("started: ${AppVersion.NAME}" + if (ThisComputer.windows && ThisComputer.administrator) ", as an administrator" else "")
-  ApiServer(shell).follow(CoroutineScope(Dispatchers.IO))   // Settings > Web page and API
+  CoroutineScope(Dispatchers.IO).launch { shell.share() }   // Settings > Web page and API
   if (Desktop.isDesktopSupported()) Desktop.getDesktop().addAppEventListener(AppReopenedListener { showing.value = true })   // a click in the Mac's Dock
   val icon = appIcon()
   val wide = settings.connections.size > 1   // room for two screens; one robot is fine as on a phone
@@ -162,9 +166,7 @@ private fun logTo(file: File) {
 private fun log(text: String) = println("${LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS)} $text")
 
 /** Tells in the log what becomes of the connections. */
-private suspend fun follow(app: FarmApp) = app.state
-  .map { s -> s.sources.map { source -> "${source.name ?: source.driver}: ${source.message ?: if (source.online) "ok" else "not read yet"}" } }
-  .distinctUntilChanged().collect { if (it.isNotEmpty()) log(it.joinToString("; ")) }
+private suspend fun follow(app: FarmApp) = app.state.map { inWords(it.sources) }.distinctUntilChanged().collect { if (it.isNotEmpty()) log(it) }
 
 /** The app's own: in the taskbar, the window switcher and next to the clock; the Mac's Dock has icon.icns. */
 private fun appIcon() = BitmapPainter(Shell::class.java.getResourceAsStream("/icon.png")!!.use { org.jetbrains.skia.Image.makeFromEncoded(it.readAllBytes()).toComposeImageBitmap() })

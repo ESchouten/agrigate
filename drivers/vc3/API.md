@@ -27,7 +27,7 @@ over, so only cows at a gate are told.
 
 The bus gives the cow's responder number, not her number in the herd. DairyPlan's own herd has
 it: [`dairyplan`](../dairyplan/API.md). `agrigate follow vc3 dairyplan` shows the
-cows by number and name, and the farm service fills them in when both are among its sources.
+cows by number and name, and Agrigate fills them in when both are among its sources.
 
 ## The bus
 

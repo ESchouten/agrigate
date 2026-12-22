@@ -70,10 +70,9 @@ Json json(const Alarm& a) {
 
 Json json(const Milking& m) { return Json::object({{"kg", m.kg}, {"count", m.count}, {"failed", m.failed}}); }
 
-Json json(const Cleaning& c) {
-  return Json::object({{"schedule", c.schedule ? Json(*c.schedule) : Json()}, {"nextRun", known(c.nextRun)}, {"nextRunAt", timeJson(c.nextRunAt)}, {"route", known(c.route)},
-                       {"activity", known(c.activity)}, {"language", known(c.language)}, {"batteryVolt", c.batteryVolt}, {"asks", c.finishRoute ? Json("finishRoute") : Json()},
-                       {"routes", list(c.routes, [](const Route& r) { return Json::object({{"id", r.id}, {"name", known(r.name)}, {"runs", known(r.runs)}}); })}});
+Json json(const Driving& d) {
+  return Json::object({{"schedule", d.schedule ? Json(*d.schedule) : Json()}, {"nextRun", known(d.nextRun)}, {"nextRunAt", timeJson(d.nextRunAt)}, {"route", known(d.route)},
+                       {"routes", list(d.routes, [](const Route& r) { return Json::object({{"id", r.id}, {"name", known(r.name)}, {"runs", known(r.runs)}}); })}});
 }
 
 Json json(const Running& r) {
@@ -127,21 +126,20 @@ Machine machine(const Json& j) {
   read(kKind, j["kind"], m.kind);
   read(kState, j["state"], m.state);
   m.stateRaw = j["stateRaw"].str();
+  m.language = j["language"].str();
   m.stateSince = timeMs(j["stateSince"].str());
   m.lastVisit = timeMs(j["lastVisit"].str());
   for (const Json& a : j["alarms"].items()) m.alarms.push_back(alarm(a));
+  m.asks = j["asks"].str();
+  m.batteryVolt = j["batteryVolt"].number();
   if (const Json& k = j["milking"]; !k.isNull()) m.milking = Milking{k["kg"].number(), k["count"].number(), k["failed"].number()};
-  if (const Json& k = j["cleaning"]; !k.isNull()) {
-    Cleaning& c = m.cleaning.emplace();
-    c.schedule = yesNo(k["schedule"]);
-    c.nextRun = k["nextRun"].str();
-    c.nextRunAt = timeMs(k["nextRunAt"].str());
-    c.route = k["route"].str();
-    c.activity = k["activity"].str();
-    c.language = k["language"].str();
-    c.batteryVolt = k["batteryVolt"].number();
-    c.finishRoute = k["asks"].str() == "finishRoute";
-    for (const Json& r : k["routes"].items()) c.routes.push_back({r["id"].str(), r["name"].str(), r["runs"].str()});
+  if (const Json& k = j["driving"]; !k.isNull()) {
+    Driving& d = m.driving.emplace();
+    d.schedule = yesNo(k["schedule"]);
+    d.nextRun = k["nextRun"].str();
+    d.nextRunAt = timeMs(k["nextRunAt"].str());
+    d.route = k["route"].str();
+    for (const Json& r : k["routes"].items()) d.routes.push_back({r["id"].str(), r["name"].str(), r["runs"].str()});
   }
   for (const Json& word : j["can"].items()) m.can.push_back(word.str());
   if (const Json& k = j["running"]; !k.isNull()) {

@@ -46,7 +46,7 @@ class Robot(Bench):
 
 
 def test_listed():
-    assert {"id": "astronaut", "name": "Lely Astronaut", "reads": ["presence"], "over": "udp", "port": 6000, "address": "required", "login": "none", "setup": False, "bluetooth": None} in drivers()
+    assert {"id": "astronaut", "name": "Lely Astronaut", "reads": ["presence"], "over": "udp", "port": 6000, "address": "required", "login": "none", "machine": "milkingRobot", "setup": False, "bluetooth": None} in drivers()
 
 
 def test_where_it_is_reached():
@@ -73,7 +73,7 @@ def test_goodbye():
 def test_the_robot_is_a_machine_before_it_says_anything():
     r = Robot()
     box, source = r.box(T0), r.source()
-    assert (box["id"], box["name"], box["kind"], box["identifies"], box["online"], box["animal"]) == (ADDRESS, ADDRESS, "milkingRobot", True, False, None)
+    assert (box["id"], box["name"], box["kind"], box["identifies"], box["online"], box["animal"]) == ("astronaut", "Lely Astronaut", "milkingRobot", True, False, None)
     assert (source["online"], source["error"], source["message"]) == (False, "unreachable", "no message from " + ADDRESS)
 
 
@@ -84,7 +84,7 @@ def test_a_cow_is_identified():
     assert box["online"] and ms(box["updated"]) == T0 + 10 and r.source()["error"] is None
     animal = box["animal"]
     assert (animal["number"], animal["name"], animal["responder"], ms(animal["since"])) == ("15", "DINA 1", "1000015", T0 + 10)
-    assert r.events() == [("identified", ADDRESS, "15", T0 + 10)]
+    assert r.events() == [("identified", "astronaut", "15", T0 + 10)]
 
 
 def test_names_beyond_ascii():
@@ -143,7 +143,7 @@ def test_milking_and_visit_end():
     r.hear(visit_end(0), T0 + 430000)            # the robot's second word for the same end: not an event
     box = r.box(T0 + 431000)
     assert box["visitSince"] is None and box["state"] == "unknown"
-    assert r.events() == [("identified", ADDRESS, "15", T0 + 1000), ("visitStarted", ADDRESS, "15", T0 + 40000), ("visitEnded", ADDRESS, "15", T0 + 400000)]
+    assert r.events() == [("identified", "astronaut", "15", T0 + 1000), ("visitStarted", "astronaut", "15", T0 + 40000), ("visitEnded", "astronaut", "15", T0 + 400000)]
 
 
 def test_a_cow_walking_past_does_not_take_the_box():

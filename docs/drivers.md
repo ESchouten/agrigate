@@ -122,6 +122,6 @@ What a robot of another make should do as well:
 
 - The schedule is noted at the connection and put back when it is let go, unless the user changed it.
 - A route's button while a route runs is a safety stop. What the robot asks a person ("finish the
-  route?") is shown (`cleaning.asks`), and only ever answered with what a person chose.
+  route?") is shown (`asks`), and only ever answered with what a person chose.
 - Nothing is pressed that the display does not confirm; a command that is refused did nothing.
 - A key that is held comes up by itself when whoever holds it is gone.

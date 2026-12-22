@@ -38,12 +38,12 @@ everything about one make; the program around the core only carries the bytes.
 
 | Folder | What |
 |---|---|
-| `api/` | The API's description, and the check that holds an answer against it |
+| `api/` | The API's description, and what holds it to that: an answer (`check.py`), and the next version (`stable.txt`) |
 | `core/` | The core: `agrigate.h` (a farm: its API and the host's side) on `src/`, and `jni/`, its way into Kotlin |
 | `drivers/` | One folder per robot type or server software: everything specific to it |
 | `native/` | The app: shared Kotlin, Compose for Android, desktop and web, SwiftUI for iOS ([README](native/README.md)) |
 | `firmware/` | The manure robot's buttons (PlatformIO) |
-| `python/` | The Python library, the command line `agrigate` and the farm service, for a computer without a screen |
+| `python/` | The Python library and the command line `agrigate`, for scripts |
 | `docs/` | The guides, and `install/`, the buttons' browser installer |
 | `tools/` | Build secrets, and the last version of Agrigate Farm, which the app replaced |
 
@@ -63,7 +63,7 @@ Without build secrets everything builds and the tests pass, but a real robot may
 ```bash
 pip install -e python pyyaml jsonschema cryptography
 for t in drivers/*/tests/test_*.py; do python3 $t; done   # each driver against its simulated robot or server
-for t in tests/test_*.py; do python3 $t; done             # farms, the farm service, the command line, the buttons
+for t in tests/test_*.py; do python3 $t; done             # farms, the command line, the buttons
 cd native && ./gradlew :shared:jvmTest :composeApp:jvmTest   # the app: what it does, and its screens
 ```
 

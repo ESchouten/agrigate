@@ -5,6 +5,7 @@ package com.eschouten.agrigate.ui
 
 import com.eschouten.agrigate.api.Driver
 import com.eschouten.agrigate.api.FarmError
+import com.eschouten.agrigate.api.MachineKind
 import com.eschouten.agrigate.api.Running
 import com.eschouten.agrigate.api.about
 import com.eschouten.agrigate.api.animals
@@ -46,7 +47,7 @@ internal enum class ConnectStep { Kind, Find, Details, Here, Background }
 
 /** [known]: the draft is a connection there is already, that gets another device. [work]: the search or the try that runs. */
 internal data class Connecting(
-  val step: ConnectStep, val draft: Connection = Connection(), val known: Boolean = false, val work: Job? = null,
+  val step: ConnectStep, val draft: Connection = Connection("", ""), val same: String? = null, val known: Boolean = false, val work: Job? = null,
   val searched: Boolean = false, val found: List<Found> = emptyList(), val trouble: String? = null,
   val seen: Running? = null, val outcome: Outcome? = null, val said: String = "",
   /** Instead of the draft: this computer's own programs. [findsThem]: where they are is not asked. */
@@ -159,7 +160,7 @@ private fun Shell.attempt() = work {
         else -> trial.refresh().also { if (it.ok) said = trial.using(null) { farm -> tr.foundThere(trial.state.value.machines.size, farm.animals().size) } }
       }
       val learned = trial.state.value.settings.connection(draft.id) ?: draft
-      if (draft.driver == ROBOT && outcome.ok) said = when (trial.state.value.machine(draft.id)?.cleaning?.schedule) { true -> tr.readyScheduleOn; false -> tr.readyScheduleOff; null -> tr.ready }
+      if (draft.driver == ROBOT && outcome.ok) said = when (trial.state.value.machine(draft.id)?.driving?.schedule) { true -> tr.readyScheduleOn; false -> tr.readyScheduleOff; null -> tr.ready }
       connecting { copy(draft = learned, outcome = outcome, said = said) }
     } finally {
       following.cancel()
@@ -212,7 +213,7 @@ private fun Shell.finish() {
   val first = !app.state.value.settings.onboarded
   scope.launch {
     app.change { s ->
-      val with = if (web) s.copy(code = draft.password) else added.fold(s) { all, one -> all.with(one) }
+      val with = if (web) s.copy(code = draft.password) else added.fold(s) { all, one -> all.with(one) }.let { if (c.here.isEmpty()) it.joined(draft.id, c.same) else it }
       (if (c.step == ConnectStep.Background) with.copy(alwaysOn = c.alwaysOn).serve(c.serving) else with).copy(onboarded = true)
     }
     home()
@@ -222,14 +223,14 @@ private fun Shell.finish() {
 
 /** What a driver is, also when the farm did not say yet. */
 internal fun FarmState.driver(id: String): Driver = drivers.firstOrNull { it.id == id } ?: when (id) {
-  ROBOT -> Driver(id, id, over = "bluetooth", address = "optional", login = "pin")
+  ROBOT -> Driver(id, id, over = "bluetooth", address = "optional", login = "pin", machine = MachineKind.ManureRobot)
   ANOTHER -> Driver(id, APP_NAME, over = "http", address = "required", login = "token")
   else -> Driver(id, id, over = "http", address = "required", login = "userOrKey")
 }
 
 internal fun kindOf(d: Driver): Pair<Glyph, String> = when {
   d.id == ANOTHER -> Glyph.Computer to tr.kindAnother
-  d.over == "bluetooth" -> Glyph.Robot to tr.kindBluetooth
+  d.over == "bluetooth" -> Glyph.Robot to tr.overBluetooth(d.machine ?: MachineKind.Unknown)
   d.over == "http" -> Glyph.Server to tr.kindServer
   d.over == "udp" -> Glyph.Milk to tr.kindLive
   else -> Glyph.Computer to tr.kindHere
@@ -262,7 +263,7 @@ private fun Shell.kindPage(s: FarmState): Page {
   fun row(d: Driver): Row {
     val (glyph, what) = kindOf(d)
     return Row(d.id, if (d.id == ANOTHER) tr.anotherAgrigate else d.name, what, glyph = glyph, testId = "connect-kind-${d.id}") {
-      connecting { copy(draft = if (draft.driver == d.id) draft else Connection(driver = d.id), here = emptyList()) }
+      connecting { (if (draft.driver == d.id) this else copy(draft = Connection(s.settings.newId(d.id), d.id), same = null)).copy(here = emptyList()) }
       step(if (d.over == "bluetooth") ConnectStep.Find else ConnectStep.Details)
       if (d.over == "bluetooth") search()
     }
@@ -272,7 +273,7 @@ private fun Shell.kindPage(s: FarmState): Page {
     "here", missing.joinToString(", ") { it.name }, "${tr.thisComputer}: ${missing.joinToString(", ") { tr.hereTitle(it.herd).lowercase() }}",
     glyph = Glyph.Computer, testId = "connect-kind-here",
   ) {
-    connecting { copy(here = here.ifEmpty { missing.map { Part(Connection(driver = it.id)) } }) }
+    connecting { copy(here = here.ifEmpty { missing.map { Part(Connection(s.settings.newId(it.id), it.id)) } }) }
     step(ConnectStep.Here)
   }
   val (others, farms) = elsewhere.partition { it.id == ANOTHER }
@@ -322,6 +323,7 @@ private fun Shell.detailsPage(s: FarmState, c: Connecting): Page {
     if (!web && !near) add(Field("address", tr.address, c.draft.address, Field.Kind.Address, addressHint(driver), addressHelp(driver)) { text -> draft { copy(address = text) } })
     if (driver.login.startsWith("user")) add(Field("user", tr.user, c.draft.user, help = if (driver.login == "userOrKey") tr.userOrKeyHelp else "") { text -> draft { copy(user = text) } })
     if (driver.login != "none") add(Field(if (near) "pin" else "password", passwordLabel(driver), c.draft.password, passwordKind(driver), help = when { near -> tr.btPinHelp; web -> tr.codeHelp; driver.login == "token" -> tr.tokenHelp; else -> "" }) { text -> draft { copy(password = text) } })
+    sameMachine(s, driver, c.same) { other -> connecting { copy(same = other) } }?.let { add(Rows("", listOf(it))) }
     if (c.busy) add(if (near) underway(c.seen) else Underway(tr.connecting + "...", 0.5f, emptyList()))
     c.outcome?.let { o ->
       add(if (o.ok) Note(Glyph.Check, c.said.ifEmpty { tr.ready }, Tone.Ok, tr.connectedWith(c.draft.device?.name?.ifEmpty { null } ?: c.draft.name.ifEmpty { if (near) "" else driver.name }), "connect-result")
@@ -396,7 +398,7 @@ private fun Shell.backgroundPage(s: FarmState, c: Connecting): Page {
 private fun Shell.needRights(s: FarmState, c: Connecting) = c.here.any { it.on && app.host.needsAdministrator(s.driver(it.connection.driver).over) }
 private fun administratorNote() = Note(Glyph.Lock, tr.administratorHelp(APP_NAME), testId = "connect-administrator")
 
-internal fun addressHint(d: Driver) = if (d.id == ANOTHER) "agrigate-clean-1a2b.local" else if (d.here) "" else "192.168.1.10"
+internal fun addressHint(d: Driver) = if (d.id == ANOTHER) "agrigate-1a2b.local" else if (d.here) "" else "192.168.1.10"
 internal fun addressHelp(d: Driver) = when {
   d.id == ANOTHER -> tr.anotherHelp
   d.over == "file" -> tr.fileAddressHelp

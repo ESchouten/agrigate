@@ -486,6 +486,7 @@ class Tr(val code: String) {
     "Alleen programma's op deze computer kunnen verbinden, met $address. Stel een toegangscode in om ook je telefoon en andere computers te laten verbinden.",
     "Only programs on this computer can connect, to $address. Set an access code to let your phone and other computers connect too.",
   )
+  val setupHere: String get() = t("Dat kan alleen op de computer zelf: agrigate setup.", "That is done on the computer itself: agrigate setup.")
   val onlyHere: String get() = t("Zonder toegangscode kan alleen deze computer zelf verbinden.", "Without an access code only this computer itself can connect.")
   val apiPortHelp: String get() = t("Een getal van 1024 tot 65535", "A number from 1024 to 65535")
 
@@ -615,7 +616,7 @@ class Tr(val code: String) {
   val groupManure: String get() = t("Mest", "Manure")
   val groupMilking: String get() = t("Melken en veestapel", "Milking and herd")
   val groupElsewhere: String get() = t("Al ingesteld op een ander apparaat", "Already set up on another device")
-  val kindBluetooth: String get() = t("Mestrobot, via Bluetooth", "Manure robot, over Bluetooth")
+  fun overBluetooth(kind: MachineKind): String = kind(kind) + t(", via Bluetooth", ", over Bluetooth")
   val kindServer: String get() = t("De server van je bedrijf: melkrobots en veestapel", "Your farm's server: milking robots and herd")
   val kindLive: String get() = t("Melkrobot: welke koe er nu in staat", "Milking robot: which cow is in it now")
   val kindHere: String get() = t("Op de computer van de melkstal zelf", "On the milking parlour's own computer")
@@ -652,10 +653,12 @@ class Tr(val code: String) {
     "Your phone and other programs, such as a camera, can connect. The address and code are in Settings.",
   )
   fun administratorHelp(app: String): String = t(
-    "Windows staat dit alleen een beheerder toe. $app start daarom opnieuw, en Windows vraagt dan om je toestemming.",
-    "Windows only allows this for an administrator. $app therefore restarts, and Windows asks for your permission.",
+    "Windows staat deze verbindingen alleen een beheerder toe. $app start daarom opnieuw, en Windows vraagt dan om je toestemming.",
+    "Windows only allows these connections for an administrator. $app therefore restarts, and Windows asks for your permission.",
   )
   val saveAndRestart: String get() = t("Opslaan en opnieuw starten", "Save and restart")
+  val sameMachine: String get() = t("Zelfde machine als", "Same machine as")
+  val noOther: String get() = t("Geen andere", "No other")
   val dataTitle: String get() = t("Gegevens van deze verbinding", "Data from this connection")
   val dataHelp: String get() = t(
     "Geeft een andere verbinding dezelfde gegevens, zet ze dan bij één van de twee uit.",

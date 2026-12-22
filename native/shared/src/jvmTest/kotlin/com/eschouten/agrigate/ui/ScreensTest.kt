@@ -252,11 +252,11 @@ class ScreensTest {
   }
 
   @Test fun theFarmWithAHerd() = start("setup=done farm=on") {
-    val home = page("home") { has("row-animals") && has("machine-server/101") }
+    val home = page("home") { has("row-animals") && has("machine-server.101") }
     assertEquals(listOf("4", "20", "1"), home.header!!.facts.map { it.value })   // machines, animals, one alarm
-    assertEquals("Milking · 104 Bertha 12 · 4 min", home.row("machine-server/101").subtitle)
-    assertEquals(Tone.Error, home.row("machine-server/103").tone)
-    home.row("machine-server/101").press()
+    assertEquals("Milking · 104 Bertha 12 · 4 min", home.row("machine-server.101").subtitle)
+    assertEquals(Tone.Error, home.row("machine-server.103").tone)
+    home.row("machine-server.101").press()
     val robot = page("machine") { has("animal-104") }
     assertEquals(listOf("158", "1812 kg", "3"), robot.header!!.facts.map { it.value })
     robot.row("animal-104").press()
@@ -271,6 +271,27 @@ class ScreensTest {
     shell.back()
     page("home").row("row-animals").press()
     page("animals") { rows.size == 20 }   // the search is over
+  }
+
+  /** One of the server's robots, reached itself too: they are one machine once the farmer says so. */
+  @Test fun theSameMachineTwice() = start("setup=done farm=on") {
+    page("home") { has("machine-server.101") }.press("home-settings")
+    page("settings").row("row-add").press()
+    page("connect-kind") { has("connect-kind-astronaut") }.row("connect-kind-astronaut").press()
+    page("connect-details").type("field-address", "10.4.1.101")
+    page("connect-details") { has("row-same") }.row("row-same").press()
+    val which = dialog<Choices>()
+    assertEquals(listOf("No other", "Robot 1", "Robot 2", "Robot 3"), which.choices.map { it.label })
+    which.choices[2].tap()
+    page("connect-details") { row("row-same").subtitle == "Robot 2" }.press("connect-later")
+    val settings = withTimeout(10_000) { shell.app.state.first { it.settings.same.isNotEmpty() } }.settings
+    val (robot, same) = settings.same.entries.single()
+    assertEquals("astronaut" to "server.102", settings.connection(robot)!!.driver to same)
+    page("home").press("home-settings")
+    page("settings") { has("row-connection-$robot") }.row("row-connection-$robot").press()
+    page("connection").row("row-same").press()
+    dialog<Choices>().choices.first().tap()
+    withTimeout(10_000) { shell.app.state.first { it.settings.same.isEmpty() } }
   }
 
   /** The web page has only its computer's farm, and that computer's access code. */

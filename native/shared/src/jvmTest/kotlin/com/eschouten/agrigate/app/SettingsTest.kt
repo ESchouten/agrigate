@@ -45,7 +45,7 @@ class SettingsTest {
     val s = AppSettings.load(store)
     assertEquals(listOf("bb", "aa"), s.connections.map { it.id })   // the one in use first; the one that was never found is gone
     val (far, near) = s.connections
-    assertEquals(Triple(ANOTHER, "agrigate-clean-1a2b.local", "1111"), Triple(far.driver, far.address, far.password))
+    assertEquals(Triple(ANOTHER, "agrigate-1a2b.local", "1111"), Triple(far.driver, far.address, far.password))
     assertEquals(Triple(ROBOT, "00:12:FF:51:4D:00", "4321"), Triple(near.driver, near.address, near.password))
     assertEquals("Stal 1", near.name)
     assertEquals(Device("schouten", "classic"), near.device)
@@ -58,6 +58,15 @@ class SettingsTest {
     assertTrue(s.onboarded && s.serving)
     assertEquals(8090 to "1111", s.port to s.code)   // who had the PIN of the robot in use gets in as before
     assertEquals(s, AppSettings.load(store))   // kept in the new way
+  }
+
+  @Test fun aConnectionThatGoesTakesWhatItsMachinesWereAlong() {
+    val farm = AppSettings(listOf(Connection("server", "t4c"), Connection("box", "astronaut"), Connection("other", "astronaut")))
+      .joined("box", "server.101").joined("other", "server.10.4")
+    assertEquals(Json.parseToJsonElement("""{"box": "server.101", "other": "server.10.4"}"""), Json.parseToJsonElement(farm.core("2.0")).jsonObject["same"])
+    assertEquals(mapOf("other" to "server.10.4"), farm.without("box").same)
+    assertEquals(emptyMap(), farm.without("server").same)
+    assertEquals(mapOf("box" to "server.101"), farm.joined("other", null).same)
   }
 
   @Test fun nothingKeptIsANewApp() = assertEquals(AppSettings(), AppSettings.load(MemoryStore()))

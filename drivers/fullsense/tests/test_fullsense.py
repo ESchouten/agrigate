@@ -108,7 +108,7 @@ def read(server):
 
 
 def test_driver_is_listed():
-    assert {"id": "fullsense", "name": "Fullwood FULLSENSE", "reads": ["machines", "animals", "presence"], "over": "http", "port": 12080, "address": "required", "login": "user", "setup": True, "bluetooth": None} in drivers()
+    assert {"id": "fullsense", "name": "Fullwood FULLSENSE", "reads": ["machines", "animals", "presence"], "over": "http", "port": 12080, "address": "required", "login": "user", "machine": None, "setup": True, "bluetooth": None} in drivers()
     assert [d["id"] for d in drivers() if d["setup"]] == ["fullsense"]
 
 
@@ -271,7 +271,7 @@ def test_a_milking_done_between_two_reads():
     farm.routes["GET /api/Milking/GetMilkRecording?id=m-3"] = recording(7, "ROOS", now - 600, finished=True)
     with Farm([source(farm, read=["presence"])]) as f:
         f.refresh()
-        assert [(e["kind"], e["machine"]["id"][:8]) for e in f.events()["events"]] == [("identified", "00000002"), ("visitStarted", "00000002"), ("visitEnded", "00000002")]
+        assert [(e["kind"], e["machine"]["id"].removeprefix("fullsense.")[:8]) for e in f.events()["events"]] == [("identified", "00000002"), ("visitStarted", "00000002"), ("visitEnded", "00000002")]
 
 
 class Hub:
@@ -343,7 +343,7 @@ def test_the_server_tells_which_cow_is_let_go():
         until(lambda: sum(k == "visitEnded" for k, _ in kinds(f)) == 3)
         assert [e for e in kinds(f) if e[0] != "identified"] == [
             ("visitStarted", "15"), ("visitEnded", "15"), ("visitEnded", None), ("visitStarted", "15"), ("visitEnded", "15")]
-        assert {e["machine"]["id"][:8] for e in f.events()["events"]} == {"00000001"}
+        assert {e["machine"]["id"].removeprefix("fullsense.")[:8] for e in f.events()["events"]} == {"00000001"}
         assert len(farm.asked) == asked   # all of it without a question
     assert hub.got == ['{"protocol":"json","version":1}\x1e'] and hub.opened == 1
 

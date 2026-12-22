@@ -39,7 +39,7 @@ std::function<void()> makeRoom = [] {};
 std::function<void()> quiet = [] {};
 
 static const uint32_t kClassicSearchMs = 8000;   // an inquiry takes about 10 s in full
-static const char kName[] = "agrigate-clean";
+static const char kName[] = "agrigate";
 
 static BluetoothSerial spp;
 static bool sppStarted = false;

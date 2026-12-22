@@ -1,6 +1,6 @@
-// The desktop app shares its farm: the API (api/openapi.yaml) and, at the same address in a browser,
-// the web page, which is the app itself (composeApp's wasmJs build, in the desktop app's resources) on
-// that API. The JDK's own HTTP server, and http://agrigate-clean-1a2b.local:<port> by mDNS (JmDNS),
+// The app on a computer shares its farm: the API (api/openapi.yaml) and, at the same address in a browser,
+// the web page, which is the app itself (composeApp's wasmJs build, in this app's resources) on
+// that API. The JDK's own HTTP server, and http://agrigate-1a2b.local:<port> by mDNS (JmDNS),
 // because many networks do not resolve a computer's own name. The name is fixed per computer (the end
 // of its network address), so two devices never swap names.
 package com.eschouten.agrigate.api
@@ -15,6 +15,7 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.ktor.http.encodeURLParameter
 import java.io.File
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -23,69 +24,46 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceInfo
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
-/** [page]: the web page's files, by default from the app's resources (compose.application.resources.dir). */
+/** Answers what the farm answers ([call]) on [port] (0: any free one) until it is closed, to who knows the [code];
+ *  without one only to this computer. [page]: the web page's files, by default from the app's resources. */
 class ApiServer(
-  private val shell: Shell,
+  port: Int,
+  private val code: String,
   private val page: File? = System.getProperty("compose.application.resources.dir")?.let { File(it, "web") },
   private val now: () -> Long = System::currentTimeMillis,
-) {
-  private val app = shell.app
-  private var server: HttpServer? = null
+  private val call: suspend (method: String, path: String, body: String) -> Answer,
+) : AutoCloseable {
+  private val server = HttpServer.create(if (code.isEmpty()) InetSocketAddress(InetAddress.getLoopbackAddress(), port) else InetSocketAddress(port), 0)
   private var mdns: JmDNS? = null
-  private var name = ""   // how a phone reaches this computer, "agrigate-clean-1a2b.local:8080"
-  private var address = ""
+  val port: Int get() = server.address.port
+  val served: Served
 
-  /** Runs and stops with the settings, for as long as [scope] lives. */
-  fun follow(scope: CoroutineScope) = scope.launch {
-    var now: Pair<Int, Boolean>? = null   // what it runs on
-    app.state.map { it.settings }.distinctUntilChangedBy { Triple(it.serving, it.port, it.code) }.collect { s ->
-      val want = if (s.serving) s.port to s.code.isEmpty() else null
-      if (want != now) {
-        stop()
-        if (s.serving) start(s.port) else shell.served(Served())
-        now = want
-      }
-      if (server != null) shell.served(Served(address, if (s.code.isEmpty()) null else qr("agrigate-clean://add?via=${name.encodeURLParameter()}&pin=${s.code.encodeURLParameter()}")))
-    }
+  init {
+    server.createContext("/") { it.use(::answer) }
+    server.executor = Executors.newCachedThreadPool { work -> Thread(work, "api").apply { isDaemon = true } }   // most calls wait for news
+    server.start()
+    served = if (code.isEmpty()) Served("http://localhost:${this.port}") else shared()
   }
 
-  /** Serves on [port] (0: any free one); the port it got. Without an access code only for this computer. */
-  fun start(port: Int): Int {
-    val here = app.state.value.settings.code.isEmpty()
-    val s = try {
-      HttpServer.create(if (here) InetSocketAddress(InetAddress.getLoopbackAddress(), port) else InetSocketAddress(port), 0)
-    } catch (e: Exception) {
-      shell.served(Served(error = e.message ?: e.toString()))
-      return 0
-    }
-    s.createContext("/") { it.use(::answer) }
-    s.executor = Executors.newCachedThreadPool { work -> Thread(work, "api").apply { isDaemon = true } }   // most calls wait for news
-    s.start()
-    server = s
-    val got = s.address.port
-    if (here) return got.also { address = "http://localhost:$it" }
+  /** Says on the network that it is here; how others get to it. */
+  private fun shared(): Served {
     val lan = lan()
     val host = hostName(lan?.first)
     mdns = runCatching {
-      JmDNS.create(lan?.second, host).also { it.registerService(ServiceInfo.create("_http._tcp.local.", host, got, "path=/api")) }
+      JmDNS.create(lan?.second, host).also { it.registerService(ServiceInfo.create("_http._tcp.local.", host, port, "path=/api")) }
     }.getOrNull()
     val names = listOfNotNull("$host.local".takeIf { mdns != null }, lan?.second?.hostAddress).ifEmpty { listOf("localhost") }
-    name = "${names.first()}:$got"
-    address = names.joinToString(" / ") { "http://$it:$got" }
-    return got
+    val via = "${names.first()}:$port"
+    return Served(names.joinToString(" / ") { "http://$it:$port" }, qr("agrigate://add?via=${via.encodeURLParameter()}&pin=${code.encodeURLParameter()}"))
   }
 
-  fun stop() {
+  override fun close() {
     mdns?.let { m -> runCatching { m.unregisterAllServices(); m.close() } }
-    mdns = null
-    server?.stop(0)
-    server = null
+    server.stop(0)
   }
 
   private fun answer(ex: HttpExchange) {
@@ -95,7 +73,8 @@ class ApiServer(
     val answer = when {
       file != null -> null
       !api -> refused(404, "notFound", "nothing at $path")
-      else -> refusal(ex) ?: runBlocking { app.call(ex.requestMethod, ex.requestURI.toString(), ex.requestBody.readBytes().decodeToString()) }
+      path.endsWith("/setup") -> refused(403, "forbidden", tr.setupHere)
+      else -> refusal(ex) ?: runBlocking { call(ex.requestMethod, ex.requestURI.toString(), ex.requestBody.readBytes().decodeToString()) }
     }
     val body = file?.readBytes() ?: answer!!.body.toByteArray()
     ex.responseHeaders.add("Content-Type", file?.let { TYPES[it.extension] ?: "application/octet-stream" } ?: "application/json")
@@ -109,7 +88,6 @@ class ApiServer(
 
   /** Not without the access code, and a few wrong ones close it for a minute: that code is short. */
   @Synchronized private fun refusal(ex: HttpExchange): Answer? {
-    val code = app.state.value.settings.code
     if (code.isEmpty()) return if (fromHere(ex)) null else refused(401, "unauthorized", tr.onlyHere)
     if (now() < closedUntil) return refused(429, "unauthorized", tr.tooManyTries)
     val given = ex.requestHeaders.getFirst("Authorization").orEmpty().removePrefix("Bearer ").trim()
@@ -148,10 +126,23 @@ class ApiServer(
       .flatMap { n -> n.inetAddresses.toList().map { n to it } }
       .firstOrNull { (_, a) -> a is Inet4Address && a.isSiteLocalAddress }
 
-    /** "agrigate-clean-1a2b": the end of the network address, like the buttons. */
+    /** "agrigate-1a2b": the end of the network address, like the buttons. */
     fun hostName(n: NetworkInterface?): String {
-      val mac = runCatching { n?.hardwareAddress }.getOrNull()?.takeIf { it.size >= 2 } ?: return "agrigate-clean"
-      return "agrigate-clean-%02x%02x".format(mac[mac.size - 2], mac[mac.size - 1])
+      val mac = runCatching { n?.hardwareAddress }.getOrNull()?.takeIf { it.size >= 2 } ?: return "agrigate"
+      return "agrigate-%02x%02x".format(mac[mac.size - 2], mac[mac.size - 1])
     }
+  }
+}
+
+/** Serves the app's farm as its settings say. */
+suspend fun Shell.share() {
+  var server: ApiServer? = null
+  app.state.map { it.settings }.distinctUntilChangedBy { Triple(it.serving, it.port, it.code) }.collect { s ->
+    server?.close()
+    server = null
+    served(
+      if (!s.serving) Served()
+      else try { ApiServer(s.port, s.code, call = app::call).also { server = it }.served } catch (e: IOException) { Served(error = e.message ?: e.toString()) },
+    )
   }
 }

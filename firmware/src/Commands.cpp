@@ -14,7 +14,6 @@
 #include "Screens.h"
 
 using agrigate::Answer;
-using agrigate::Cleaning;
 using agrigate::Ended;
 using agrigate::Json;
 using agrigate::Running;
@@ -25,7 +24,14 @@ static constexpr uint32_t kIdleMs = 120000;   // a question or driving by hand i
 
 static bool starts(const std::string& what, const char* with) { return what.rfind(with, 0) == 0; }
 
-static Cleaning cleaning() { return robot::seen().machine.cleaning.value_or(Cleaning()); }
+/** Whether to finish the route that was stopped. */
+static bool asks() { return !robot::seen().machine.asks.empty(); }
+
+/** Nothing as long as that was not seen. */
+static std::optional<bool> scheduled() {
+  const auto driving = robot::seen().machine.driving;
+  return driving ? driving->schedule : std::nullopt;
+}
 
 /** Something asked of the robot, and its answer once that is there. */
 class Asked {
@@ -199,9 +205,9 @@ static void tell(const Outcome& o) {
 /** After a stop the robot asks whether to finish the route: the person's answer goes to the robot as it is, and
  *  without one the question stays there: yes drives on. */
 static void finishRoute() {
-  if (!cleaning().finishRoute) return;
+  if (!asks()) return;
   screens::finishRoute();
-  for (const uint32_t t0 = millis(); millis() - t0 < kIdleMs && cleaning().finishRoute; delay(10)) {
+  for (const uint32_t t0 = millis(); millis() - t0 < kIdleMs && asks(); delay(10)) {
     const int pressed = buttons::pressedOn(t0);
     if (pressed == 1) return;
     if (pressed < 0) continue;
@@ -229,11 +235,11 @@ void answer() {
 }
 
 void schedule() {
-  if (!cleaning().schedule) {   // not seen yet: what there is to change
+  if (!scheduled()) {   // what there is to change
     const Outcome o = run("refresh");
     if (!o.good()) return tell(o);
   }
-  carryOut(cleaning().schedule.value_or(false) ? "schedule/off" : "schedule/on");
+  carryOut(scheduled().value_or(false) ? "schedule/off" : "schedule/on");
 }
 
 bool fromOutside() {

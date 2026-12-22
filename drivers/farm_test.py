@@ -37,9 +37,9 @@ class Bench:
     """A farm whose sources are driven by hand (core/agrigate.h, the host's side): what there is to do
     and what comes in, at the moment the test says (ms). A call without `source` is about the first."""
 
-    def __init__(self, *sources):
+    def __init__(self, *sources, **settings):
         error = ctypes.c_void_p()
-        self.farm = lib().agrigate_open(json.dumps({"sources": sources}).encode(), ctypes.byref(error))
+        self.farm = lib().agrigate_open(json.dumps({"sources": sources, **settings}).encode(), ctypes.byref(error))
         assert self.farm, taken(error.value)
 
     def tasks(self, t, source=0):

@@ -19,11 +19,11 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.check_call(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", there("key")])
     manifest = "# test\n"
     for board in BOARDS:
-        image = there(f"agrigate-clean-{board}-0.0.1.bin")
+        image = there(f"agrigate-{board}-0.0.1.bin")
         with open(image, "wb") as f:
             f.write(os.urandom(3000))
         manifest += subprocess.check_output([*SIGN, image, "--key", there("key"), "--board", board, "--version", "0.0.1", "--build", "7"], text=True)
-    assert "file=agrigate-clean-m5stack-core-0.0.1.bin" in manifest, manifest
+    assert "file=agrigate-m5stack-core-0.0.1.bin" in manifest, manifest
     with open(there("update.ini"), "w") as f:
         f.write(manifest)
     signer = subprocess.check_output([*SIGN, "--message", there("update.ini")], text=True)

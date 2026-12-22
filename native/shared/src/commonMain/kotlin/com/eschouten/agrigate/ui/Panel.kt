@@ -12,6 +12,7 @@ import com.eschouten.agrigate.api.sources
 import com.eschouten.agrigate.app.FarmState
 import com.eschouten.agrigate.app.ROBOT
 import com.eschouten.agrigate.app.said
+import com.eschouten.agrigate.app.sourceOf
 import com.eschouten.agrigate.texts.tr
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CompletableDeferred
@@ -79,7 +80,7 @@ private fun Shell.connectPanel(ref: String, byHand: Boolean) {
           val now = farm.panel(id(ref), ui.value.panel?.panel?.tag.orEmpty(), wait = 2)   // short: a phone that is gone does not keep it open
           panels { it.copy(panel = now) }
         } while (now.state != "closed")
-        farm.sources().firstOrNull { it.id == ref.substringBefore('/') }?.message
+        farm.sources().firstOrNull { it.id == sourceOf(ref) }?.message
       }
     } catch (e: FarmError) {
       e.message
@@ -161,7 +162,7 @@ internal fun Shell.panelView(s: FarmState, u: Ui, of: Screen.OfPanel): PanelView
   val connected = state.open != null && panel.open
   val connecting = state.open != null && !connected
   return PanelView(
-    if (byHand) tr.byHand else tr.panel, s.machine(ref)?.let { machineName(s, it) }.orEmpty(),
+    if (byHand) tr.byHand else tr.panel, s.machine(ref)?.name.orEmpty(),
     (panel.screen?.takeIf { connected } ?: "\n   ${if (connected) "" else if (connecting) s.machine(ref)?.running?.progress?.let { tr.syncing(it.toInt()) } ?: tr.connectingDots else tr.notConnected}").split('\n'),
     panel.highlighted?.trim()?.takeIf { connected }.orEmpty(), !connected,
     cells(if (byHand && panel.charger == null) panel.copy(manual = panel.manual ?: Panel.Manual()) else panel),

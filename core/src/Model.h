@@ -28,19 +28,16 @@ struct Milking {
   std::optional<double> kg, count, failed;
 };
 
-/** One of a manure robot's routes: [runs] is what it consists of, as the robot shows it ("1 2 3"). */
+/** One of its routes: [runs] is what it consists of, as the machine shows it ("1 2 3"). */
 struct Route {
   std::string id, name, runs;
 };
 
-/** What a manure robot shows of itself. */
-struct Cleaning {
-  std::optional<bool> schedule;   // whether it runs its routes by itself, on its own times
-  std::string nextRun, route, activity;   // [route]: the one that runs now
-  int64_t nextRunAt = 0;      // [nextRun], that is on the robot's own clock, as a time
-  std::string language;       // of its display, and so of those: "nl"
-  std::optional<double> batteryVolt;
-  bool finishRoute = false;   // it asks whether to finish the route that was stopped
+/** Of a machine that drives: its routes, and when it drives them by itself. */
+struct Driving {
+  std::optional<bool> schedule;   // whether it does, on its own times
+  std::string nextRun, route;     // [route]: the one that runs now
+  int64_t nextRunAt = 0;          // [nextRun], that is on the machine's own clock, as a time
   std::vector<Route> routes;
 };
 
@@ -61,15 +58,18 @@ struct Ended {
 };
 
 struct Machine {
-  std::string id;   // the source's own
+  std::string id;   // the source's own for it; the farm makes one of it that is the only one (Farm::view)
   std::string name, group;
   Kind kind = Kind::Unknown;
   State state = State::Unknown;
-  std::string stateRaw;   // as the source gives it
+  std::string stateRaw;   // as the source gives it, or the machine shows it
+  std::string language;   // of its display: "nl"
   int64_t stateSince = 0, lastVisit = 0;
   std::vector<Alarm> alarms;
+  std::string asks;       // a person, in the API's word: "finishRoute", whether to finish the route that was stopped
+  std::optional<double> batteryVolt;
   std::optional<Milking> milking;
-  std::optional<Cleaning> cleaning;
+  std::optional<Driving> driving;
 
   /** What it can be told to do (the API's words); none: it is only read. */
   std::vector<std::string> can;
@@ -123,7 +123,7 @@ const char* name(Kind k);
 const char* name(State s);
 Json json(const Alarm& a);
 Json json(const Milking& m);
-Json json(const Cleaning& c);
+Json json(const Driving& d);
 Json json(const Running& r);
 Json json(const Ended& e);
 /** Without her lists of events ([lists] false) as a machine or an event names her. */
