@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Everything there is to draw: a [page], or one of the screens with a drawing of its own. */
 data class Display(
@@ -150,11 +152,15 @@ class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = 
 
   // ---- the app around it ----
 
-  /** The app's screens are there to see, or not. */
-  suspend fun front(on: Boolean) {
-    if (!on) pausePanel()
-    app.front(on)
-    if (on) resumePanel()
+  private val turns = Mutex()
+
+  /** The app's screens are there to see, or not: in the order it is told. */
+  fun front(on: Boolean): Job = scope.launch {
+    turns.withLock {
+      if (!on) pausePanel()
+      app.front(on)
+      if (on) resumePanel()
+    }
   }
 
   fun close() = scope.cancel()

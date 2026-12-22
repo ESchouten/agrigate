@@ -27,7 +27,7 @@ internal fun Shell.settingsPage(s: FarmState, u: Ui, now: Long): Page {
     if (platform.hasWidgets) add(Rows(tr.widgets, listOf(Row("widgets", tr.routesOnHome, if (platform == Platform.Ios) tr.widgetHelpIos(APP_NAME) else tr.widgetHelpAndroid(APP_NAME), glyph = Glyph.Widgets))))
     if (platform == Platform.Desktop) {
       add(Rows(tr.webApi, listOf(
-        Row("api", tr.webApi, if (settings.serving) tr.on else tr.off, glyph = Glyph.Phone, on = settings.serving, switch = { on -> serve(on) }),
+        Row("api", tr.webApi, if (settings.serving) tr.on else tr.off, glyph = Glyph.Phone, on = settings.serving, flip = { on -> serve(on) }),
         Row("api-port", tr.apiPort, "${settings.port}", glyph = Glyph.Dialpad) { askPort(s) }, Row("api-code", tr.accessCode, settings.code.ifEmpty { tr.noCode }, glyph = Glyph.Lock) { askCode(s) },
       ), footer = when {
         !settings.serving -> tr.apiHelp
@@ -126,7 +126,7 @@ private fun Shell.routes(s: FarmState, c: Connection, m: Machine, busy: Boolean)
     Row(
       "route-${r.id}", s.routeTitle(ref, r.id),
       listOfNotNull(if (named) tr.routeTapToChange(r.id) else tr.tapToName, r.runs?.let { if (it.isBlank()) tr.routeEmpty else tr.routeParts(it) }).joinToString(" · "),
-      badge = r.id, muted = r.id in c.hidden, on = r.id !in c.hidden, switch = { on -> edit(c.id) { it.copy(hidden = if (on) it.hidden - r.id else it.hidden + r.id) } },
+      badge = r.id, muted = r.id in c.hidden, on = r.id !in c.hidden, flip = { on -> edit(c.id) { it.copy(hidden = if (on) it.hidden - r.id else it.hidden + r.id) } },
     ) { askText(tr.routeNameTitle(r.id), c.routes[r.id].orEmpty(), hint = tr.routeNameHint) { text -> edit(c.id) { it.copy(routes = if (text.isEmpty()) it.routes - r.id else it.routes + (r.id to text)) } } }
   } + listOfNotNull(
     if (m.can("routes")) Row("read-routes", tr.readRoutes, tr.readRoutesSub, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { tell(ref, "routes/read") } else null,

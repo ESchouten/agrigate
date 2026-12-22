@@ -5,6 +5,7 @@ import SwiftUI
 extension Glyph {
   var symbol: String {
     switch self {
+    case .app, .play: return "play.fill"
     case .check: return "checkmark"
     case .stop: return "stop.fill"
     case .science: return "flask"
@@ -28,10 +29,18 @@ extension Glyph {
     case .delete_: return "trash"
     case .dialpad: return "circle.grid.3x3"
     case .phone: return "iphone"
-    case .play: return "play.fill"
+    case .computer: return "desktopcomputer"
+    case .server: return "server.rack"
     case .refresh: return "arrow.clockwise"
     case .forward: return "arrow.up"
     case .backward: return "arrow.down"
+    case .settings: return "gearshape"
+    case .search: return "magnifyingglass"
+    case .animal: return "pawprint"
+    case .milk: return "drop"
+    case .gate: return "arrow.triangle.branch"
+    case .alarm: return "exclamationmark.triangle"
+    case .close: return "xmark"
     default: return "questionmark"
     }
   }

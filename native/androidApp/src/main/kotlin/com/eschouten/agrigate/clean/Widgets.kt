@@ -26,12 +26,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.eschouten.agrigate.clean.app.PrefsStore
-import com.eschouten.agrigate.clean.app.Settings
-import com.eschouten.agrigate.clean.app.WidgetBar
-import com.eschouten.agrigate.clean.app.WidgetBridge
-import com.eschouten.agrigate.clean.app.WidgetNotice
-import com.eschouten.agrigate.clean.texts.tr
+import com.eschouten.agrigate.app.AppSettings
+import com.eschouten.agrigate.app.PrefsStore
+import com.eschouten.agrigate.app.WidgetBar
+import com.eschouten.agrigate.app.WidgetBridge
+import com.eschouten.agrigate.app.WidgetNotice
+import com.eschouten.agrigate.host.DeviceHost
+import com.eschouten.agrigate.host.Platform
+import com.eschouten.agrigate.texts.tr
+import com.eschouten.agrigate.texts.useLanguage
 
 object WidgetViews {
   private class Tile(val root: Int, val letter: Int, val name: Int)
@@ -42,7 +45,7 @@ object WidgetViews {
     "D" to Tile(R.id.route_d, R.id.letter_d, R.id.name_d),
   )
 
-  fun store(c: Context) = PrefsStore(c).also { Settings.load(it) } // also sets the app's language
+  fun store(c: Context) = PrefsStore(c).also { useLanguage(AppSettings.load(it).language) }   // the widgets speak the app's
 
   /** Redraw every widget (after a run, a rename, ...). */
   fun refreshAll(c: Context) {
@@ -143,12 +146,12 @@ class WidgetTapReceiver : BroadcastReceiver() {
       try {
         val store = WidgetViews.store(app)
         val refresh = { WidgetViews.refreshAll(app) }
+        val host = DeviceHost(Platform.Android)
         val out = withTimeoutOrNull(55_000) {
-          if (on != null) WidgetBridge.setPlanning(store, robot, on, refresh) else WidgetBridge.tap(store, robot, route!!, refresh)
+          if (on != null) WidgetBridge.setPlanning(host, store, robot, on, refresh) else WidgetBridge.tap(host, store, robot, route!!, refresh)
         }
         val n = if (on != null) WidgetBridge.planningNotice(out) else WidgetBridge.notice(store, robot, route!!, out)
         n?.let { WidgetNotify.show(app, it) }
-        (app as? CleanApp)?.widgetRan()
       } finally {
         pending.finish()
       }

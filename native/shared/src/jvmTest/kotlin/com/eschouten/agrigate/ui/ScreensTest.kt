@@ -24,7 +24,7 @@ class ScreensTest {
 
   private fun start(words: String, platform: Platform = Platform.Android, test: suspend () -> Unit) = runBlocking {
     shell = Shell(AppStart.app(DeviceHost(platform), MemoryStore(), "ui=en delay=5 scan=5 $words"))
-    shell.front(true)
+    shell.front(true).join()
     test()
   }
 
@@ -173,9 +173,9 @@ class ScreensTest {
       live = panel { lines.first().startsWith(shows) }
     }
     assertEquals(listOf("Left motor", "Direction", "Right motor"), live.cells.map { it.label })
-    shell.front(false)   // away: the robot is let go, and taken again when it is back
+    shell.front(false).join()   // away: the robot is let go, and taken again when it is back
     panel { disconnect == null }
-    shell.front(true)
+    shell.front(true).join()
     panel { disconnect != null }
     shell.back()
     page("home")
@@ -189,7 +189,7 @@ class ScreensTest {
     page("settings").row("row-language").press()
     dialog<Choices>().choices.first { it.testId == "language-nl" }.tap()
     page("settings") { title == "Instellingen" }.row("row-connection-robot").press()
-    page("connection") { has("row-route-D") }.row("row-route-D").switch!!(false)
+    page("connection") { has("row-route-D") }.row("row-route-D").flip!!(false)
     page("connection") { row("row-route-D").on == false }.row("row-route-A").press()
     dialog<TextDialog>().saved(" Voergang ")
     page("connection") { row("row-route-A").title == "Voergang" }.row("row-read-routes").press()
@@ -260,7 +260,7 @@ class ScreensTest {
 
   @Test fun aComputerThatShares() = start("setup=done", Platform.Desktop) {
     page("home") { has("route-A") }.press("home-settings")
-    page("settings").row("row-api").switch!!(true)
+    page("settings").row("row-api").flip!!(true)
     val code = page("settings") { row("row-api").on == true }.row("row-api-code").subtitle
     assertEquals(6, code.length)
     shell.served(Served("http://barn.local:8080", listOf(BooleanArray(1))))

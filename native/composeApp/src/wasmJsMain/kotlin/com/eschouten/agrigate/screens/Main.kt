@@ -11,8 +11,6 @@ import com.eschouten.agrigate.ui.Shell
 import kotlinx.browser.document
 import kotlinx.browser.localStorage
 import kotlinx.browser.window
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.launch
 import org.w3c.dom.events.Event
 
 /** The settings and the logbook stay in this browser. */
@@ -26,10 +24,8 @@ private object BrowserStore : Store {
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
   val shell = Shell(AppStart.app(WebHost(window.location.origin), BrowserStore))
-  val scope = MainScope()
-  fun front() = scope.launch { shell.front(visible()) }   // a tab nobody sees lets go, as an app in the background does
-  document.addEventListener("visibilitychange") { _: Event -> front() }
-  front()
+  document.addEventListener("visibilitychange") { _: Event -> shell.front(visible()) }   // a tab nobody sees lets go, as an app in the background does
+  shell.front(visible())
   // the browser's back button goes back in the app, as long as there is somewhere to go back to
   window.history.pushState(null, "")
   window.onpopstate = { if (shell.back()) window.history.pushState(null, "") else window.history.back() }

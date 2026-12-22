@@ -64,7 +64,7 @@ class ScenarioTest {
   private fun scenario(words: String, language: String = "en", width: Int = 412, block: ComposeUiTest.(Shell) -> Unit) =
     runDesktopComposeUiTest(2 * width, 1784) {
       val shell = Shell(AppStart.app(DeviceHost(Platform.Android), MemoryStore(), "$words ui=$language delay=15 scan=200"))
-      runBlocking { shell.front(true) }
+      runBlocking { shell.front(true).join() }
       setContent {
         CompositionLocalProvider(LocalDensity provides Density(2f, FONT_SCALE)) { App(shell, DARK) }
       }

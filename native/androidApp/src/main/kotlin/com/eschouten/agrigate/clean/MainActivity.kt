@@ -1,80 +1,72 @@
 package com.eschouten.agrigate.clean
 
 import android.Manifest
-import android.os.Build
 import android.content.Intent
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.CompletableDeferred
+import com.eschouten.agrigate.screens.App
+import com.eschouten.agrigate.ui.Shell
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import com.eschouten.agrigate.clean.app.App
-import com.eschouten.agrigate.clean.app.AppHost
-import com.eschouten.agrigate.clean.app.Nav
-import com.eschouten.agrigate.clean.ui.Actions
-import com.eschouten.agrigate.clean.ui.Platform
 
-class MainActivity : ComponentActivity(), AppHost {
-  override val platform = Platform.Android
-  private val front = MutableStateFlow(false)
-  override val foreground: StateFlow<Boolean> get() = front
-  private val nav = Nav()
-  private var asked: CompletableDeferred<Unit>? = null
-  private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { asked?.complete(Unit) }
+class MainActivity : ComponentActivity() {
+  private val app get() = application as AgrigateApp
+  private lateinit var shell: Shell
+  private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { app.bluetoothAsked?.complete(Unit) }
 
-  override suspend fun requestBluetooth() {
-    val want = if (Build.VERSION.SDK_INT >= 31) {
-      arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-    } else {
-      arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-    }
-    val d = CompletableDeferred<Unit>()
-    asked = d
-    permissions.launch(want)
-    d.await()
-  }
+  fun askBluetooth() = permissions.launch(
+    if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+    else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
+  )
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    val controller = (application as CleanApp).controller(intent.getStringExtra("demo"))
-    onBackPressedDispatcher.addCallback(
-      this,
-      object : OnBackPressedCallback(true) {
-        override fun handleOnBackPressed() {
-          if (!nav.back()) moveTaskToBack(true)
-        }
-      },
-    )
-    setContent { App(controller, this, nav) }
-    open(intent)
+    app.activity = this
+    shell = app.shell(intent.getStringExtra("demo"))
+    onBackPressedDispatcher.addCallback(this) { if (!shell.back()) moveTaskToBack(true) }
+    lifecycleScope.launch {
+      shell.display.map { it.welcome != null || it.page?.header != null }.distinctUntilChanged().collect(::statusBar)
+    }
+    setContent { App(shell) }
+    if (savedInstanceState == null) open(intent)
   }
+
+  /** The clock and its neighbours stay white over a red header, at night too. */
+  private fun statusBar(red: Boolean) =
+    enableEdgeToEdge(if (red) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT))
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     open(intent)
   }
 
-  /** A agrigate-clean://add link (a QR code scanned by the camera): add that robot. */
-  private fun open(intent: Intent?) {
-    val link = intent?.data?.toString() ?: return
-    val controller = (application as CleanApp).controller(null)
-    lifecycleScope.launch { if (Actions.openLink(controller, link)) nav.home() }
+  /** A agrigate-clean://add link: a QR code the camera saw. */
+  private fun open(intent: Intent) {
+    val link = intent.dataString ?: return
+    lifecycleScope.launch { shell.openLink(link) }
   }
 
   override fun onStart() {
     super.onStart()
-    front.value = true
+    shell.front(true)
   }
 
   override fun onStop() {
-    front.value = false
+    shell.front(false)
     super.onStop()
+  }
+
+  override fun onDestroy() {
+    if (app.activity == this) app.activity = null
+    super.onDestroy()
   }
 }

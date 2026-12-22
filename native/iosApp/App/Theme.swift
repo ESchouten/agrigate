@@ -1,5 +1,5 @@
-// Agrigate Clean design system: the same values as the Compose app (Theme.kt). Brand red for brand surfaces and the one primary action; the rest is warm
-// neutral. Status is never colour alone: always an icon and a word as well.
+// The look: the same values as the Compose app (Theme.kt). Red is for the brand and for the one button to press; the
+// rest is a warm neutral. Never a colour alone: there is a word or an icon with it. Also the widgets' (Widgets/).
 import Shared
 import SwiftUI
 
@@ -75,21 +75,16 @@ func toneColors(_ t: Tone) -> (Color, Color) {
   }
 }
 
-func toneColor(_ t: Tone) -> Color { toneColors(t).0 }
-
-/// Letter badge for a route (A-D).
+/// A route's letter.
 struct RouteBadge: View {
   let letter: String
   var size: CGFloat = 52
-  var solid = false
   var muted = false
   var body: some View {
-    let bg = muted ? C.containerHigh : solid ? C.primary : C.primaryContainer
-    let fg = muted ? C.onSurfaceVariant : solid ? Color.white : C.onPrimaryContainer
     Text(letter)
       .font(.system(size: size * 0.46, weight: .heavy))
-      .foregroundStyle(fg)
+      .foregroundStyle(muted ? C.onSurfaceVariant : .white)
       .frame(width: size, height: size)
-      .background(bg, in: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
+      .background(muted ? C.containerHigh : C.primary, in: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
   }
 }

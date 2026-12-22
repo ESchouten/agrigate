@@ -140,6 +140,8 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
           if (what == "panel" && method == "GET") {
             c.robot().open(allowed(c))
             ok(news(tag, wait, { c.robot().panel() }) { it.tag })
+          } else if (method != "POST") {
+            throw FarmError("notFound", "nothing at $method $path")
           } else {
             ok(Done(c.robot().run(what, allowed(c)), c.robot().machine(c)))
           }

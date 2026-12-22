@@ -54,7 +54,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun main(args: Array<String>) {
   DesktopUpdates.appRun(args)   // first: the installer's and updater's hooks run (and exit) here
   val shell = Shell(AppStart.app(DeviceHost(Platform.Desktop, Simulator.wanted() ?: DeviceRadio), FileStore(), demoWords(args)))
-  CoroutineScope(Dispatchers.IO).launch { shell.front(true) }
+  shell.front(true)
   ApiServer(shell).follow(CoroutineScope(Dispatchers.IO))   // Settings > Web page and API
   val icon = appIcon()
   val wide = shell.app.state.value.settings.connections.size > 1   // room for two screens; one robot is fine as on a phone

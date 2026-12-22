@@ -77,7 +77,7 @@ data class Row(
   val play: String? = null,
   /** A switch at the right. */
   val on: Boolean? = null,
-  val switch: ((Boolean) -> Unit)? = null,
+  val flip: ((Boolean) -> Unit)? = null,
   val testId: String = "row-$id",
   val tap: (() -> Unit)? = null,
 )

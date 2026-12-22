@@ -190,10 +190,10 @@ private fun Modifier.tappable(r: RowModel) = r.tap?.let { clickable(enabled = r.
 @Composable
 private fun End(r: RowModel) {
   val c = MaterialTheme.colorScheme
-  val switch = r.switch
+  val flip = r.flip
   val play = r.play
-  if (switch != null) Switch(
-    r.on == true, switch, Modifier.padding(start = Space.m).testTag(r.testId + "-switch"), enabled = r.enabled,
+  if (flip != null) Switch(
+    r.on == true, flip, Modifier.padding(start = Space.m).testTag(r.testId + "-switch"), enabled = r.enabled,
     colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = c.primary),
   ) else if (play != null) Box(
     Modifier.padding(start = Space.m).size(48.dp).clip(CircleShape).background(if (r.enabled) c.primaryContainer else c.surfaceContainerHigh).semantics { contentDescription = play },

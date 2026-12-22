@@ -40,12 +40,12 @@ struct RobotEntity: AppEntity {
 
 struct RobotQuery: EntityQuery {
   private func all() -> [RobotEntity] {
-    WidgetBridge.shared.robots(store: widgetStore()).map { RobotEntity(id: $0.uid, name: $0.name) }
+    WidgetBridge.shared.robots(store: IosKt.sharedStore()).map { RobotEntity(id: $0.uid, name: $0.name) }
   }
   func entities(for identifiers: [String]) async throws -> [RobotEntity] { all().filter { identifiers.contains($0.id) } }
   func suggestedEntities() async throws -> [RobotEntity] { all() }
   func defaultResult() async -> RobotEntity? {
-    WidgetBridge.shared.robot(store: widgetStore(), uid: nil).map { RobotEntity(id: $0.uid, name: $0.name) }
+    WidgetBridge.shared.robot(store: IosKt.sharedStore(), uid: nil).map { RobotEntity(id: $0.uid, name: $0.name) }
   }
 }
 
@@ -74,7 +74,7 @@ struct BarEntry: TimelineEntry {
 }
 
 struct BarProvider: AppIntentTimelineProvider {
-  func entry(_ c: RobotConfig) -> BarEntry { BarEntry(date: Date(), bar: WidgetBridge.shared.bar(store: widgetStore(), robotUid: c.robot?.id)) }
+  func entry(_ c: RobotConfig) -> BarEntry { BarEntry(date: Date(), bar: WidgetBridge.shared.bar(store: IosKt.sharedStore(), robotUid: c.robot?.id)) }
   func placeholder(in context: Context) -> BarEntry { entry(RobotConfig()) }
   func snapshot(for c: RobotConfig, in context: Context) async -> BarEntry { entry(c) }
   // A second entry when the next run has passed: from then on the bar shows the schedule without its time.
@@ -82,7 +82,7 @@ struct BarProvider: AppIntentTimelineProvider {
     let first = entry(c)
     guard let at = first.bar.changesAt?.int64Value else { return Timeline(entries: [first], policy: .never) }
     let later = BarEntry(date: Date(timeIntervalSince1970: TimeInterval(at) / 1000),
-                         bar: WidgetBridge.shared.bar(store: widgetStore(), robotUid: c.robot?.id, now: at))
+                         bar: WidgetBridge.shared.bar(store: IosKt.sharedStore(), robotUid: c.robot?.id, now: at))
     return Timeline(entries: [first, later], policy: .never)
   }
 }
@@ -116,7 +116,7 @@ struct BarView: View {
         ForEach(entry.bar.routes, id: \.route) { r in
           Button(intent: RouteIntent(route: r.route, robot: entry.bar.robotUid ?? "")) {
             VStack(spacing: 7) {
-              RouteBadge(letter: r.route, size: 40, solid: true)
+              RouteBadge(letter: r.route, size: 40)
               Text(r.title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.primary).lineLimit(1)
                 .padding(.horizontal, 4)
             }
@@ -150,7 +150,7 @@ struct TileEntry: TimelineEntry {
 
 struct TileProvider: AppIntentTimelineProvider {
   func entry(_ c: RouteConfig) -> TileEntry {
-    TileEntry(date: Date(), tile: WidgetBridge.shared.tile(store: widgetStore(), robotUid: c.robot?.id, route: c.route.rawValue))
+    TileEntry(date: Date(), tile: WidgetBridge.shared.tile(store: IosKt.sharedStore(), robotUid: c.robot?.id, route: c.route.rawValue))
   }
   func placeholder(in context: Context) -> TileEntry { entry(RouteConfig()) }
   func snapshot(for c: RouteConfig, in context: Context) async -> TileEntry { entry(c) }
@@ -164,7 +164,7 @@ struct TileView: View {
       ZStack(alignment: .topTrailing) {
         VStack(alignment: .leading, spacing: 0) {
           Spacer(minLength: 0)
-          RouteBadge(letter: entry.tile.route, size: 62, solid: true)
+          RouteBadge(letter: entry.tile.route, size: 62)
           Text(entry.tile.title).font(.system(size: 15, weight: .bold)).foregroundStyle(.primary).lineLimit(1)
             .padding(.top, 10)
           Text(entry.tile.detail).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
@@ -191,7 +191,7 @@ struct RouteTileWidget: Widget {
 }
 
 @main
-struct CleanWidgets: WidgetBundle {
+struct AgrigateWidgets: WidgetBundle {
   var body: some Widget {
     RoutesWidget()
     RouteTileWidget()

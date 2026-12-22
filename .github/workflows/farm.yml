@@ -3,13 +3,13 @@ name: farm
 # clock, started at login, updates itself). On a pull request that touches it, a Windows runner
 # builds its installer (PyInstaller, Velopack) and installs, updates and removes the program
 # (tests/test_farm_app.py). Run by hand (Actions > farm > Run workflow) it also releases that
-# tested build, apart from Agrigate Clean's releases and with the same version numbering:
+# tested build, apart from the app's releases and with the same version numbering:
 #   release farm-v<version>   agrigate-farm-<v>-windows.exe   the installer (not signed)
 #                             AgrigateFarm-<v>-full.nupkg     what an installed program updates from
 #   release farm              releases.win.signed.json        the newest version's feed, signed with the
 #                                                             release key (secret FIRMWARE_SIGNING_KEY);
 #                                                             installed programs read it once a day
-# Neither is marked as the latest release: that stays Agrigate Clean's, where the buttons and
+# Neither is marked as the latest release: that stays the app's, where the buttons and
 # the apps look.
 on:
   pull_request:
