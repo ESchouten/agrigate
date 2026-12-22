@@ -166,7 +166,8 @@ internal fun kindOf(d: Driver): Pair<Glyph, String> = when {
   d.id == ANOTHER -> Glyph.Computer to tr.kindAnother
   d.over == "bluetooth" -> Glyph.Robot to tr.kindBluetooth
   d.over == "http" -> Glyph.Server to tr.kindServer
-  else -> Glyph.Milk to tr.kindLive
+  d.over == "udp" -> Glyph.Milk to tr.kindLive
+  else -> Glyph.Computer to tr.kindHere
 }
 
 internal fun passwordLabel(d: Driver) = when (d.login) {
@@ -181,7 +182,7 @@ internal fun passwordKind(d: Driver) = if (d.login == "pin") Field.Kind.Pin else
 internal fun Shell.connectPage(s: FarmState, c: Connecting): Page = when (c.step) {
   ConnectStep.Kind -> Page(
     "connect-kind", tr.whatConnect, lead = tr.whatConnectHelp, progress = 1 / 3f,
-    blocks = listOf(Rows("", s.drivers.filter { it.over in listOf("http", "udp", "bluetooth") }.sortedBy { listOf("bluetooth", "http", "udp").indexOf(it.over) + if (it.id == ANOTHER) 9 else 0 }.map { d ->
+    blocks = listOf(Rows("", s.drivers.filter { app.host.reaches(it.over) }.sortedBy { listOf("bluetooth", "http", "udp", "usbpcap", "file").indexOf(it.over) + if (it.id == ANOTHER) 9 else 0 }.map { d ->
       val (glyph, what) = kindOf(d)
       Row(d.id, if (d.id == ANOTHER) tr.anotherAgrigate else d.name, what, glyph = glyph, testId = "connect-kind-${d.id}") {
         draft { if (driver == d.id) this else Connection(id, d.id) }
@@ -224,11 +225,13 @@ private fun Shell.detailsPage(s: FarmState, c: Connecting): Page {
   val web = platform == Platform.Web
   val driver = s.driver(if (web) ANOTHER else c.draft.driver)
   val near = driver.over == "bluetooth"
+  val rights = app.host.needsAdministrator(driver.over)
   val blocks = buildList {
     if (!web && s.settings.onboarded) add(Field("name", tr.nameInApp, c.draft.name, hint = c.draft.device?.name?.ifEmpty { null } ?: tr.exampleBarn) { text -> draft { copy(name = text) } })
     if (!web && !near) add(Field("address", tr.address, c.draft.address, Field.Kind.Address, addressHint(driver), addressHelp(driver)) { text -> draft { copy(address = text) } })
     if (driver.login.startsWith("user")) add(Field("user", tr.user, c.draft.user, help = if (driver.login == "userOrKey") tr.userOrKeyHelp else "") { text -> draft { copy(user = text) } })
     if (driver.login != "none") add(Field(if (near) "pin" else "password", passwordLabel(driver), c.draft.password, passwordKind(driver), help = when { near -> tr.btPinHelp; web -> tr.codeHelp; driver.login == "token" -> tr.tokenHelp; else -> "" }) { text -> draft { copy(password = text) } })
+    if (rights) add(Note(Glyph.Lock, tr.administratorHelp(APP_NAME), testId = "connect-administrator"))
     if (c.busy) add(if (near) underway(c.seen) else Underway(tr.connecting + "...", 0.5f, emptyList()))
     c.outcome?.let { o ->
       add(if (o.ok) Note(Glyph.Check, c.said.ifEmpty { tr.ready }, Tone.Ok, tr.connectedWith(c.draft.device?.name.orEmpty()), "connect-result")
@@ -243,15 +246,21 @@ private fun Shell.detailsPage(s: FarmState, c: Connecting): Page {
   return Page(
     "connect-details", if (web) tr.accessCode else if (near) tr.pin else if (driver.id == ANOTHER) tr.anotherAgrigate else driver.name, blocks,
     lead = if (web || near) "" else kindOf(driver).second, progress = if (web) null else 1f,
-    buttons = if (c.outcome?.ok == true) listOf(Action(tr.doneToApp, "connect-done") { finish() }) else listOf(
+    buttons = if (rights) listOf(Action(tr.saveAndRestart, "connect-restart") { finish() })
+    else if (c.outcome?.ok == true) listOf(Action(tr.doneToApp, "connect-done") { finish() }) else listOf(
       Action(if (c.busy) tr.busyDots else tr.testConnection, "connect-test", enabled = !c.busy && complete, busy = c.busy) { attempt() },
       Action(tr.testLater, "connect-later", primary = false, enabled = !c.busy && complete) { finish() },
     ),
   )
 }
 
-internal fun addressHint(d: Driver) = if (d.id == ANOTHER) "agrigate-clean-1a2b.local" else "192.168.1.10"
-internal fun addressHelp(d: Driver) = if (d.id == ANOTHER) tr.anotherHelp else if (d.over == "udp") tr.robotAddressHelp else tr.serverAddressHelp
+internal fun addressHint(d: Driver) = if (d.id == ANOTHER) "agrigate-clean-1a2b.local" else if (d.address == "optional") "" else "192.168.1.10"
+internal fun addressHelp(d: Driver) = when {
+  d.id == ANOTHER -> tr.anotherHelp
+  d.address == "optional" -> tr.findsItselfHelp
+  d.over == "udp" -> tr.robotAddressHelp
+  else -> tr.serverAddressHelp
+}
 
 /** Null when the signal is not known. */
 private fun bars(signal: Int) = when {

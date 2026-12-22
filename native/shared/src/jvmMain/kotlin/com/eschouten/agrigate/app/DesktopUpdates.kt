@@ -6,11 +6,12 @@
 // app has closed and starts it.
 package com.eschouten.agrigate.app
 
+import com.eschouten.agrigate.host.ThisComputer
+import com.eschouten.agrigate.host.loadCoreLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import com.eschouten.agrigate.host.loadCoreLibrary
 import java.io.File
 import java.net.URI
 import java.net.http.HttpClient
@@ -30,10 +31,6 @@ object DesktopUpdates {
    *  signed for one system is not one for another. */
   internal fun prefix(channel: String) = "agrigate clean desktop feed v1 $channel\n"
 
-  /** The release key: the same as the buttons' (firmware/src/ReleaseKey.h). */
-  internal const val RELEASE_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5+BVstQnXROhuybMANmQsU1sRAZK" +
-    "TB7yUjvfV7I+WLhYFhBkSv4gVirRK6oehdckBqIeV8QmclcXYdsj4SsvLw=="
-
   /** Velopack's channel for this system (only Windows and macOS have Velopack). */
   private val channel = if (System.getProperty("os.name").lowercase().startsWith("mac")) "osx" else "win"
 
@@ -50,16 +47,19 @@ object DesktopUpdates {
   // core/jni/updates_jni.cpp
   private external fun runHooks(args: Array<ByteArray>)
   private external fun installed(): ByteArray
-  private external fun applyFrom(dir: ByteArray): ByteArray
+  private external fun applyFrom(dir: ByteArray, silent: Boolean, words: Array<ByteArray>): ByteArray
 
   /** Where an update is put together; left behind by the update itself, cleared at the next start. */
   private val work = File(System.getProperty("java.io.tmpdir"), "agrigate-clean-update")
 
-  /** First thing in main(): Velopack's install and update hooks run (and exit) here. */
+  /** First thing in main(): Velopack's install, update and uninstall hooks run (and exit) here. */
   fun appRun(args: Array<String>) {
-    runCatching { loadCoreLibrary(); runHooks(Array(args.size) { args[it].encodeToByteArray() }) }
+    if (args.firstOrNull() == "--veloapp-uninstall") runCatching { ThisComputer.startAtSignIn(false) }
+    runCatching { loadCoreLibrary(); runHooks(bytes(args)) }
     work.deleteRecursively()
   }
+
+  private fun bytes(words: Array<out String>) = Array(words.size) { words[it].encodeToByteArray() }
 
   /** The installed version; "" when run from a build (no updates then). */
   private val installedVersion: String by lazy { runCatching { loadCoreLibrary(); installed().decodeToString() }.getOrDefault("") }
@@ -73,16 +73,16 @@ object DesktopUpdates {
   }
 
   /** Download, check and, once [idle] returns (no robot session running), hand to Velopack;
-   *  [beforeExit] runs, the app quits and comes back as the new version. Returns why not when it
-   *  does not get that far. */
-  suspend fun install(u: Update, idle: suspend () -> Unit = {}, beforeExit: () -> Unit = {}): String = withContext(Dispatchers.IO) {
+   *  [beforeExit] runs, the app quits and comes back as the new version, started with [words]; [silent]: nothing
+   *  is shown meanwhile. Returns why not when it does not get that far. */
+  suspend fun install(u: Update, silent: Boolean, vararg words: String, idle: suspend () -> Unit = {}, beforeExit: () -> Unit = {}): String = withContext(Dispatchers.IO) {
     val dir = work.apply { deleteRecursively(); mkdirs() }
     val pkg = File(dir, u.asset.FileName)
     if (!download("$releases/download/v${u.version}/${u.asset.FileName}", pkg)) return@withContext "download failed"
     if (!sha256(pkg).equals(u.asset.SHA256, ignoreCase = true)) return@withContext "the download does not match the signed release"
     File(dir, "releases.$channel.json").writeBytes(u.feed)
     idle()
-    applyFrom(dir.absolutePath.encodeToByteArray()).decodeToString().ifEmpty {
+    applyFrom(dir.absolutePath.encodeToByteArray(), silent, bytes(words)).decodeToString().ifEmpty {
       beforeExit()
       kotlin.system.exitProcess(0)
     }
@@ -115,8 +115,12 @@ object DesktopUpdates {
     return 0
   }
 
-  private fun releaseKey(): PublicKey =
-    KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(RELEASE_KEY)))
+  /** The release key: the buttons' (firmware/src/ReleaseKey.h, among the resources). */
+  internal fun releaseKey(): PublicKey {
+    val header = DesktopUpdates::class.java.getResource("/ReleaseKey.h")!!.readText()
+    val key = Regex(""""([A-Za-z0-9+/=]+)\\n"""").findAll(header).joinToString("") { it.groupValues[1] }
+    return KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(key)))
+  }
 
   private fun sha256(f: File): String {
     val md = MessageDigest.getInstance("SHA-256")

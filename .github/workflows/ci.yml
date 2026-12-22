@@ -32,7 +32,7 @@ jobs:
         with:
           filters: |
             firmware: [api/**, firmware/**, drivers/**, core/**, python/**, tests/**, native/gradle.properties, .github/workflows/ci.yml]
-            apps: [native/**, core/**, drivers/**, .github/workflows/ci.yml]
+            apps: [native/**, core/**, drivers/**, firmware/src/ReleaseKey.h, firmware/sign_release.py, tools/last_farm.py, tests/test_windows_app.py, .github/workflows/ci.yml]
 
   drivers:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.firmware == 'true') }}
@@ -175,6 +175,8 @@ jobs:
           name: agrigate-windows
           path: native/composeApp/build/velopack/*Setup.exe
           if-no-files-found: error
+      - name: Installed in the place of Agrigate Farm, updated by itself and removed (with a release key made for the test)
+        run: python tests/test_windows_app.py "native/composeApp/build/compose/binaries/main/app/Agrigate Clean"
 
   apps-ios:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

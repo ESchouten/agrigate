@@ -14,9 +14,10 @@ shared Kotlin module, on the C++ core; a native UI per platform only draws what 
 shared/      Kotlin Multiplatform (com.eschouten.agrigate):
                api/    the API's words (../api/openapi.yaml) and who answers them: the core in the
                        app, or another Agrigate over HTTP
-               host/   what a device brings: the core with its carriers, the demo's farm
-               link/   the carriers: Bluetooth (Kable, classic), TCP, UDP
-               app/    the farm as the app knows it, settings, logbook, widgets
+               host/   what a device brings: the core with its carriers, a computer's own files,
+                       the demo's farm
+               link/   the carriers: Bluetooth (Kable, classic), TCP, UDP, USB traffic (Windows)
+               app/    the farm as the app knows it, settings, logbook, widgets, updates
                ui/     every screen as a page of blocks, and what a tap does
                texts/  Dutch and English
 composeApp/  draws the pages in Compose (Android, desktop, web page), with the scenario tests
@@ -73,6 +74,14 @@ AGRIGATE_DEMO="setup=done api=on" composeApp/build/compose/binaries/main/app/Agr
 cd scenarios && node web.mjs                      # the API and the page in a browser, against that app
 ```
 
+## Always on
+
+**Settings > This computer > Always on** keeps the farm open without the window
+([what it does](../docs/farm.md)). `composeApp/src/jvmMain/.../Main.kt` has the window, the icon next to the
+clock and the updates that install themselves; `shared/src/jvmMain/.../host/ThisComputer.kt` has what differs
+per system: starting when the user signs in, and on Windows an administrator's rights and what those let it
+read. `app/AgrigateFarm.kt` takes over from Agrigate Farm, which did this until 2.0.
+
 ## The demo
 
 A farm that is made up (`shared/.../host/DemoFarm.kt`) answers the API as the core does, so the whole app
@@ -93,5 +102,6 @@ and Shortcuts.
 ## Checks
 
 `.github/workflows/ci.yml` runs the shared tests, the scenarios, the packaged desktop app with its web page and
-the Android build on every pull request that changes the apps. iOS and Windows' scenarios run once a day when
-something changed, and by hand.
+the Android build on every pull request that changes the apps. On Windows it also installs Agrigate Farm 1.6 and
+has it replaced by the app, which then updates itself (`../tests/test_windows_app.py`). iOS and Windows'
+scenarios run once a day when something changed, and by hand.

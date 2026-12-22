@@ -45,14 +45,16 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** A phone or a computer; [radio]: its Bluetooth. */
-class DeviceHost(override val platform: Platform, private val radio: Radio = DeviceRadio) : Host {
-  override fun open(settings: AppSettings, learned: (Connection) -> Unit): Farm = CoreFarm(settings, radio, learned)
+/** A phone, or a [computer]; [radio]: its Bluetooth. */
+class DeviceHost(override val platform: Platform, private val radio: Radio = DeviceRadio, private val computer: Computer? = null) : Host {
+  override fun reaches(over: String) = super.reaches(over) || computer?.reaches(over) == true
+  override fun needsAdministrator(over: String) = !super.reaches(over) && computer?.administrator == false
+  override fun open(settings: AppSettings, learned: (Connection) -> Unit): Farm = CoreFarm(settings, radio, computer, learned)
   override fun bluetoothProblem() = radio.problem()
   override suspend fun find(bluetooth: Bluetooth, name: String) = radio.find(bluetooth, name)
 }
 
-private class CoreFarm(settings: AppSettings, private val radio: Radio, private val learned: (Connection) -> Unit) : Farm {
+private class CoreFarm(settings: AppSettings, private val radio: Radio, private val computer: Computer?, private val learned: (Connection) -> Unit) : Farm {
   private val farm: Long
   private val job = SupervisorJob()   // every call into the core runs in it, so that the last one ends before the core does
   private val scope = CoroutineScope(job + io)
@@ -90,24 +92,29 @@ private class CoreFarm(settings: AppSettings, private val radio: Radio, private 
   private inner class Carrier(private val source: Int, private var connection: Connection) {
     private var line: Line? = null
     private var open: Job? = null
+    private var usb: Line? = null   // the same every time: what of it still runs goes on
 
     suspend fun carry() = coroutineScope {
       while (true) {
         val task = json.parseToJsonElement((Core.next(farm, source, now(), 250) ?: continue).decodeToString()).jsonObject
         when (task.text("do")) {
           "request" -> launch { request(task) }
+          "file" -> launch { file(task) }
           "open" -> {
             hangUp()
             open = launch { talk(task.getValue("line").jsonObject) }
           }
           "send" -> attempt { line?.send(task["text"]?.jsonPrimitive?.content?.encodeToByteArray() ?: task.text("hex").hexToByteArray()) }
-          "close" -> hangUp()
+          "close" -> {
+            hangUp()
+            usb?.close()
+          }
           "keep" -> learn(connection.copy(memory = task.getValue("memory").jsonObject))
-          "file" -> Core.answer(farm, source, now(), 0, 0, tr.notOnThisDevice.encodeToByteArray())
           "end" -> break
         }
       }
       hangUp()
+      usb?.close()
       coroutineContext.cancelChildren()   // answers nobody waits for
     }
 
@@ -151,7 +158,16 @@ private class CoreFarm(settings: AppSettings, private val radio: Radio, private 
       }
       "websocket" -> WebSocketLine(http, to.text("url"), to.headers())
       "udp" -> UdpLine(to.text("host"), to.getValue("port").jsonPrimitive.int)
+      "usbpcap" -> usb ?: own().usb(to.text("hub")).also { usb = it }
       else -> error(tr.notOnThisDevice)
+    }
+
+    private fun own() = computer ?: error(tr.notOnThisDevice)
+
+    private suspend fun file(task: JsonObject) {
+      var content = ByteArray(0)
+      val why = attempt { content = own().read(task.text("address"), task.text("file")) }
+      Core.answer(farm, source, now(), 0, if (why == null) 200 else 0, why?.encodeToByteArray() ?: content)
     }
 
     private suspend fun request(task: JsonObject) {

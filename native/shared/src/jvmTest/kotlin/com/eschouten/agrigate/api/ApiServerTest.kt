@@ -16,12 +16,15 @@ import com.eschouten.agrigate.simulator
 import com.eschouten.agrigate.ui.Shell
 import com.eschouten.agrigate.until
 import java.io.File
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.Socket
 import java.net.URI
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -40,9 +43,9 @@ class ApiServerTest {
   }
 
   /** The app on the computer in the barn, with the robot; the port it serves on. */
-  private suspend fun barn(vararg args: String): Pair<FarmApp, Int> {
+  private suspend fun barn(vararg args: String, code: String = "246810"): Pair<FarmApp, Int> {
     val app = simulated(simulator(*args)).opened()
-    app.change { it.copy(code = "246810") }
+    app.change { it.copy(code = code) }
     val shell = Shell(app)
     val server = ApiServer(shell, page) { time }
     closing += { server.stop(); shell.close() }
@@ -86,6 +89,20 @@ class ApiServerTest {
     time += 61_000
     assertEquals(200, raw(port, "GET", "/api").first)
     assertEquals(401, raw(port, "GET", "/api", code = null).first)   // the page asks before it knows one
+  }
+
+  /** Its own programs then; not a page of another site that is open on it, nor another computer. */
+  @Test fun withoutACodeOnlyThisComputerIsAnswered() = runBlocking {
+    val (_, port) = barn(code = "")
+    assertEquals(200, raw(port, "GET", "/api", code = null).first)
+    ApiServer.lan()?.let { (_, own) -> assertFailsWith<ConnectException> { Socket(own, port) } }
+    fun status(vararg headers: String) = Socket("127.0.0.1", port).use { s ->
+      s.getOutputStream().write("GET /api HTTP/1.1\r\n${headers.joinToString("") { "$it\r\n" }}Connection: close\r\n\r\n".toByteArray())
+      s.getInputStream().bufferedReader().readLine().split(' ')[1].toInt()
+    }
+    assertEquals(200, status("Host: localhost:$port", "Origin: http://localhost:$port"))
+    assertEquals(401, status("Host: localhost:$port", "Origin: https://example.com"))
+    assertEquals(401, status("Host: example.com:$port"))
   }
 
   @Test fun theSameAddressInABrowserIsTheWebPage() = runBlocking {

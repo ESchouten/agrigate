@@ -2,10 +2,12 @@
 package com.eschouten.agrigate.ui
 
 import com.eschouten.agrigate.app.ANOTHER
+import com.eschouten.agrigate.app.AppSettings
 import com.eschouten.agrigate.app.AppStart
 import com.eschouten.agrigate.app.FarmApp
 import com.eschouten.agrigate.app.MemoryStore
 import com.eschouten.agrigate.app.ROBOT
+import com.eschouten.agrigate.host.Computer
 import com.eschouten.agrigate.host.DeviceHost
 import com.eschouten.agrigate.host.Platform
 import kotlin.test.AfterTest
@@ -286,5 +288,43 @@ class ScreensTest {
     shell.served(Served("http://barn.local:8080", listOf(BooleanArray(1))))
     val shared = page("settings") { blocks.any { it is Qr } }
     assertTrue(shared.blocks.filterIsInstance<Rows>().any { "http://barn.local:8080" in it.footer })
+    page("settings").row("row-always-on").flip!!(true)
+    page("settings") { row("row-always-on").on == true }.row("row-api-code").press()
+    dialog<TextDialog>().saved("")   // no code: for programs on this computer
+    page("settings") { blocks.filterIsInstance<Rows>().any { "Only programs on this computer" in it.footer } }
+  }
+
+  /** The parlour's own computer: what only an administrator reads there is saved first, the app then starts again with those rights. */
+  @Test fun aSourceOnThisComputer() = runBlocking {
+    val own = object : Computer {
+      override var administrator = false
+      override fun reaches(over: String) = over == "file" || over == "usbpcap"
+      override fun read(address: String, file: String) = error("no administrator")
+      override fun usb(hub: String) = error("no administrator")
+    }
+    val store = MemoryStore().also { AppSettings(language = "en").save(it) }
+    shell = Shell(FarmApp(DeviceHost(Platform.Desktop, computer = own), store))
+    shell.front(true).join()
+    until { welcome != null }.welcome!!.start.tap()
+    page("connect-kind") { has("connect-kind-vc3") && has("connect-kind-dairyplan") }.row("connect-kind-vc3").press()
+    val details = page("connect-details") { note("connect-administrator") != null }
+    assertEquals(listOf("connect-restart"), details.buttons.map { it.testId })
+    assertFalse(shell.app.state.value.needsAdministrator(shell.app.host))
+    details.press("connect-restart")
+    withTimeout(10_000) { shell.app.state.first { it.needsAdministrator(shell.app.host) } }
+    own.administrator = true
+    assertFalse(shell.app.state.value.needsAdministrator(shell.app.host))
+  }
+
+  @Test fun whatIsReadOfAServer() = start("setup=done farm=on") {
+    page("home") { has("row-robots") || rows.isNotEmpty() }.press("home-settings")
+    page("settings") { has("row-connection-server") }.row("row-connection-server").press()
+    page("connection") { has("row-read-presence") }.row("row-read-presence").flip!!(false)
+    page("connection") { row("row-read-presence").on == false }.row("row-read-machines").flip!!(false)
+    page("connection") { row("row-read-machines").on == false }.row("row-read-animals").flip!!(false)   // something has to be read
+    assertEquals(setOf("animals"), shell.app.state.value.settings.connection("server")!!.read)
+    page("connection").row("row-read-machines").flip!!(true)
+    page("connection") { row("row-read-machines").on == true }.row("row-read-presence").flip!!(true)
+    withTimeout(10_000) { shell.app.state.first { it.settings.connection("server")!!.read.isEmpty() } }
   }
 }

@@ -43,22 +43,23 @@ class ApiServer(
 
   /** Runs and stops with the settings, for as long as [scope] lives. */
   fun follow(scope: CoroutineScope) = scope.launch {
-    var port = -1   // it runs on
+    var now: Pair<Int, Boolean>? = null   // what it runs on
     app.state.map { it.settings }.distinctUntilChangedBy { Triple(it.serving, it.port, it.code) }.collect { s ->
-      val want = if (s.serving) s.port else -1
-      if (want != port) {
+      val want = if (s.serving) s.port to s.code.isEmpty() else null
+      if (want != now) {
         stop()
         if (s.serving) start(s.port) else shell.served(Served())
-        port = want
+        now = want
       }
-      if (server != null) shell.served(Served(address, qr("agrigate-clean://add?via=${name.encodeURLParameter()}&pin=${s.code.encodeURLParameter()}")))
+      if (server != null) shell.served(Served(address, if (s.code.isEmpty()) null else qr("agrigate-clean://add?via=${name.encodeURLParameter()}&pin=${s.code.encodeURLParameter()}")))
     }
   }
 
-  /** Serves on [port] (0: any free one); the port it got. */
+  /** Serves on [port] (0: any free one); the port it got. Without an access code only for this computer. */
   fun start(port: Int): Int {
+    val here = app.state.value.settings.code.isEmpty()
     val s = try {
-      HttpServer.create(InetSocketAddress(port), 0)
+      HttpServer.create(if (here) InetSocketAddress(InetAddress.getLoopbackAddress(), port) else InetSocketAddress(port), 0)
     } catch (e: Exception) {
       shell.served(Served(error = e.message ?: e.toString()))
       return 0
@@ -68,6 +69,7 @@ class ApiServer(
     s.start()
     server = s
     val got = s.address.port
+    if (here) return got.also { address = "http://localhost:$it" }
     val lan = lan()
     val host = hostName(lan?.first)
     mdns = runCatching {
@@ -107,15 +109,22 @@ class ApiServer(
 
   /** Not without the access code, and a few wrong ones close it for a minute: that code is short. */
   @Synchronized private fun refusal(ex: HttpExchange): Answer? {
+    val code = app.state.value.settings.code
+    if (code.isEmpty()) return if (fromHere(ex)) null else refused(401, "unauthorized", tr.onlyHere)
     if (now() < closedUntil) return refused(429, "unauthorized", tr.tooManyTries)
     val given = ex.requestHeaders.getFirst("Authorization").orEmpty().removePrefix("Bearer ").trim()
-    val code = app.state.value.settings.code
-    if (code.isNotEmpty() && MessageDigest.isEqual(given.toByteArray(), code.toByteArray())) return null.also { wrong.clear() }
+    if (MessageDigest.isEqual(given.toByteArray(), code.toByteArray())) return null.also { wrong.clear() }
     if (given.isNotEmpty() && wrong.add(given) && wrong.size == TRIES) {
       wrong.clear()
       closedUntil = now() + 60_000
     }
     return refused(401, "unauthorized", tr.codeWrong + ".")
+  }
+
+  /** One of this computer's programs asks; not a page of another site that is open in its browser. */
+  private fun fromHere(ex: HttpExchange): Boolean {
+    val host = ex.requestHeaders.getFirst("Host").orEmpty()
+    return ex.remoteAddress.address.isLoopbackAddress && host.substringBeforeLast(':') in HERE && ex.requestHeaders.getFirst("Origin").let { it == null || it == "http://$host" }
   }
 
   /** A file of the web page ("/" is index.html), never one outside its folder. */
@@ -126,6 +135,7 @@ class ApiServer(
 
   companion object {
     private const val TRIES = 5
+    private val HERE = setOf("localhost", "127.0.0.1", "[::1]")
     private val TYPES = mapOf("html" to "text/html; charset=utf-8", "js" to "text/javascript", "mjs" to "text/javascript", "wasm" to "application/wasm", "png" to "image/png")
 
     private fun qr(text: String) = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 0)).let { m ->

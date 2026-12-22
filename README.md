@@ -10,8 +10,7 @@ Every machine and animal of a farm in one place, whatever their make: in one app
 |---|---|---|
 | **The app** | The farm at a glance on Android, Windows, macOS, Linux, iPhone and in a browser; start, stop and drive a manure robot | [Install and use](docs/app.md) |
 | **The buttons** | A manure robot's routes on the three buttons of an M5Stack at the barn door; needs no phone or wifi | [Install and use](docs/buttons.md) |
-| **Agrigate Farm** | A program for a computer that is always on: it keeps reading the farm and answers other programs | [Install and use](docs/farm.md) |
-| **The API** | Machines, animals and what happens, the same from all of the above: HTTP, Python, C++ | [The API](docs/api.md) |
+| **The API** | Machines, animals and what happens, for other programs: from [a computer that is always on](docs/farm.md) or the buttons, over HTTP; or in Python and C++ | [The API](docs/api.md) |
 
 ## What it can read and control
 
@@ -44,9 +43,9 @@ everything about one make; the program around the core only carries the bytes.
 | `drivers/` | One folder per robot type or server software: everything specific to it |
 | `native/` | The app: shared Kotlin, Compose for Android, desktop and web, SwiftUI for iOS ([README](native/README.md)) |
 | `firmware/` | The buttons (PlatformIO) |
-| `python/` | The Python library, the command line `agrigate` and the farm service, with `farm_app.py`, its Windows program |
+| `python/` | The Python library, the command line `agrigate` and the farm service, for a computer without a screen |
 | `docs/` | The guides, and `install/`, the buttons' browser installer |
-| `tools/` | Build secrets |
+| `tools/` | Build secrets, and the last version of Agrigate Farm, which the app replaced |
 
 ## Build
 
@@ -73,8 +72,7 @@ screens and asks the API, next to a simulated robot. GitHub Actions runs everyth
 
 A release (Actions > release) puts the signed firmware, its first-install image and the apps in one
 GitHub release, and the browser installer and apt repository on GitHub Pages; what is installed updates
-itself. Agrigate Farm has its own (Actions > farm), so that a change to the one is no new version of the
-other.
+itself.
 
 ## Licence and disclaimer
 

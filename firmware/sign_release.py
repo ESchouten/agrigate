@@ -11,7 +11,7 @@ update.ini holds one block per board ([m5stack-core], ...) and is the only file 
 name; each block names its firmware file.
 
 The key is the ECDSA P-256 release key (CI secret FIRMWARE_SIGNING_KEY); the devices have the
-public half in src/ReleaseKey.h (and the desktop apps in DesktopUpdates.RELEASE_KEY). Same
+public half in src/ReleaseKey.h (also the desktop app's). Same
 format as src/Manifest.h.
 """
 import argparse
@@ -24,7 +24,7 @@ import sys
 import tempfile
 
 BOARD = "m5stack-core"
-FEED_PREFIX = "agrigate %s desktop feed v1 %s\n"   # % the app and the system: as DesktopUpdates.prefix, farm_app.FEED_PREFIX
+FEED_PREFIX = "agrigate %s desktop feed v1 %s\n"   # % the app and the system: as DesktopUpdates.prefix
 FIELDS = ("version", "build", "size", "sha256")
 
 
@@ -68,9 +68,9 @@ def main():
     ap.add_argument("--board", default=BOARD)
     ap.add_argument("--message", help="print the signed message of every board in this manifest")
     ap.add_argument("--feed", help="a desktop app's update feed (Velopack releases.<channel>.json): print it signed")
-    ap.add_argument("--app", default="clean", help="whose feed: clean (the desktop app) or farm (python/farm_app.py)")
+    ap.add_argument("--app", default="clean", help="whose feed: clean (the desktop app) or farm (tools/last_farm.py)")
     a = ap.parse_args()
-    if a.feed:   # the apps check this (native/shared/.../app/DesktopUpdates.kt, python/farm_app.py)
+    if a.feed:   # the app checks this (native/shared/.../app/DesktopUpdates.kt)
         feed = open(a.feed, "rb").read()
         system = os.path.basename(a.feed).split(".")[1]   # releases.<win|osx>.json
         print(json.dumps({"feed": base64.b64encode(feed).decode(), "sig": sign(FEED_PREFIX % (a.app, system) + feed.decode(), a.key)}))

@@ -284,7 +284,8 @@ class Panel {
 static Outcome drive() {
   Panel panel;
   uint32_t since[3] = {0, 0, 0};   // a button is down
-  uint32_t used = millis(), told = 0, gone = 0;
+  uint32_t used = millis(), told = 0;
+  std::optional<uint32_t> gone;
   bool driving = false;
   const auto draw = [&] {
     if (!panel.charger.isNull()) screens::charger(panel.charger, driving);
@@ -309,9 +310,9 @@ static Outcome drive() {
       draw();
     }
     if (panel.changed()) draw();
-    if (!panel.manual.isNull() || !panel.charger.isNull()) gone = 0;
-    else if (!gone) gone = now | 1;
-    if (gone && now - gone > 1500) return panel.open ? run("manual/off") : Outcome{{"manual/off", "", "unreachable", ""}};
+    if (!panel.manual.isNull() || !panel.charger.isNull()) gone.reset();
+    else if (!gone) gone = now;
+    if (gone && now - *gone > 1500) return panel.open ? run("manual/off") : Outcome{{"manual/off", "", "unreachable", ""}};
     if (driving) continue;
     if (now - used > kIdleMs || buttons::held(0, since[0])) return run("manual/off");
     const bool charger = !panel.charger.isNull();

@@ -4,6 +4,7 @@
 #include <M5Unified.h>
 
 #include <algorithm>
+#include <optional>
 
 #include "Log.h"
 
@@ -327,17 +328,17 @@ void holdKey(int i, int y, int end, const std::string& caption, const std::strin
 
 /** The keys follow the buttons: pressed while held, and what holding does fills up. */
 static void showPresses() {
-  static uint32_t since[3];
+  static std::optional<uint32_t> since[3];
   m5::Button_Class* const b[3] = {&M5.BtnA, &M5.BtnB, &M5.BtnC};
   bool down[3];
   for (int i = 0; i < 3; i++) {
     if (!b[i]->isPressed()) armed[i] = true;   // the press that opened this screen does not count
     down[i] = armed[i] && b[i]->isPressed();
-    if (!down[i]) since[i] = 0;
-    else if (!since[i]) since[i] = millis() | 1;
+    if (!down[i]) since[i].reset();
+    else if (!since[i]) since[i] = millis();
     Hold& h = shown.hold[i];
     const int full = kKeyW - 2;
-    const int w = !h.fill || !since[i] ? 0 : (int)(std::min(millis() - since[i], h.ms) * full / h.ms);
+    const int w = !h.fill || !since[i] ? 0 : (int)(std::min(millis() - *since[i], h.ms) * full / h.ms);
     if (!h.fill || w == h.w) continue;
     h.w = w;
     lv_obj_set_width(h.fill, w);

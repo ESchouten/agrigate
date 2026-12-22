@@ -102,7 +102,24 @@ class Tr(val code: String) {
   val finishRoute: String get() = t("Afmaken", "Finish")
   val dontFinishRoute: String get() = t("Niet afmaken", "Don't finish")
   val later: String get() = t("Later", "Later")
-  // ---- desktop updates ---------------------------------------------------------------
+  // ---- the app on a computer -----------------------------------------------------------
+  val thisComputer: String get() = t("Deze computer", "This computer")
+  val alwaysOn: String get() = t("Altijd aan", "Always on")
+  val alwaysOnHelp: String get() = t(
+    "Blijft lezen als je het venster sluit, start mee met de computer en werkt zichzelf bij.",
+    "Goes on reading when you close the window, starts with the computer and updates by itself.",
+  )
+  fun open(app: String): String = t("$app openen", "Open $app")
+  val quit: String get() = t("Afsluiten", "Quit")
+  fun answering(well: Int, all: Int): String = t("$well van $all verbindingen antwoorden", "$well of $all connections answer")
+  fun fileNotFound(name: String, address: String): String =
+    if (address.isNotEmpty()) t("$name staat niet in $address", "There is no $name in $address")
+    else t("$name is niet gevonden op deze computer. Geef de map ervan op als adres.", "No $name was found on this computer. Give its folder as the address.")
+  fun noSnapshot(file: String, why: String): String = t("Kan $file niet kopiëren: daar is een beheerder voor nodig ($why)", "Cannot copy $file: that takes an administrator ($why)")
+  fun usbNotInstalled(program: String): String = t("USBPcap is niet geïnstalleerd ($program)", "USBPcap is not installed ($program)")
+  val usbNoHubs: String get() = t("USBPcap vindt geen USB-poorten", "USBPcap finds no USB root hub")
+  fun usbStopped(hub: String, why: String): String = t("USBPcap is gestopt op $hub: $why", "USBPcap stopped at $hub: $why")
+  // its updates
   fun updateAvailable(version: String): String = t("Versie $version is er", "Version $version is out")
   val updateBody: String get() = t("Nu installeren? De app sluit en start daarna vanzelf opnieuw.", "Install it now? The app closes and then starts again by itself.")
   val updateInstall: String get() = t("Installeren", "Install")
@@ -465,6 +482,11 @@ class Tr(val code: String) {
     "Open $address in a browser, or scan the code with the app. Your own network only, never open the port to the internet.",
   )
   fun apiFailed(detail: String): String = t("Dit kon niet starten: $detail", "This could not start: $detail")
+  fun apiHere(address: String): String = t(
+    "Alleen programma's op deze computer krijgen antwoord, op $address. Stel een toegangscode in voor je telefoon en andere computers.",
+    "Only programs on this computer get an answer, at $address. Set an access code for your phone and other computers.",
+  )
+  val onlyHere: String get() = t("Zonder toegangscode krijgt alleen deze computer antwoord.", "Without an access code only this computer gets an answer.")
   val apiPortHelp: String get() = t("Een getal van 1024 tot 65535", "A number from 1024 to 65535")
 
   // ---- the farm -----------------------------------------------------------------------
@@ -584,11 +606,29 @@ class Tr(val code: String) {
   val kindBluetooth: String get() = t("Mestrobot, via Bluetooth", "Manure robot, over Bluetooth")
   val kindServer: String get() = t("De server van je bedrijf: melkrobots en dieren", "Your farm's server: milking robots and animals")
   val kindLive: String get() = t("Melkrobot: welke koe er nu staat", "Milking robot: which cow is in it now")
+  val kindHere: String get() = t("Op de computer van de melkstal zelf", "On the milking parlour's own computer")
   val kindAnother: String get() = t("Knoppen of een computer die je machines al bereikt", "Buttons or a computer that already reaches your machines")
   val anotherAgrigate: String get() = t("Een andere Agrigate", "Another Agrigate")
   val address: String get() = t("Adres", "Address")
   val serverAddressHelp: String get() = t("Het adres van de server op je bedrijfsnetwerk.", "The server's address on your farm's network.")
   val robotAddressHelp: String get() = t("Het adres van de robot op je bedrijfsnetwerk.", "The robot's address on your farm's network.")
+  val findsItselfHelp: String get() = t("Leeg laten: wordt vanzelf gevonden.", "Leave empty: it is found by itself.")
+  fun administratorHelp(app: String): String = t(
+    "Dit kan alleen een beheerder van deze computer lezen. $app start daarom opnieuw, en Windows vraagt dan om je toestemming.",
+    "Only an administrator of this computer can read this. $app therefore starts again, and Windows asks for your permission.",
+  )
+  val saveAndRestart: String get() = t("Opslaan en opnieuw starten", "Save and start again")
+  val readFromIt: String get() = t("Wat er gelezen wordt", "What is read")
+  val readFromItHelp: String get() = t(
+    "Weet een andere verbinding hetzelfde, zet het dan bij één van de twee uit.",
+    "When another connection knows the same, switch it off for one of the two.",
+  )
+  fun reads(what: String): String = when (what) {
+    "machines" -> machines
+    "animals" -> herd
+    "presence" -> t("Welk dier waar is", "Which animal is where")
+    else -> what
+  }
   val anotherHelp: String get() = t(
     "Het adres van de knoppen of de computer. Bij de meeste kun je ook de QR-code scannen.",
     "The address of the buttons or the computer. Most of them also show a QR code to scan.",
@@ -607,6 +647,7 @@ class Tr(val code: String) {
     "The access code is in the Settings of the app on the computer, under Web page and API.",
   )
   val codeWrong: String get() = t("Toegangscode klopt niet", "Wrong access code")
+  val ownCodeHelp: String get() = t("Leeg laten: alleen programma's op deze computer krijgen antwoord.", "Leave empty: only programs on this computer get an answer.")
   val changeCode: String get() = t("Toegangscode wijzigen", "Change access code")
   val noCode: String get() = t("Niet ingesteld", "Not set")
   fun added(name: String): String = t("$name is toegevoegd", "$name was added")

@@ -7,4 +7,7 @@ interface Line {
   suspend fun run(opened: () -> Unit, received: (ByteArray) -> Unit)
 
   suspend fun send(data: ByteArray)
+
+  /** Ends what goes on after [run] returned (only the USB traffic of several hubs does). */
+  fun close() {}
 }
