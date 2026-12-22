@@ -6,8 +6,8 @@
 #include <winsock2.h>
 #include <ws2bth.h>
 
+#include <algorithm>
 #include <cstring>
-#include <vector>
 
 #include "bt_serial.h"
 
@@ -37,9 +37,9 @@ std::string lastError(const char* what) { return std::string(what) + " failed ("
 
 bool supported() { return wsa(); }
 
-std::string find(const std::string& prefix, int ms) {
-  std::string out = "[";
-  if (!wsa()) return "[]";
+std::vector<Nearby> find(const std::string& prefix, int ms) {
+  std::vector<Nearby> all;
+  if (!wsa()) return all;
   WSAQUERYSETW q{};
   q.dwSize = sizeof q;
   q.dwNameSpace = NS_BTH;
@@ -49,27 +49,19 @@ std::string find(const std::string& prefix, int ms) {
   q.lpBlob = &blob;
   const DWORD flags = LUP_CONTAINERS | LUP_FLUSHCACHE | LUP_RETURN_NAME | LUP_RETURN_ADDR;
   HANDLE h;
-  if (WSALookupServiceBeginW(&q, flags, &h) != 0) return "[]";
-  std::vector<uint64_t> seen;
+  if (WSALookupServiceBeginW(&q, flags, &h) != 0) return all;
   alignas(8) char buf[4096];
   for (;;) {
     DWORD len = sizeof buf;
     auto* r = (WSAQUERYSETW*)buf;
     if (WSALookupServiceNextW(h, flags, &len, r) != 0) break;
     if (!r->lpcsaBuffer || !r->lpcsaBuffer->RemoteAddr.lpSockaddr) continue;
-    uint64_t a = ((SOCKADDR_BTH*)r->lpcsaBuffer->RemoteAddr.lpSockaddr)->btAddr;
-    std::string text = addressText(a);
-    if (text.rfind(prefix, 0) != 0) continue;
-    bool dup = false;
-    for (uint64_t s : seen) dup |= s == a;
-    if (dup) continue;
-    seen.push_back(a);
-    if (out.size() > 1) out += ",";
-    // an inquiry gives no signal strength
-    out += "{\"address\":" + jsonString(text) + ",\"name\":" + jsonString(utf8(r->lpszServiceInstanceName)) + ",\"rssi\":-127}";
+    const std::string text = addressText(((SOCKADDR_BTH*)r->lpcsaBuffer->RemoteAddr.lpSockaddr)->btAddr);
+    if (text.rfind(prefix, 0) != 0 || std::any_of(all.begin(), all.end(), [&text](const Nearby& n) { return n.address == text; })) continue;
+    all.push_back({text, utf8(r->lpszServiceInstanceName), kUnknown});   // an inquiry gives no signal strength
   }
   WSALookupServiceEnd(h);
-  return out + "]";
+  return all;
 }
 
 int64_t open(const std::string& address, const std::string& service, std::string& error) {

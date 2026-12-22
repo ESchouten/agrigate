@@ -80,9 +80,10 @@ bool supported() {
   return true;
 }
 
-std::string find(const std::string& prefix, int ms) {
+std::vector<Nearby> find(const std::string& prefix, int ms) {
+  std::vector<Nearby> all;
   int s = socket(kAfBluetooth, SOCK_RAW, kHci);
-  if (s < 0) return "[]";
+  if (s < 0) return all;
   constexpr int kMax = 64;
   std::vector<uint8_t> buf(sizeof(InquiryReq) + kMax * sizeof(InquiryInfo));
   auto* req = (InquiryReq*)buf.data();
@@ -91,7 +92,6 @@ std::string find(const std::string& prefix, int ms) {
   req->lap[0] = 0x33; req->lap[1] = 0x8b; req->lap[2] = 0x9e;   // general inquiry
   req->length = (uint8_t)(ms < 1280 ? 1 : ms / 1280 > 48 ? 48 : ms / 1280);   // units of 1.28 s
   req->count = kMax;
-  std::string out = "[";
   if (ioctl(s, kHciInquiry, buf.data()) == 0) {
     auto* info = (InquiryInfo*)(buf.data() + sizeof(InquiryReq));
     std::set<uint64_t> seen;
@@ -99,13 +99,11 @@ std::string find(const std::string& prefix, int ms) {
       uint64_t a = fromBd(info[i].addr);
       std::string text = addressText(a);
       if (text.rfind(prefix, 0) != 0 || !seen.insert(a).second) continue;
-      if (out.size() > 1) out += ",";
-      // an inquiry gives no name or signal strength
-      out += "{\"address\":" + jsonString(text) + ",\"name\":\"\",\"rssi\":-127}";
+      all.push_back({text, "", kUnknown});   // an inquiry gives no more
     }
   }
   ::close(s);
-  return out + "]";
+  return all;
 }
 
 int64_t open(const std::string& address, const std::string& service, std::string& error) {

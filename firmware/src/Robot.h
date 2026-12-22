@@ -34,14 +34,6 @@ struct Seen {
 };
 /** The robot as it was last seen, and what it does now. */
 Seen seen();
-/** The last command that was answered, whoever gave it, and how many there were. */
-struct Did {
-  uint32_t count = 0;
-  std::string what;   // "routes/A/button"
-  uint32_t ms = 0;    // how long it took
-  agrigate::Answer answer;
-};
-Did did();
 /** A connection was lost at a bad moment: the robot is owed its schedule, which the next one puts back. */
 bool owes();
 /** There is a connection with it, or one is being made: the radio is taken. */

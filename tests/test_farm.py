@@ -1,11 +1,11 @@
 """Offline tests of the core (core/src/Farm.cpp): what several sources know, put together into one farm.
 Run: python3 tests/test_farm.py"""
-import json, struct, sys
+import ctypes, json, locale, os, struct, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "drivers"), str(ROOT / "drivers" / "dairyplan" / "tests")]
-from farm_test import Bench, Farm, ms, run
+from farm_test import Bench, lib, run, taken
 from test_dairyplan import dpdairy
 
 T0 = 1_795_430_000_000   # ms
@@ -132,13 +132,26 @@ def test_a_source_that_does_not_answer_is_left_alone_for_a_while():
 
 def test_what_is_not_there():
     farm = Bench(ROBOT)
-    import ctypes
-    from farm_test import lib, taken
     for method, path, status in (("GET", "/api/machine", 404), ("GET", "/api/machines/x", 404), ("DELETE", "/api/machines", 404), ("GET", "/", 404), ("GET", "", 404),
                                  ("GET", "/api/machines/a/b/c", 404), ("POST", "/api/sources/astronaut/setup", 400), ("POST", "/api/sources/x/setup", 404)):
         got = ctypes.c_int32()
         answer = json.loads(taken(lib().agrigate_call(farm.farm, method.encode(), path.encode(), b"", ctypes.byref(got))))
         assert got.value == status and answer["error"] and answer["message"], (method, path, answer)
+
+
+def test_a_number_is_the_same_on_every_computer():
+    """In an app the core writes numbers as Java's locale does, unless it sees to that itself: a Dutch one writes 1834,5."""
+    if sys.platform == "linux":   # it has only the locales somebody installed
+        os.environ["LOCPATH"] = folder = tempfile.mkdtemp()
+        subprocess.run(["localedef", "-i", "nl_NL", "-f", "UTF-8", folder + "/nl_NL.UTF-8"], check=False)   # exits 1 for a warning
+    locale.setlocale(locale.LC_NUMERIC, "nl-NL" if sys.platform == "win32" else "nl_NL.UTF-8")
+    try:
+        assert locale.localeconv()["decimal_point"] == ","
+        farm = Bench(SERVER)
+        serve(farm, 0, T0, {"overviews": overview((101, "Robot 1", 7, "2026-11-22T10:00:00")), "101/detail": {"data": {"astronautKpis": [{"totalMilkProduced": 1834.5}]}}})
+        assert farm.machines()[0]["milking"]["kg"] == 1834.5
+    finally:
+        locale.setlocale(locale.LC_NUMERIC, "C")
 
 
 if __name__ == "__main__":

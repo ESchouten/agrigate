@@ -12,7 +12,7 @@ namespace {
 constexpr int kSeconds = 30, kAnswerMs = 15000;   // what a request that waits for news waits; and what any may take
 constexpr int kCommandMs = 330000;   // a robot's first connection takes minutes
 constexpr int64_t kPauseMs = 2000, kLongerMs = 15000;
-constexpr double kOldest = 3;        // the first generation with machines, animals and events
+constexpr int kOldest = 3;           // the first generation with machines, animals and events
 
 std::string escape(const std::string& text) {   // the path of a command too: its slashes stay
   static const char* const hex = "0123456789ABCDEF";
@@ -36,7 +36,7 @@ class AnotherAgrigate : public HttpSource {
   }
 
   void command(const std::shared_ptr<Command>& c) override {
-    if (c->method == "GET" || c->what.rfind("panel/", 0) != 0) return pass(c, c->method == "GET" ? (int)c->waitMs + kAnswerMs : kCommandMs);
+    if (!isKey(*c)) return pass(c, c->method == "GET" ? (int)c->waitMs + kAnswerMs : kCommandMs);
     keys_.push_back(c);   // one after the other: a key that goes down after it came up would stay down
     if (keys_.size() == 1) pass(c, kAnswerMs);
   }
@@ -156,6 +156,8 @@ class AnotherAgrigate : public HttpSource {
   }
 
   // ---- what its machines are told
+  static bool isKey(const Command& c) { return c.what.rfind("panel/", 0) == 0 && c.what != "panel/open" && c.what != "panel/close"; }
+
   void pass(const std::shared_ptr<Command>& c, int timeoutMs) {
     std::string path = "/api/machines/" + escape(c->machine) + "/" + escape(c->what);
     if (c->method == "GET") path += "?wait=" + std::to_string(c->waitMs / 1000) + "&tag=" + escape(c->tag);
@@ -172,7 +174,7 @@ class AnotherAgrigate : public HttpSource {
       const Json& after = answer["machine"];
       for (Machine& m : machines)
         if (m.id == after["id"].str()) m = called(machine(after));
-      if (c->what.rfind("panel/", 0) != 0) told_++;
+      if (!isKey(*c)) told_++;
       c->answered(status, answer);
     });
   }
@@ -181,7 +183,7 @@ class AnotherAgrigate : public HttpSource {
   bool alone_ = false;      // there is one machine there
   std::string last_, tag_;
   bool renew_ = false;
-  uint32_t told_ = 0;       // commands that were answered, but for the panel's
+  uint32_t told_ = 0;       // commands that were answered, but for the panel's keys
   Listening changes_, events_;
   std::deque<std::shared_ptr<Command>> keys_;
 };

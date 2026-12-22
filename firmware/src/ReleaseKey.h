@@ -1,5 +1,5 @@
 // Public half of the release key (ECDSA P-256). The M5 installs only firmware signed with the
-// private half (CI secret FIRMWARE_SIGNING_KEY, made 2026-11-11; a copy stays with Erik).
+// private half (CI secret FIRMWARE_SIGNING_KEY).
 #pragma once
 static const char kReleaseKey[] =
     "-----BEGIN PUBLIC KEY-----\n"

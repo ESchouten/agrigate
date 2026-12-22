@@ -5,6 +5,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "Buttons.h"
@@ -14,8 +15,9 @@
 
 using agrigate::Answer;
 using agrigate::Cleaning;
+using agrigate::Ended;
 using agrigate::Json;
-using agrigate::Machine;
+using agrigate::Running;
 
 namespace commands {
 
@@ -48,56 +50,51 @@ class Asked {
 // ---- how it goes
 
 static std::string titleOf(const std::string& what) {
-  return starts(what, "routes/") ? std::string(tx->route) + " " + what[7] : starts(what, "manual/") ? tx->manual : starts(what, "schedule/") || what == "refresh" ? tx->planning : tx->route;
+  if (starts(what, "routes/")) return tx::route + " " + what[7];
+  return starts(what, "manual/") ? tx::manual : starts(what, "schedule/") || what == "refresh" ? tx::schedule : tx::route;
 }
 
-/** Whether a button can still take [what] back: never a stop, which is what somebody in a hurry presses twice. */
-static bool cancellable(const std::string& what, const Machine& m) { return what != "stop" && (!m.running || m.running->cancellable); }
+/** The [step] of [what] that is taken now, in words. */
+static const tx::Text& inWords(const std::string& step, const std::string& what) {
+  static const struct { const char* step; const tx::Text& text; } steps[] = {
+      {"connect", tx::connecting}, {"logIn", tx::checkingPin}, {"read", tx::readingStatus}, {"scheduleOff", tx::pausingSchedule},
+      {"scheduleOn", tx::resumingSchedule}, {"menu", tx::openingRouteMenu}, {"select", tx::choosingRoute}, {"start", tx::pressingStart},
+      {"answer", tx::answeringQuestion}, {"stop", tx::stopping}, {"manual", tx::safetyYes}, {"charger", tx::charger}};
+  if (starts(what, "schedule/") && starts(step, "schedule")) return tx::switchingSchedule;
+  for (const auto& s : steps)
+    if (step == s.step) return s.text;
+  return tx::finishing;
+}
 
-/** Draws how far [what] is: the step that comes after the last one it took. */
-static void drawProgress(const std::string& what, const Machine& m, bool cancelling) {
-  const bool route = starts(what, "routes/"), byHand = starts(what, "manual/"), scheduled = !m.cleaning || m.cleaning->schedule.value_or(true);
-  std::string last;
-  int done = 0;
-  if (m.running)
-    for (const std::string& s : m.running->steps) {
-      last = s;
-      done += s != "syncing";
-    }
-  const char* now = tx->finishing;
-  if (last.empty()) now = tx->connecting;
-  else if (last == "linked") now = tx->checkingPin;
-  else if (last == "loggedIn" || last == "syncing") now = tx->syncing;
-  else if (last == "ready" && what == "refresh") now = tx->readingStatus;
-  else if (last == "ready" && starts(what, "schedule/")) now = tx->switchingPlanning;
-  else if (last == "ready" && (route || byHand) && m.state == agrigate::State::Idle) now = scheduled ? tx->planningOffForNow : tx->openingRouteMenu;
-  else if (last == "scheduleOff" && (route || byHand)) now = tx->openingRouteMenu;
-  else if (last == "menu") now = byHand ? tx->safetyYes : tx->choosingRoute;
-  else if (last == "selected") now = tx->pressingStart;
-  else if (last == "startPressed") now = tx->answeringQuestion;
-  std::string text = cancelling ? tx->cancelling : now;
-  if (last == "syncing" && m.running->progress && !cancelling) text += " " + std::to_string((int)*m.running->progress) + "%";
-  screens::progress(what == "stop" ? tx->stopping : titleOf(what), text, done, route ? scheduled ? 8 : 7 : byHand ? scheduled ? 6 : 5 : starts(what, "schedule/") ? 4 : 3,
-                    !cancelling && cancellable(what, m), what == "stop");
+static void drawProgress(const Running& now, bool cancellable, bool cancelling) {
+  std::string text = tx::finishing;
+  if (cancelling) text = tx::cancelling;
+  else if (now.progress) text = tx::syncing + " " + std::to_string((int)*now.progress) + "%";
+  else if (now.done < now.steps.size()) text = inWords(now.steps[now.done], now.what);
+  const bool stops = now.what == "stop";
+  screens::progress(stops ? tx::stopping : titleOf(now.what), text, (int)now.done, (int)now.steps.size(), cancellable, stops);
 }
 
 /** Shows how [what] goes until [over]. */
 static void follow(const std::string& what, const std::function<bool()>& over) {
+  Running now{what, {"connect"}, 0, std::nullopt, true};   // until its turn comes, after the robot's own read
   std::string shown;
   bool cancel = false, told = false;
   while (!over()) {
-    const Machine m = robot::seen().machine;
-    if (cancel && !told && m.running && m.running->what == what) {   // something before it, as the robot's own read, just ends
+    const auto running = robot::seen().machine.running;
+    const bool itsTurn = running && running->what == what;
+    if (itsTurn) now = *running;
+    const bool cancellable = !cancel && now.cancellable && what != "stop";   // somebody in a hurry presses that twice
+    if (cancel && !told && itsTurn) {
       told = true;
-      if (m.running->cancellable) Asked("POST", "cancel");
+      if (now.cancellable) Asked("POST", "cancel");
     }
-    const std::string now = (m.running ? json(*m.running).dump() : "") + (cancel ? "c" : "");
-    if (shown.empty() || now != shown) drawProgress(what, m, cancel);
-    shown = now + " ";
+    const std::string text = json(now).dump() + (cancel ? "c" : "");
+    if (text != std::exchange(shown, text)) drawProgress(now, cancellable, cancel);
     for (int i = 0; i < 5; i++) {
       delay(10);
       buttons::read();
-      if (cancel || !buttons::pressed() || !cancellable(what, m)) continue;
+      if (cancel || !buttons::pressed() || !cancellable) continue;
       cancel = true;
       beep(Tone::Heard);
     }
@@ -107,12 +104,21 @@ static void follow(const std::string& what, const std::function<bool()>& over) {
 // ---- what came of it
 
 struct Outcome {
-  Answer answer;   // of status 0: there is nothing to tell
-  uint32_t ms = 0;
-  bool good() const { return answer.status == 200; }
+  Ended ended;   // of nothing: there is nothing to tell
+  uint32_t ms = 0;   // it took; 0: that was not seen
+  bool good() const { return ended.error.empty() && !ended.what.empty(); }
 };
 
-static uint32_t told = 0;   // of robot::did(): what was on the screen
+static Outcome outcome(const std::string& what, const Answer& a, uint32_t ms = 0) {
+  return {{what, a.body["done"].str(), a.body["error"].str(), a.body["message"].str()}, ms};
+}
+
+/** When the robot's last command ended, whoever gave it. */
+static int64_t lastEnd() {
+  const auto last = robot::seen().machine.lastCommand;
+  return last ? last->at : 0;
+}
+static int64_t told = 0;   // of [lastEnd]: that was on the screen
 
 /** Asks it, and shows how it goes. A PIN that the robot refuses is asked for, once. */
 static Outcome run(const std::string& what) {
@@ -120,10 +126,11 @@ static Outcome run(const std::string& what) {
     const uint32_t t0 = millis();
     const Asked asked("POST", what);
     follow(what, [&asked] { return asked.there(); });
-    told = robot::did().count;
-    if (!first || asked.answer().body["error"].str() != "loginRejected") return {asked.answer(), millis() - t0};
+    told = lastEnd();
+    const Outcome o = outcome(what, asked.answer(), millis() - t0);
+    if (!first || o.ended.error != "loginRejected") return o;
     beep(Tone::Wrong);
-    if (!menus::pin(tx->pinRejected)) return {{0, {}}};
+    if (!menus::pin(tx::pinRejected)) return {};
   }
 }
 
@@ -140,10 +147,10 @@ static void note(const std::string& text, bool good) {
   lastAt = millis();
 }
 
-/** "0,8 s" */
-static std::string seconds(uint32_t ms) {
+/** " in 0,8 s" */
+static std::string inSeconds(uint32_t ms) {
   const uint32_t tenths = (ms + 50) / 100;
-  return std::to_string(tenths / 10) + (tx == &kNl ? "," : ".") + std::to_string(tenths % 10) + " s";
+  return ms ? " in " + std::to_string(tenths / 10) + (tx::dutch ? "," : ".") + std::to_string(tenths % 10) + " s" : "";
 }
 
 /** Until a button closes the screen, its time is over, or an app tells the robot something else. */
@@ -151,43 +158,46 @@ static void stay() {
   for (const uint32_t t0 = millis(); millis() - t0 < buttons::kNewsMs;) {
     if (buttons::wait(100)) return;
     const auto running = robot::seen().machine.running;
-    if ((running && running->what != "refresh") || robot::did().count != told) return;
+    if ((running && running->what != "refresh") || lastEnd() != told) return;
   }
 }
 
-/** What came of [what]. */
-static void tell(const std::string& what, const Outcome& o) {
-  if (!o.answer.status) return;
-  const std::string &done = o.answer.body["done"].str(), &error = o.answer.body["error"].str(), &why = o.answer.body["message"].str();
+/** A command that worked, in a line on the home screen. */
+static std::string inWords(const Outcome& o) {
+  const std::string& done = o.ended.done;
+  if (done == "started") return titleOf(o.ended.what) + " " + tx::started + inSeconds(o.ms);
+  if (done == "continued") return tx::routeContinues;
+  if (done == "ended") return tx::routeCancelled;
+  if (done == "manualOff") return tx::manualDone;
+  if (starts(done, "schedule")) return tx::done + inSeconds(o.ms);
+  return "";
+}
+
+static void tell(const Outcome& o) {
+  const std::string &what = o.ended.what, &error = o.ended.error;
+  if (what.empty()) return;
   if (o.good() || error == "cancelled") {
-    note(error == "cancelled"      ? tx->cancelled
-         : done == "started"       ? titleOf(what) + " " + tx->startedIn + " " + seconds(o.ms)
-         : done == "continued"     ? tx->routeContinues
-         : done == "ended"         ? tx->routeCancelled
-         : done == "manualOff"     ? tx->manualDone
-         : starts(done, "schedule") ? std::string(tx->doneIn) + " " + seconds(o.ms)
-                                   : "",
-         true);
+    note(o.good() ? inWords(o) : tx::cancelled, true);
     return beep(o.good() ? Tone::Good : Tone::Heard);
   }
   const bool stopping = what == "stop";
   if (stopping && error == "busy" && robot::seen().machine.state != agrigate::State::Working) {   // it was there already
-    note(tx->drivesNoMore, true);
+    note(tx::drivesNoMore, true);
     return beep(Tone::Heard);
   }
-  note(titleOf(what) + " " + tx->failed, false);
+  note(titleOf(what) + " " + tx::failed, false);
   beep(Tone::Wrong);
-  if (error == "unreachable") screens::failed(tx->noLink, stopping ? tx->stopItThere : tx->noLinkWhy);
-  else if (error == "loginRejected") screens::failed(tx->pinRefused, tx->pinRefusedWhy);
-  else if (error == "noConfirmation") screens::failed(tx->unsure, tx->checkPlanning);
-  else screens::failed(error == "busy" ? tx->robotBusy : tx->unexpected, why);
+  if (error == "unreachable") screens::failed(tx::noLink, stopping ? tx::stopItThere : tx::noLinkWhy);
+  else if (error == "loginRejected") screens::failed(tx::pinRefused, tx::pinRefusedWhy);
+  else if (error == "noConfirmation") screens::failed(tx::unsure, tx::checkTheRobot);
+  else screens::failed(error == "busy" ? tx::robotBusy : tx::unexpected, o.ended.message);
   stay();
 }
 
 // ---- the commands
 
 /** After a stop the robot asks whether to finish the route: the person's answer goes to the robot as it is, and
- *  without one the question stays there (Erik 2026-11-11: yes drives on). */
+ *  without one the question stays there: yes drives on. */
 static void finishRoute() {
   if (!cleaning().finishRoute) return;
   screens::finishRoute();
@@ -195,15 +205,14 @@ static void finishRoute() {
     const int pressed = buttons::pressedOn(t0);
     if (pressed == 1) return;
     if (pressed < 0) continue;
-    const char* const answer = pressed == 0 ? "answer/yes" : "answer/no";
-    return tell(answer, run(answer));
+    return tell(run(pressed == 0 ? "answer/yes" : "answer/no"));
   }
 }
 
 /** Does [what], and shows what comes of it; or what the robot asks then. */
 static void carryOut(const std::string& what) {
   const Outcome o = run(what);
-  if (o.answer.body["done"].str() != "stopped") return tell(what, o);
+  if (o.ended.done != "stopped") return tell(o);
   beep(Tone::Asks);
   note("", true);
   finishRoute();
@@ -215,14 +224,14 @@ void stop() { carryOut("stop"); }
 
 void answer() {
   const Outcome o = run("refresh");
-  if (!o.good()) return tell("refresh", o);
+  if (!o.good()) return tell(o);
   finishRoute();
 }
 
 void schedule() {
   if (!cleaning().schedule) {   // not seen yet: what there is to change
     const Outcome o = run("refresh");
-    if (!o.good()) return tell("refresh", o);
+    if (!o.good()) return tell(o);
   }
   carryOut(cleaning().schedule.value_or(false) ? "schedule/off" : "schedule/on");
 }
@@ -231,18 +240,18 @@ bool fromOutside() {
   const auto tells = [](const std::string& what) { return starts(what, "routes/") || starts(what, "schedule/") || starts(what, "answer/") || what == "stop"; };
   const auto running = robot::seen().machine.running;
   const bool now = running && tells(running->what);
+  const uint32_t t0 = millis();
   if (now) {
     buttons::wake();
     follow(running->what, [what = running->what] {
       const auto running = robot::seen().machine.running;
       return !running || running->what != what;
     });
-    for (int i = 0; i < 50 && robot::did().count == told; i++) delay(10);   // its answer comes right after it
   }
-  const robot::Did did = robot::did();
-  if (did.count == std::exchange(told, did.count) || !tells(did.what)) return now;
+  const auto last = robot::seen().machine.lastCommand;
+  if (!last || last->at == std::exchange(told, last->at) || !tells(last->what)) return now;
   buttons::wake();
-  tell(did.what, {did.answer, did.ms});
+  tell({*last, now ? millis() - t0 : 0});
   return true;
 }
 
@@ -257,12 +266,12 @@ class Panel {
     const Json now = asked_->answer().body;
     asked_ = std::make_unique<Asked>("GET", "panel?wait=20&tag=" + now["tag"].str());
     const std::string before = manual.dump() + charger.dump();
-    connected = now["connected"].isTrue();
+    open = now["state"].str() == "open";
     manual = now["manual"];
     charger = now["charger"];
     return manual.dump() + charger.dump() != before;
   }
-  bool connected = true;
+  bool open = true;
   Json manual, charger;   // null: that is not what it shows
 
  private:
@@ -302,17 +311,17 @@ static Outcome drive() {
     if (panel.changed()) draw();
     if (!panel.manual.isNull() || !panel.charger.isNull()) gone = 0;
     else if (!gone) gone = now | 1;
-    if (gone && now - gone > 1500) return panel.connected ? run("manual/off") : Outcome{{502, Json::object({{"error", "unreachable"}})}};
+    if (gone && now - gone > 1500) return panel.open ? run("manual/off") : Outcome{{"manual/off", "", "unreachable", ""}};
     if (driving) continue;
     if (now - used > kIdleMs || buttons::held(0, since[0])) return run("manual/off");
     const bool charger = !panel.charger.isNull();
     if (!charger && buttons::held(2, since[2])) {
-      screens::busy(tx->pleaseWait);
+      screens::busy(tx::pleaseWait);
       const Asked asked("POST", "manual/charger");
       while (!asked.there()) delay(10);
       if (asked.answer().status != 200) {
         run("manual/off");
-        return {asked.answer()};
+        return outcome("manual/charger", asked.answer());
       }
       since[2] = 0;
       used = millis();
@@ -327,7 +336,7 @@ static Outcome drive() {
 
 void manual() {
   const Outcome on = run("manual/on");
-  tell("manual/off", on.good() ? drive() : on);
+  tell(on.good() ? drive() : on);
 }
 
 }  // namespace commands

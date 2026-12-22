@@ -47,21 +47,22 @@ object DesktopUpdates {
   private val json = Json { ignoreUnknownKeys = true }
   private val http by lazy { HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build() }
 
-  @JvmStatic private external fun nativeAppRun(args: Array<String>)
-  @JvmStatic private external fun nativeInstalledVersion(): String
-  @JvmStatic private external fun nativeApply(dir: String): String
+  // core/jni/updates_jni.cpp
+  private external fun runHooks(args: Array<ByteArray>)
+  private external fun installed(): ByteArray
+  private external fun applyFrom(dir: ByteArray): ByteArray
 
   /** Where an update is put together; left behind by the update itself, cleared at the next start. */
   private val work = File(System.getProperty("java.io.tmpdir"), "agrigate-clean-update")
 
   /** First thing in main(): Velopack's install and update hooks run (and exit) here. */
   fun appRun(args: Array<String>) {
-    runCatching { loadCoreLibrary(); nativeAppRun(args) }
+    runCatching { loadCoreLibrary(); runHooks(Array(args.size) { args[it].encodeToByteArray() }) }
     work.deleteRecursively()
   }
 
   /** The installed version; "" when run from a build (no updates then). */
-  private val installedVersion: String by lazy { runCatching { loadCoreLibrary(); nativeInstalledVersion() }.getOrDefault("") }
+  private val installedVersion: String by lazy { runCatching { loadCoreLibrary(); installed().decodeToString() }.getOrDefault("") }
 
   /** The latest release's version for this system when it is newer and its feed is signed; null otherwise. */
   suspend fun check(): Update? = withContext(Dispatchers.IO) {
@@ -81,7 +82,7 @@ object DesktopUpdates {
     if (!sha256(pkg).equals(u.asset.SHA256, ignoreCase = true)) return@withContext "the download does not match the signed release"
     File(dir, "releases.$channel.json").writeBytes(u.feed)
     idle()
-    nativeApply(dir.absolutePath).ifEmpty {
+    applyFrom(dir.absolutePath.encodeToByteArray()).decodeToString().ifEmpty {
       beforeExit()
       kotlin.system.exitProcess(0)
     }

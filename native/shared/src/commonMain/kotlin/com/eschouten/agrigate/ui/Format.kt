@@ -10,7 +10,7 @@ import kotlin.math.roundToLong
 import kotlin.time.Instant
 
 object Fmt {
-  var zone: TimeZone = TimeZone.currentSystemDefault()
+  private val zone = TimeZone.currentSystemDefault()
 
   private fun local(at: Long) = Instant.fromEpochMilliseconds(at).toLocalDateTime(zone)
 

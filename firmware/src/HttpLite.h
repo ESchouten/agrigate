@@ -1,6 +1,6 @@
 // Pieces of a plain HTTPS GET, no hardware code (tested on a PC). The M5 does its own small
 // GET instead of Arduino's HTTPClient: that one parses cookie dates, and the time functions it
-// pulls in no longer fit the ESP32's IRAM (seen 2026-11-11, 1.3 KB over).
+// pulls in do not fit the ESP32's IRAM (1.3 KB over).
 #pragma once
 #include <cctype>
 #include <cstdlib>

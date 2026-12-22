@@ -19,8 +19,8 @@ enum class Installed { Yes, No, Forged, Stopped };
 /** Yes: it runs after a restart. [quietly]: any button stops it. */
 Installed install(const Manifest& release, bool quietly);
 
-/** Installs a newer version by itself: looked for once a day, and after a start (Erik 2026-11-17). Never while
- *  somebody is at the buttons or the robot is owed something; a press stops it, and true says so. */
+/** Installs a newer version by itself: looked for once a day, and after a start. Never while somebody is at the
+ *  buttons or the robot is owed something; a press stops it, and true says so. */
 bool tick();
 
 }  // namespace updates

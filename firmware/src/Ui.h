@@ -115,5 +115,5 @@ inline void key(int i, int y, Look look, const std::string& label, Font font = k
 /** What holding button [i] does: a caption and the [word], between [y] and its key at [end]. While the button
  *  is held it fills up from the left, and is full after [ms], when the action fires. Let go early: it empties
  *  and the tap counts. */
-void holdKey(int i, int y, int end, const char* caption, const std::string& word, uint32_t ms = kHoldMs);
+void holdKey(int i, int y, int end, const std::string& caption, const std::string& word, uint32_t ms = kHoldMs);
 }  // namespace ui

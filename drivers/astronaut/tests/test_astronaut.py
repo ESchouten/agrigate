@@ -1,7 +1,7 @@
 """Offline tests: the Astronaut driver on the core (core/agrigate.h), fed with datagrams as a
 robot's proxy sends them (the format was read on two Astronaut A4s), and once through the Python API
 with a robot made up on this computer. Run: python3 drivers/astronaut/tests/test_astronaut.py"""
-import os, socket, struct, sys, threading, time
+import os, socket, struct, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from farm_test import Bench, Farm, drivers, ms, run, until

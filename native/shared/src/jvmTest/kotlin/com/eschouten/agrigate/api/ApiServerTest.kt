@@ -59,11 +59,11 @@ class ApiServerTest {
   }
 
   @Test fun aPhoneStartsARouteThroughTheBarnComputer() = runBlocking {
-    val (barn, port) = barn("--planning", "on")
+    val (barn, port) = barn("--schedule", "on")
     val phone = phone(port).opened()
     assertEquals("Voergang", phone.state.value.routeTitle("barn", "C"))   // as the barn calls it
     val o = phone.command("barn", "routes/C/button")
-    assertEquals("Voergang gestart. De tijdsplanning gaat na de route weer aan.", o.message)
+    assertEquals("Voergang gestart. Het tijdpad gaat na de route weer aan.", o.message)
     for (app in listOf(barn, phone)) assertEquals(LogKind.Route, app.state.value.log.single().kind)
   }
 

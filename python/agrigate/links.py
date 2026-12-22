@@ -49,7 +49,9 @@ def keep(source: str, **what) -> None:
         everything[source] = {**everything.get(source, {}), **what}
         try:
             KEPT.parent.mkdir(parents=True, exist_ok=True)
-            KEPT.write_text(json.dumps(everything, indent=1), encoding="utf-8")
+            new = KEPT.with_suffix(".new")
+            new.write_text(json.dumps(everything, indent=1), encoding="utf-8")
+            os.replace(new, KEPT)   # whole, or as it was: also when the power goes
         except OSError:
             pass   # the next connection takes longer, no more
 
@@ -61,9 +63,10 @@ class Carrier:
     def __init__(self, tell, name: str, recording: list | None = None):
         self._tell, self.name, self._recording = tell, name, recording
         self._line = None
-        self._thread = self._start(self._carry)
+        self._thread = self.start(self._carry)
 
-    def _start(self, work, *args) -> threading.Thread:
+    def start(self, work, *args) -> threading.Thread:
+        """Does this next to it, on a thread of its own."""
         thread = threading.Thread(target=work, args=args, name=self.name, daemon=True)
         thread.start()
         return thread
@@ -75,7 +78,7 @@ class Carrier:
             if do == "end":
                 return
             if do in ("request", "file"):   # apart: a line's messages do not wait for it
-                self._start(self._fetch, task)
+                self.start(self._fetch, task)
             elif do == "open":
                 self._line = self._line or LINES[task["line"]["kind"]](self)
                 self._line.open(task["line"])
@@ -170,7 +173,7 @@ class WebSocket:
 
     def open(self, line: dict) -> None:
         self._line = line
-        self._source._start(self._listen, line)
+        self._source.start(self._listen, line)
 
     def _listen(self, line: dict) -> None:
         from websockets.exceptions import WebSocketException
@@ -212,7 +215,7 @@ class Udp:
             self._socket.settimeout(0.2)
         except OSError as e:
             return self._source.closed(str(e))
-        self._source._start(self._listen, self._socket)
+        self._source.start(self._listen, self._socket)
         self._source.opened()
 
     def _listen(self, own: socket.socket) -> None:
@@ -247,8 +250,9 @@ class UsbPcap:
         self._source, self._running, self._closed = source, {}, False
 
     def open(self, line: dict) -> None:
+        self._closed = False
         if line["hub"] and os.path.isfile(line["hub"]):
-            self._source._start(self._play, line["hub"])
+            self._source.start(self._play, line["hub"])
             return self._source.opened()
         program = shutil.which("USBPcapCMD") or os.path.join(os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles", r"C:\Program Files"), "USBPcap", "USBPcapCMD.exe")
         try:
@@ -264,7 +268,7 @@ class UsbPcap:
                 self._running[hub] = None
                 # at most 256 bytes of a packet: a serial adapter's are small, a disk's are not. Its smallest
                 # buffer: it hands on what it captured when the buffer is full, and a cow is only a few bytes
-                self._source._start(self._capture, hub, [program, "-d", hub, "-A", "-s", "256", "-b", "4096", "-o", "-"])
+                self._source.start(self._capture, hub, [program, "-d", hub, "-A", "-s", "256", "-b", "4096", "-o", "-"])
 
     def _capture(self, hub: str, command: list[str]) -> None:
         try:
@@ -305,7 +309,7 @@ class Bluetooth:
 
     def open(self, line: dict) -> None:
         self._now = now = (asyncio.new_event_loop(), asyncio.Queue())
-        self._source._start(lambda: now[0].run_until_complete(self._talk(line, now)))
+        self._source.start(lambda: now[0].run_until_complete(self._talk(line, now)))
 
     async def _talk(self, line: dict, now: tuple) -> None:
         from bleak import BleakClient

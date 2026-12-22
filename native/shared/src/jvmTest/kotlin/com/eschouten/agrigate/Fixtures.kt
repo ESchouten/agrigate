@@ -23,7 +23,7 @@ import kotlinx.serialization.json.jsonPrimitive
 const val PIN = "4321"
 
 /** What the simulated robot remembers of an earlier time: its images are here, so a connection is quick. */
-val SYNCED = Json.parseToJsonElement("""{"image":"444953303031385434"}""").jsonObject
+val SYNCED = Json.parseToJsonElement("""{"lasting":{"images":"444953303031385434"}}""").jsonObject
 
 fun robot(password: String = PIN, memory: JsonObject? = SYNCED, address: String = "00:12:FF:51:4D:00") =
   Connection("robot", address = address, password = password, routes = mapOf("C" to "Voergang"), device = Device("Simulator", "ble"), memory = memory)

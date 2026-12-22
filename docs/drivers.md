@@ -109,13 +109,15 @@ description. What could not be checked against a real source goes in `drivers/<n
 
 What a machine can be told is in its `can`, and reaches its source as a `Command`: what follows the
 machine in the API's path (`routes/A/start`). The source answers it when it is done, now or later
-(`done()`, `refuse()`), and shows meanwhile what it is doing in the machine's `running`. An API that
-waits, one that does not, and one that is asked how it goes are all the core's.
+(`done()`, `refuse()`), and shows in the machine what it is doing (`running`, with all its steps) and what
+became of it (`lastCommand`). An API that waits, one that does not, and one that is asked how it goes are
+all the core's.
 
 [`drivers/discovery`](../drivers/discovery) is the one such driver so far, a manure robot that is
 worked key by key on its own panel. Its conversation is code that waits for the robot
-(`DiscoveryRobot`), so it runs on a thread of its own; the source around it (`Discovery.cpp`) hands
-it the commands one by one, connects when there is one and lets the robot go when there is none left.
+(`DiscoveryRobot`), so it runs on a thread of its own (`DiscoveryConnection`); the source around it
+(`Discovery.cpp`) hands it the commands one by one, connects when there is one and lets the robot go when
+there is none left.
 What a robot of another make should do as well:
 
 - The schedule is noted at the connection and put back when it is let go, unless the user changed it.

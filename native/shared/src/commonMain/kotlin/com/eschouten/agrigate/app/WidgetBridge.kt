@@ -1,13 +1,13 @@
 // The home-screen widgets (Android AppWidget, iOS WidgetKit) on the shared module: what they
 // show and what a tap does. The platform only draws [WidgetBar] / [WidgetTile] and calls [tap] /
-// [setPlanning].
+// [setSchedule].
 //
 //   bar   the routes of one manure robot, plus its schedule (as last seen by the app, a tap
 //         switches it) or last result
 //   tile  one route of one robot, plus its last result
 //
 // Kept in the app's store (iOS: the App Group, so the widget extension reads it too):
-//   w.robots          JSON [{uid, name, routes: [{l: "A", t: "Voergang"}], planning, next, seen}]
+//   w.robots          JSON [{uid, name, routes: [{l: "A", t: "Voergang"}], planning, next, nextAt}]
 //   w.status.<uid>    last result line for that robot ("07:18  Voergang gestart")
 //   w.route.<uid>.<A> last result for that route, short ("Gestart 07:18")
 //   w.busy.<uid>      when a widget tap for that robot started (epoch ms): a second tap does nothing
@@ -23,26 +23,19 @@ import com.eschouten.agrigate.ui.APP_NAME
 import com.eschouten.agrigate.ui.Fmt
 import com.eschouten.agrigate.ui.machineName
 import kotlin.time.Clock
-import kotlin.time.Instant
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
-import kotlinx.datetime.plus
-import kotlinx.datetime.toInstant
-import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable data class WidgetRoute(val l: String, val t: String)
 
-/** [planning] / [next]: the schedule as the app last saw it (null / "" = not known), [seen]
- *  when (epoch ms; 0 = not known). */
+/** [schedule], [next]: as the app last saw them; null, "": not known. [nextAt]: the moment of that next run. */
 @Serializable data class WidgetRobot(
   val uid: String,
   val name: String,
   val routes: List<WidgetRoute>,
-  val planning: Boolean? = null,
+  @SerialName("planning") val schedule: Boolean? = null,
   val next: String = "",
-  val seen: Long = 0,
+  val nextAt: Long? = null,
 ) {
   /** Route [l]'s name, or "Route A". */
   fun title(l: String) = routes.firstOrNull { it.l == l }?.t ?: tr.routeLetter(l)
@@ -83,7 +76,7 @@ object WidgetBridge {
       val hidden = s.connection(ref)?.hidden.orEmpty()
       WidgetRobot(
         ref, machineName(s, m), cleaning.routes.filter { it.id !in hidden }.map { WidgetRoute(it.id, s.routeTitle(ref, it.id)) },
-        cleaning.schedule, cleaning.nextRun.orEmpty(), moment(m.updated) ?: 0,
+        cleaning.schedule, cleaning.nextRun.orEmpty(), moment(cleaning.nextRunAt),
       )
     }
     val before = robots(store).filter { old -> robots.none { it.uid == old.uid } && s.settings.connection(old.uid) != null }   // not heard of yet
@@ -131,42 +124,26 @@ object WidgetBridge {
 
   fun bar(store: Store, robotUid: String?): WidgetBar = bar(store, robotUid, Clock.System.now().toEpochMilliseconds())
 
-  /** The bar at [now]: once the next run has passed, the schedule shows without its time
-   *  (Erik 2026-11-12). */
+  /** The bar at [now]: once the next run has passed, the schedule shows without its time. */
   fun bar(store: Store, robotUid: String?, now: Long): WidgetBar {
     val r = robot(store, robotUid)
-    val planning = r?.planning
-    val runAt = if (planning == true) nextRunAt(r.seen, r.next) else null
+    val on = r?.schedule
+    val runAt = r?.nextAt?.takeIf { on == true }
     val next = if (runAt != null && now >= runAt) "" else r?.next.orEmpty()
     val busy = r != null && now - busySince(store, r.uid) < BUSY_MS
     val last = r?.let { store.getString("w.status.${it.uid}") }
     return WidgetBar(
       r?.name ?: APP_NAME,
       r?.uid,
-      r?.routes?.map { WidgetButton(it.l, it.t) } ?: listOf("A", "B", "C", "D").map { WidgetButton(it, tr.routeLetter(it)) },
+      r?.routes?.map { WidgetButton(it.l, it.t) } ?: ROUTES.map { WidgetButton(it, tr.routeLetter(it)) },
       when {
         busy && last != null -> last.substringAfter("  ")   // without its time: the line stays short
-        planning != null -> tr.widgetSchedule(planning, next)
+        on != null -> tr.widgetSchedule(on, next)
         else -> last ?: tr.tapRouteToStart
       },
-      planning,
+      on,
       runAt?.takeIf { now < it },
     )
-  }
-
-  /** When the next run ("21:00") seen at [seen] takes place: that day if not before the time
-   *  it was seen, else the day after (local time). Null when either is not known. */
-  fun nextRunAt(seen: Long, next: String): Long? {
-    if (seen <= 0) return null
-    val p = Fmt.hm(next).split(':')
-    val h = p.getOrNull(0)?.toIntOrNull() ?: return null
-    val m = p.getOrNull(1)?.toIntOrNull() ?: return null
-    if (h !in 0..23 || m !in 0..59) return null
-    val zone = Fmt.zone
-    val at = Instant.fromEpochMilliseconds(seen).toLocalDateTime(zone)
-    val time = LocalTime(h, m)
-    val day = if (time >= at.time) at.date else at.date.plus(1, DateTimeUnit.DAY)
-    return LocalDateTime(day, time).toInstant(zone).toEpochMilliseconds()
   }
 
   fun tile(store: Store, robotUid: String?, route: String?): WidgetTile {
@@ -194,9 +171,9 @@ object WidgetBridge {
   }
 
   /** The notification for a schedule tap that did not work ([out] null = it took too long). */
-  fun planningNotice(out: Outcome?): WidgetNotice? =
+  fun scheduleNotice(out: Outcome?): WidgetNotice? =
     if (out != null && (out.ok || out.message.isEmpty())) null
-    else WidgetNotice(tr.planningChangeFailed, out?.message ?: tr.noConnection)
+    else WidgetNotice(tr.scheduleChangeFailed, out?.message ?: tr.noConnection)
 
   /** What can be chosen when a widget is placed (Android); empty: set up the app first. */
   fun choices(store: Store, tile: Boolean): List<WidgetChoice> {
@@ -220,12 +197,12 @@ object WidgetBridge {
 
   /** A tap on the bar's schedule switch: switch it [on], the opposite of what the widget
    *  showed (never "whatever the robot has"). */
-  suspend fun setPlanning(host: Host, store: Store, robotUid: String?, on: Boolean, refresh: () -> Unit): Outcome =
+  suspend fun setSchedule(host: Host, store: Store, robotUid: String?, on: Boolean, refresh: () -> Unit): Outcome =
     run(host, store, robotUid, refresh) { robot, app ->
       line(store, robot.uid, tr.widgetConnecting(tr.widgetSchedule(on, "")))
       refresh()
       app.command(robot.uid, if (on) "schedule/on" else "schedule/off", widget = true)
-        .also { if (!it.ok) line(store, robot.uid, "${tr.planningChangeFailed}: ${it.message}") }
+        .also { if (!it.ok) line(store, robot.uid, "${tr.scheduleChangeFailed}: ${it.message}") }
     }
 
   /** One widget tap, by the app when it runs, else by one for this tap only. Nothing (an outcome

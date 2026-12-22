@@ -25,9 +25,14 @@ info:
     request open: `GET /api/machines?tag={tag}&wait=30`. A program that shows more than one thing waits
     for all of them in one request, `GET /api?tag={tag}&wait=30`: its `tags` say which to get again.
 
-    An answer that is not 200 is `{"error", "message"}`: a word for a program and a text for people.
-    Any request can get 401 (no token, or a wrong one) and 503 (`closed`: it is stopping, or a small
-    device has no room for one more that waits; ask again in a while).
+    An answer from 400 on is `{"error", "message"}`: a word for a program and a text for people.
+    Any request can get 400 (`badRequest`: a `wait` that is no number, say), 401 (no
+    token, or a wrong one) and 503 (`closed`: it is stopping, or a small device has no room for one
+    more that waits; ask again in a while).
+
+    A **command** is a POST to a machine: `POST /api/machines/Barn/routes/A/start`. Its answer comes when
+    it is done; or, with `wait`, no later than that, and then the machine tells how it goes on
+    (`running`) and what became of it (`lastCommand`).
 
     In Python this API is `agrigate.Farm`, in C and C++ `agrigate_call` (core/agrigate.h): the
     same paths and answers without a network.
@@ -171,10 +176,10 @@ paths:
       operationId: manual
       description: |
         `on`: to the robot's own screen for it, with its safety question answered with yes, so only for
-        a person who can see the robot. Then keep asking for the `panel`: its `manual` says how the
-        motors stand, `soft1` and `soft3` switch the left and the right one, `soft2` the direction, and it
-        drives while `startStop` is held. `charger`: the same, to put it on its charger. `off`, or 5
-        seconds after the panel was last asked for: back to its routes, with the schedule as it was.
+        a person who can see the robot. That opens its `panel` too, and that has to be asked for from then
+        on: its `manual` says how the motors stand, `soft1` and `soft3` switch the left and the right one,
+        `soft2` the direction, and it drives while `startStop` is held. `charger`: the same, to put it on
+        its charger. `off`, or a panel that closes: back to its routes, with the schedule as it was.
       parameters: [{ $ref: "#/components/parameters/WaitDone" }]
       responses: *command
   /api/machines/{machine}/cancel:
@@ -192,9 +197,9 @@ paths:
       summary: The robot's own panel
       operationId: panel
       description: |
-        Its display, and the keys it has. The first ask connects to the robot, and the connection
-        stays for as long as this is asked again within 5 seconds (with `tag` and `wait`: for as long
-        as that takes); nobody else can use the robot meanwhile.
+        Its display, and the keys it has. Asking for it opens nothing (`panel/open` does), but keeps it
+        open: a panel that nobody asks for closes after 5 seconds (with `tag` and `wait` it is asked for
+        as long as that takes).
       parameters:
         - { $ref: "#/components/parameters/Tag" }
         - { $ref: "#/components/parameters/Wait" }
@@ -203,6 +208,25 @@ paths:
         "400": { $ref: "#/components/responses/Refused" }
         "404": { $ref: "#/components/responses/Refused" }
         "502": { $ref: "#/components/responses/Refused" }
+  /api/machines/{machine}/panel/open:
+    parameters: [{ $ref: "#/components/parameters/Machine" }]
+    post:
+      summary: Open the robot's own panel
+      operationId: openPanel
+      description: |
+        Connects to the robot, and stays connected for as long as somebody asks for the `panel`; nobody
+        else can use the robot meanwhile. Commands go on as always.
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      responses: *command
+  /api/machines/{machine}/panel/close:
+    parameters: [{ $ref: "#/components/parameters/Machine" }]
+    post:
+      summary: Close it again
+      operationId: closePanel
+      description: |
+        Also when it is still being opened, or driven by hand: the robot is put back as it was found, and
+        let go. Answers at once.
+      responses: *command
   /api/machines/{machine}/panel/{key}:
     parameters: &key
       - { $ref: "#/components/parameters/Machine" }
@@ -268,10 +292,6 @@ paths:
 
             after = GET /api  ->  lastEvent
             loop:  GET /api/events?after={after}&wait=30  ->  handle events; after = last
-
-        Asked for `Accept: text/event-stream`, the farm service answers with server-sent events
-        instead: each event as it happens, its `seq` as the `id`, on one connection (an
-        `EventSource` reconnects by itself and goes on where it was).
       parameters:
         - { name: after, in: query, schema: { type: integer, default: 0 }, description: The `seq` of the last event already seen }
         - { name: wait, in: query, schema: { type: integer, default: 0, maximum: 60 }, description: Seconds to wait for a new event }
@@ -286,8 +306,6 @@ paths:
                 properties:
                   events: { type: array, items: { $ref: "#/components/schemas/Event" } }
                   last: { type: integer, description: The `seq` of the last event there is; 0 when there is none yet }
-            text/event-stream:
-              schema: { type: string }
   /api/sources:
     get:
       summary: Where it all comes from, and what is wrong with it
@@ -333,6 +351,7 @@ paths:
         "200": { description: Made, content: { application/json: { schema: { type: object, required: [user], properties: { user: { type: string } } } } } }
         "400": { $ref: "#/components/responses/Refused" }
         "403": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/Refused" }
         "502": { $ref: "#/components/responses/Refused" }
   /api/refresh:
     post:
@@ -380,7 +399,7 @@ components:
             properties:
               done:
                 type: [string, "null"]
-                enum: [read, started, checked, stopped, continued, ended, scheduleOn, scheduleOff, manualOn, manualOff, charger, cancelling, pressed, down, up, null]
+                enum: [read, started, checked, stopped, continued, ended, scheduleOn, scheduleOff, manualOn, manualOff, charger, opened, closed, cancelling, pressed, down, up, null]
                 description: "What was done; `null`: it is under way"
               machine: { allOf: [{ $ref: "#/components/schemas/Machine" }, { $ref: "#/components/schemas/Tagged" }], description: As it is then }
     Refused: { description: It did not go, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -448,7 +467,7 @@ components:
 
     Machine:
       type: object
-      required: [id, name, kind, group, online, updated, state, stateRaw, stateSince, alarms, identifies, animal, visitSince, lastVisit, milking, cleaning, can, running, sources]
+      required: [id, name, kind, group, online, updated, state, stateRaw, stateSince, alarms, identifies, animal, visitSince, lastVisit, milking, cleaning, can, running, lastCommand, sources]
       properties:
         id: { type: string, description: "Stays the same: a robot's own address, else what its server calls it" }
         name: { type: string, description: "What the farm calls it; its `id` when nothing knows better" }
@@ -493,12 +512,31 @@ components:
           oneOf:
             - type: "null"
             - type: object
-              required: [what, steps, progress, cancellable]
+              required: [what, steps, done, progress, cancellable]
               properties:
                 what: { type: string, description: "Its path after the machine's: `routes/A/start`" }
-                steps: { type: array, items: { type: string }, description: "What it did so far, by the driver's names (drivers/discovery/PROTOCOL.md)" }
-                progress: { $ref: "#/components/schemas/Count", description: "Of a step that takes long, in percent" }
+                steps:
+                  type: array
+                  items: { type: string }
+                  description: |
+                    All that it takes, in order: `connect`, `logIn`, `read`, `scheduleOff`, `menu`, `select`, `start`,
+                    `answer`, `stop`, `manual`, `charger`, `home`, `scheduleOn`. Those a machine does not need
+                    now are not among them
+                done: { type: integer, minimum: 0, description: "So many of the `steps` are done; it is at the one after those" }
+                progress: { $ref: "#/components/schemas/Count", description: "Of the step it is at, when that takes long, in percent" }
                 cancellable: { type: boolean }
+        lastCommand:
+          description: "What became of the last command that ended, whoever gave it; `null` before the first (it is not kept when the program starts again)"
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [what, done, error, message, at]
+              properties:
+                what: { type: string, description: "As in `running`" }
+                done: { $ref: "#/components/schemas/Text", description: "What was done, as its answer says it (`started`); `null` when it did not go" }
+                error: { $ref: "#/components/schemas/Text", description: "Why not (Error); `null` when it was done" }
+                message: { $ref: "#/components/schemas/Text", description: "Why not, for people" }
+                at: { $ref: "#/components/schemas/Time", description: When it ended }
         sources:
           type: array
           description: Who knows it, and what they call it
@@ -531,11 +569,10 @@ components:
 
     Panel:
       type: object
-      required: [connected, progress, screen, highlighted, language, keys, manual, charger, tag]
+      required: [state, screen, highlighted, language, keys, manual, charger, tag]
       properties:
-        connected: { type: boolean, description: "`false`: it is being connected to" }
-        progress: { $ref: "#/components/schemas/Count", description: "Of a first connection, in percent" }
-        screen: { $ref: "#/components/schemas/Text", description: "Its display, line by line" }
+        state: { type: string, enum: [closed, opening, open], description: "`opening`: it is being connected to (`running` tells how far it is). Keys go only to one that is `open`" }
+        screen: { $ref: "#/components/schemas/Text", description: "Its display, line by line; `null`: there is no connection" }
         highlighted: { $ref: "#/components/schemas/Text", description: The row that is selected }
         language: { $ref: "#/components/schemas/Text", description: The robot's own }
         keys: { type: array, items: { type: string }, description: "As they are on the robot, in rows of three" }

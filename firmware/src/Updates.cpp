@@ -7,8 +7,11 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
+#include <utility>
 
 #include "Buttons.h"
+#include "Bytes.h"
 #include "Config.h"
 #include "HttpLite.h"
 #include "Log.h"
@@ -16,9 +19,6 @@
 #include "Robot.h"
 #include "Screens.h"
 #include "WifiLink.h"
-
-extern const char* const kVersion;   // main.cpp
-extern const long kBuild;
 
 namespace updates {
 
@@ -93,15 +93,15 @@ static bool online() {
 }
 
 static bool signedByUs(const Manifest& m) {
-  std::vector<uint8_t> signature;
-  if (!fromHex(m.sig, signature)) return false;
+  const std::optional<std::string> signature = agrigate::unhex(m.sig);
+  if (!signature) return false;
   const std::string message = signedMessage(m);
   uint8_t hash[32];
   mbedtls_sha256((const uint8_t*)message.data(), message.size(), hash, 0);
   mbedtls_pk_context key;
   mbedtls_pk_init(&key);
   const bool ok = mbedtls_pk_parse_public_key(&key, (const uint8_t*)kReleaseKey, sizeof kReleaseKey) == 0 &&
-                  mbedtls_pk_verify(&key, MBEDTLS_MD_SHA256, hash, sizeof hash, signature.data(), signature.size()) == 0;
+                  mbedtls_pk_verify(&key, MBEDTLS_MD_SHA256, hash, sizeof hash, (const uint8_t*)signature->data(), signature->size()) == 0;
   mbedtls_pk_free(&key);
   return ok;
 }
@@ -149,7 +149,7 @@ Installed install(const Manifest& m, bool quietly) {
   mbedtls_sha256_finish(&sum, hash);
   mbedtls_sha256_free(&sum);
   c.stop();
-  const bool right = toHex(hash, sizeof hash) == m.sha256;
+  const bool right = agrigate::hex({(const char*)hash, sizeof hash}) == m.sha256;
   if (done != m.size || !right || !Update.end(true)) {
     Update.abort();
     return pressed ? Installed::Stopped : done == m.size && !right ? Installed::Forged : Installed::No;
@@ -167,7 +167,7 @@ bool tick() {
   const Latest found = latest();
   say("update: %s", pressed ? "stopped by a button" : found.is == Is::Unknown ? "no answer" : (found.release.version + (found.is == Is::Newer ? ", installing" : ", not needed")).c_str());
   if (found.is == Is::Newer && !pressed) {
-    screens::busy(std::string(tx->newVersion) + " " + found.release.version + " " + tx->autoUpdating, true);
+    screens::busy(tx::newVersion + " " + found.release.version + " " + tx::autoUpdating, true);
     if (install(found.release, true) == Installed::Yes) ESP.restart();
   }
   quiet = false;

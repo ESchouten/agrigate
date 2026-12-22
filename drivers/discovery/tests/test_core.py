@@ -1,5 +1,5 @@
-"""The Lely core (C++) against the simulated robot, through host_main.cpp, and real screens
-from the robot through replay.cpp.
+"""Offline tests: the driver's conversation with a robot (../src/DiscoveryRobot.h, through host_main.cpp) against
+the simulated one (fake_robot.py), and the screens of a real one through replay.cpp.
 Run: python3 drivers/discovery/tests/test_core.py"""
 import os, struct, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -10,42 +10,36 @@ sys.path.insert(0, HERE)
 from fake_robot import FakeRobot, encrypt_pin
 
 SRC = os.path.join(DRIVER, "src")
-BIN = os.path.join(tempfile.gettempdir(), "discovery_host_test")
+BIN = os.path.join(tempfile.mkdtemp(), "robot")
+IMAGES = b"DIS0018T4"   # the version of its pictures: a robot whose pictures are known does not send them
 
 
 def build():
-    subprocess.check_call(["g++", "-std=c++17", "-O1", "-Wall", "-I", SRC,
-                           os.path.join(SRC, "DiscoveryProtocol.cpp"), os.path.join(SRC, "DiscoveryRobot.cpp"), os.path.join(SRC, "DiscoveryPin.cpp"),
+    subprocess.check_call(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", SRC,
+                           *(os.path.join(SRC, f"Discovery{part}.cpp") for part in ("Protocol", "Pin", "Robot")),
                            os.path.join(HERE, "host_main.cpp"), "-o", BIN])
 
 
-def drive(robot_kwargs, pin="4321", version="-", cmd=("status",), owed=None, cancel_at=None):
-    pin_hex = encrypt_pin(pin).hex() if pin else "-"
+# the steps, as DiscoveryRobot.h numbers them (-1: before anything)
+CONNECT, LOG_IN, READ, SCHEDULE_OFF, MENU, SELECT, START = range(7)
+
+
+def drive(robot_kwargs, pin="4321", images=IMAGES, cmd=("status",), owed=None, cancel_at=None):
     env = dict(os.environ)
     if owed is not None:
-        env["LELY_OWED"] = str(owed)
+        env["OWED"] = str(owed)
     if cancel_at is not None:
-        env["LELY_CANCEL_AT"] = str(cancel_at)
+        env["CANCEL_AT"] = str(cancel_at)
     t0 = time.monotonic()
-    proc = subprocess.Popen([BIN, pin_hex, version, *cmd], stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    proc = subprocess.Popen([BIN, encrypt_pin(pin).hex(), images.hex() or "-", *cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
 
     def to_child(data):
-        proc.stdin.write(struct.pack("<H", len(data)) + data); proc.stdin.flush()
+        proc.stdin.write(struct.pack("<H", len(data)) + data)
+        proc.stdin.flush()
 
-    robot = FakeRobot(None, to_child, **robot_kwargs)
-    while True:
-        hdr = proc.stdout.read(3)
-        if len(hdr) < 3:
-            break
-        typ, n = hdr[:1], struct.unpack("<H", hdr[1:])[0]
-        data = proc.stdout.read(n) if n else b""
-        if typ == b"W":
-            coro = robot.write(data)
-            try:
-                coro.send(None)
-            except StopIteration:
-                pass
+    robot = FakeRobot(to_child, **robot_kwargs)
+    while len(size := proc.stdout.read(2)) == 2:
+        robot.write(proc.stdout.read(struct.unpack("<H", size)[0]))
     with robot._lock:   # the slow robot's clock thread stops writing to the closed pipe
         robot._live = False
         try:
@@ -65,7 +59,7 @@ def check(name, cond, err):
 
 
 def replay():
-    """Real screens from the robot (Dutch and English, 2026-11-05) through the core's Screen."""
+    """The screens of a real robot, in Dutch and English, through the driver's Screen."""
     exe = os.path.join(tempfile.mkdtemp(), "replay")
     subprocess.check_call(["g++", "-std=c++17", "-Wall", "-I", SRC, os.path.join(HERE, "replay.cpp"),
                            os.path.join(SRC, "DiscoveryProtocol.cpp"), "-o", exe])
@@ -101,191 +95,187 @@ def case(name, robot, cmd=("status",), ok=lambda r, e: True, **drive_kw):
     CASES.append((name, robot, cmd, ok, drive_kw))
 
 
-case("status, image version learned", {}, ok=lambda r, e: "STATUS planning=1 next=21:00:00 route=01 ride=10 batt=13500 busy=0" in e
-     and "VERSION 444953303031385434 changed=1" in e and r.images_sent == 52)
-case("image version skips download", {}, version="444953303031385434", ok=lambda r, e: r.images_sent == 0 and "changed=0" in e)
-case("wrong pin", {}, pin="0000", ok=lambda r, e: "RESULT pincode geweigerd" in e)
-case("silent after the link: once more, then in", {"silent_pins": 1}, ok=lambda r, e: "RESULT ok" in e and "robot zegt niets, nog een keer" in e)
-case("silent after the PIN: once more, then in", {"mute_after_pin": 1}, ok=lambda r, e: "RESULT ok" in e and "robot zegt niets, nog een keer" in e)
-case("silent after the PIN twice: fails in seconds", {"mute_after_pin": 2}, ok=lambda r, e: "RESULT verbinden mislukt" in e and "FOUT: robot zegt niets na de pincode" in e and r.took < 15)
-case("silent twice: no answer to PIN", {"silent_pins": 2}, ok=lambda r, e: "RESULT verbinden mislukt" in e and "FOUT: geen antwoord op pincode" in e)
-case("route C, planning on -> Ja", {"planning": True}, ("route", "C"),
+case("its pictures come once, and their version is learned", {}, images=b"", ok=lambda r, e: "STATUS schedule=1 next=21:00:00 route=01 batt=13500 busy=0" in e
+     and "IMAGES DIS0018T4" in e and r.images_sent == 52)
+case("pictures that are known do not come", {}, ok=lambda r, e: r.images_sent == 0 and "RESULT ok" in e)
+case("a wrong PIN", {}, pin="0000", ok=lambda r, e: "RESULT loginRejected" in e and "WHY De robot weigert de pincode." in e)
+# A line on which it says nothing is given up at once: whoever made it makes a new one (test_discovery.py)
+case("silent after the link", {"silent_pins": 1}, ok=lambda r, e: "RESULT unreachable" in e and "WHY De robot antwoordt niet op de pincode." in e and r.took < 5)
+case("silent after the PIN", {"mute_after_pin": 1}, ok=lambda r, e: "RESULT unreachable" in e and "WHY De robot zegt niets na de pincode." in e and r.took < 7)
+case("route C, schedule on -> Ja", {"schedule": True}, ("route", "C"),
      lambda r, e: r.mode == "driving" and r.sel == 2 and r.answer == "ja" and "RESULT ok" in e)
-case("route B, planning off -> Nee", {"planning": False}, ("route", "B"), lambda r, e: r.mode == "driving" and r.sel == 1 and r.answer == "nee")
-case("dry run restores planning", {"planning": True}, ("dry", "D"),
-     lambda r, e: r.mode == "home" and r.planning and r.answer is None and "RESULT ok" in e)
-case("busy: nothing pressed", {"mode": "driving"}, ("route", "A"), lambda r, e: r.pressed == [] and "RESULT robot is bezig" in e)
-case("route button while driving: Start/Stop only; 'route afmaken?' (Ja = drive on) is never answered", {"mode": "driving"},
-     ("button", "A"), lambda r, e: r.pressed == ["start_stop"] and r.stopped and r.mode == "abort" and "RESULT ok" in e)
-case("route button while driving, no question: Start/Stop once", {"mode": "driving", "stop_asks": False}, ("button", "A"),
+case("route B, schedule off -> Nee", {"schedule": False}, ("route", "B"), lambda r, e: r.mode == "driving" and r.sel == 1 and r.answer == "nee")
+case("a check restores schedule", {"schedule": True}, ("check", "D"),
+     lambda r, e: r.mode == "home" and r.schedule and r.answer is None and "RESULT ok" in e)
+case("busy: nothing pressed", {"mode": "driving"}, ("route", "A"), lambda r, e: r.pressed == [] and "RESULT busy" in e)
+case("a stop: Start/Stop only; 'route afmaken?' (Ja = drive on) is never answered", {"mode": "driving"},
+     ("stop",), lambda r, e: r.pressed == ["start_stop"] and r.stopped and r.mode == "abort" and "RESULT ok" in e)
+case("a stop, no question: Start/Stop once", {"mode": "driving", "stop_asks": False}, ("stop",),
      lambda r, e: r.pressed == ["start_stop"] and r.stopped and r.mode == "home" and "RESULT ok" in e)
-case("slow robot: route button while driving stops it", {"mode": "driving", "slow": True}, ("button", "A"),
+case("slow robot: a stop", {"mode": "driving", "slow": True}, ("stop",),
      lambda r, e: r.stopped and r.mode == "abort" and "soft1" not in r.pressed and "RESULT ok" in e)
-# The user's answer to "route afmaken?" (Erik 2026-11-11), passed on 1:1.
-case("stop, then 'niet afmaken': Nee, planning stays off", {"mode": "driving", "planning": True}, ("stop-answer", "c"),
-     lambda r, e: r.pressed == ["start_stop", "soft3"] and r.mode == "home" and not r.planning and "STOPQ 1" in e and "RESULT ok" in e)
-case("stop, then 'afmaken': Ja, drives on", {"mode": "driving"}, ("stop-answer", "f"),
+# The user's answer to "route afmaken?" is passed on as it is.
+case("stop, then 'niet afmaken': Nee, schedule stays off", {"mode": "driving", "schedule": True}, ("stop-answer", "n"),
+     lambda r, e: r.pressed == ["start_stop", "soft3"] and r.mode == "home" and not r.schedule and "RESULT ok" in e)
+case("stop, then 'afmaken': Ja, drives on", {"mode": "driving"}, ("stop-answer", "y"),
      lambda r, e: r.pressed == ["start_stop", "soft1"] and r.mode == "driving" and "RESULT ok" in e)
-case("status on the stop question: stopq=1, busy", {"mode": "abort"}, ok=lambda r, e: "stopq=1" in e and "busy=1" in e)
-case("connect onto the stop question: answer passed on", {"mode": "abort"}, ("answer", "c"),
-     lambda r, e: r.pressed == ["soft3"] and r.mode == "home" and not r.planning)
+case("status on the stop question: asks, busy", {"mode": "abort"}, ok=lambda r, e: "asks=1" in e and "busy=1" in e)
+case("connect onto the stop question: answer passed on", {"mode": "abort"}, ("answer", "n"),
+     lambda r, e: r.pressed == ["soft3"] and r.mode == "home" and not r.schedule)
 for mode in ("home", "driving", "question", "manual"):
-    case(f"answer on {mode}: nothing pressed", {"planning": False, "mode": mode}, ("answer", "f"),
-         lambda r, e: "soft1" not in r.pressed and "RESULT robot is bezig" in e)
-case("route button on the home screen: starts the route", {"planning": True}, ("button", "C"),
-     lambda r, e: r.mode == "driving" and r.sel == 2 and not r.stopped)
+    case(f"answer on {mode}: nothing pressed", {"schedule": False, "mode": mode}, ("answer", "y"),
+         lambda r, e: "soft1" not in r.pressed and "RESULT busy" in e)
 for mode in ("home", "menu", "mainmenu", "manual", "question"):
     # finish() may still go home from a menu afterwards, but Start/Stop is never pressed
-    case(f"stop on {mode}: Start/Stop not pressed", {"planning": False, "mode": mode}, ("stop",),
-         lambda r, e: "start_stop" not in r.pressed and "RESULT robot is bezig" in e)
-case("hold left: planning on -> off", {"planning": True}, ("toggle",), lambda r, e: r.mode == "home" and not r.planning and "RESULT ok" in e)
-case("hold left: planning off -> on", {"planning": False}, ("toggle",), lambda r, e: r.mode == "home" and r.planning and "RESULT ok" in e)
-case("hold left while driving: nothing pressed", {"mode": "driving"}, ("toggle",), lambda r, e: r.pressed == [] and "RESULT robot is bezig" in e)
-# Like the real robot (2026-11-05): redraws arrive in pieces, keys during a redraw are ignored,
+    case(f"stop on {mode}: Start/Stop not pressed", {"schedule": False, "mode": mode}, ("stop",),
+         lambda r, e: "start_stop" not in r.pressed and "RESULT busy" in e)
+case("schedule on -> off", {"schedule": True}, ("schedule", "off"), lambda r, e: r.mode == "home" and not r.schedule and "RESULT ok" in e)
+case("schedule off -> on", {"schedule": False}, ("schedule", "on"), lambda r, e: r.mode == "home" and r.schedule and "RESULT ok" in e)
+case("the schedule while driving: nothing pressed", {"mode": "driving"}, ("schedule", "off"), lambda r, e: r.pressed == [] and "RESULT busy" in e)
+# As a real robot: redraws arrive in pieces, keys during a redraw are ignored,
 # and the home screen keeps rewriting its clock and battery voltage. 6 redraws of ~0.5 s, the
 # next key right after each one's last piece (was 12 s with 4 s waits on the home screen,
 # 5.3 s with 0.4 s after every redraw).
-case("slow robot: route B, planning on -> Ja, started in < 5 s", {"planning": True, "slow": True}, ("route", "B"),
+case("slow robot: route B, schedule on -> Ja, started in < 5 s", {"schedule": True, "slow": True}, ("route", "B"),
      lambda r, e: r.mode == "driving" and r.sel == 1 and r.answer == "ja" and not r.ignored and r.took < 5)
 # A robot that still ignores keys for a moment after its last piece: one key is sent again,
 # and from then on the core waits for a quiet screen as before.
-case("slow robot that needs a moment after drawing: one key repeated, route B started", {"planning": True, "slow": True, "after": 0.12},
+case("slow robot that needs a moment after drawing: one key repeated, route B started", {"schedule": True, "slow": True, "after": 0.12},
      ("route", "B"), lambda r, e: r.mode == "driving" and r.sel == 1 and r.answer == "ja" and len(r.ignored) == 1)
-case("slow robot: route C, planning off -> Nee", {"planning": False, "slow": True}, ("route", "C"),
+case("slow robot: route C, schedule off -> Nee", {"schedule": False, "slow": True}, ("route", "C"),
      lambda r, e: r.mode == "driving" and r.sel == 2 and r.answer == "nee" and not r.ignored)
-case("slow robot: hold left, planning on -> off", {"planning": True, "slow": True}, ("toggle",),
-     lambda r, e: r.mode == "home" and not r.planning and "RESULT ok" in e)
-case("slow robot: status complete", {"slow": True}, ok=lambda r, e: "planning=1 next=21:00:00" in e and "batt=13500" in e)
+case("slow robot: schedule on -> off", {"schedule": True, "slow": True}, ("schedule", "off"),
+     lambda r, e: r.mode == "home" and not r.schedule and "RESULT ok" in e)
+case("slow robot: status complete", {"slow": True}, ok=lambda r, e: "schedule=1 next=21:00:00" in e and "batt=13500" in e)
 case("slow robot: the splash is skipped with Esc, nothing else pressed", {"slow": True}, ok=lambda r, e: r.splash_skipped and r.pressed == []
-     and "STATUS planning=1" in e and r.took < 2.5)
-# Manual drive (HANDBEDIENING): planning off, Enter, Enter, Ja; Start held = drive.
+     and "STATUS schedule=1" in e and r.took < 2.5)
+# Manual drive (HANDBEDIENING): schedule off, Enter, Enter, Ja; Start held = drive.
 for slow in (False, True):
-    case(f"manual{' (slow)' if slow else ''}: L toggled, drove, back home, planning on again; state read from the screen",
-         {"planning": True, "slow": slow}, ("manual",),
+    case(f"manual{' (slow)' if slow else ''}: L toggled, drove, back home, schedule on again; state read from the screen",
+         {"schedule": True, "slow": slow}, ("manual",),
          lambda r, e: not r.left and r.right and not r.forward and r.drive_events[0] == 0 and r.drive_events[-1] == 7
-         and r.drive_events.count(1) >= 3 and r.mode == "home" and r.planning and "INMANUAL 1" in e and "RESULT ok" in e
-         and "MANUAL start left=0 right=0 forward=1" in e and "MANUAL L+dir left=1 right=0 forward=0" in e
+         and r.drive_events.count(1) >= 3 and r.mode == "home" and r.schedule and "MANUAL start" in e and "RESULT ok" in e
+         and "MANUAL start left=0 right=0 forward=1" in e and "MANUAL L and direction left=1 right=0 forward=0" in e
          and "MANUAL R, L again left=0 right=1 forward=0" in e)
-case("manual with planning off: stays off afterwards", {"planning": False}, ("manual",),
-     lambda r, e: r.mode == "home" and not r.planning and "RESULT ok" in e)
-case("manual: disconnect while driving still sends up", {"planning": False}, ("manual-drop",),
+case("manual with schedule off: stays off afterwards", {"schedule": False}, ("manual",),
+     lambda r, e: r.mode == "home" and not r.schedule and "RESULT ok" in e)
+case("manual: disconnect while driving still sends up", {"schedule": False}, ("manual-cut",),
      lambda r, e: r.drive_events[0] == 0 and r.drive_events[-1] == 7)
-case("stop question, then manual control: Nee, then manual control, planning stays off", {"mode": "abort", "planning": True}, ("manual",),
-     lambda r, e: r.pressed[0] == "soft3" and "INMANUAL 1" in e and r.mode == "home" and not r.planning and "RESULT ok" in e)
-case("manual while driving a route: nothing pressed", {"mode": "driving"}, ("manual",), lambda r, e: r.pressed == [] and "RESULT robot is bezig" in e)
-case("robot left in manual control: route started from there", {"planning": False, "mode": "manual"}, ("route", "A"),
+case("stop question, then manual control: Nee, then manual control, schedule stays off", {"mode": "abort", "schedule": True}, ("manual",),
+     lambda r, e: r.pressed[0] == "soft3" and "MANUAL start" in e and r.mode == "home" and not r.schedule and "RESULT ok" in e)
+case("manual while driving a route: nothing pressed", {"mode": "driving"}, ("manual",), lambda r, e: r.pressed == [] and "RESULT busy" in e)
+case("robot left in manual control: route started from there", {"schedule": False, "mode": "manual"}, ("route", "A"),
      lambda r, e: r.mode == "driving" and r.sel == 0 and r.answer == "nee" and "RESULT ok" in e)
-case("robot left in manual control: hold left switches planning on", {"planning": False, "mode": "manual"}, ("toggle",),
-     lambda r, e: r.mode == "home" and r.planning and "RESULT ok" in e)
-case("robot left in manual control: routes read", {"planning": False, "mode": "manual"}, ("routes",),
+case("robot left in manual control: the schedule switched on", {"schedule": False, "mode": "manual"}, ("schedule", "on"),
+     lambda r, e: r.mode == "home" and r.schedule and "RESULT ok" in e)
+case("robot left in manual control: routes read", {"schedule": False, "mode": "manual"}, ("routes",),
      lambda r, e: r.mode == "home" and "ROUTES A=" in e and "RESULT ok" in e)
-case("notice at login (route analysis): one Esc, then home and the route starts", {"planning": True, "mode": "notice"}, ("route", "C"),
+case("notice at login (route analysis): one Esc, then home and the route starts", {"schedule": True, "mode": "notice"}, ("route", "C"),
      lambda r, e: r.pressed[0] == "back" and r.mode == "driving" and r.answer == "ja" and "RESULT ok" in e)
-case("notice at login: status read after one Esc", {"planning": True, "mode": "notice"},
-     ok=lambda r, e: r.pressed == ["back"] and "STATUS planning=1" in e)
-case("no Esc on a question at login", {"planning": False, "mode": "question"}, ok=lambda r, e: "back" not in r.pressed)
+case("notice at login: status read after one Esc", {"schedule": True, "mode": "notice"},
+     ok=lambda r, e: r.pressed == ["back"] and "STATUS schedule=1" in e)
+case("no Esc on a question at login", {"schedule": False, "mode": "question"}, ok=lambda r, e: "back" not in r.pressed)
 case("no Esc on the stop question at login", {"mode": "abort"}, ok=lambda r, e: r.pressed == [])
-case("route from the main menu: started", {"planning": False, "mode": "mainmenu", "slow": True}, ("route", "A"),
+case("route from the main menu: started", {"schedule": False, "mode": "mainmenu", "slow": True}, ("route", "A"),
      lambda r, e: r.mode == "driving" and r.sel == 0 and "RESULT ok" in e)
-# Leaving: the robot as found (home screen, planning as at connect), except on purpose.
-case("panel left in the route menu: back home, planning on again", {"planning": True}, ("keys", "se"), lambda r, e: r.mode == "home" and r.planning)
-case("panel left in the main menu: back home, planning on again", {"planning": True}, ("keys", "sb"), lambda r, e: r.mode == "home" and r.planning)
-case("panel switched planning on: off again as found", {"planning": False}, ("keys", "s"), lambda r, e: r.mode == "home" and not r.planning)
-case("hold left (on purpose): planning stays off", {"planning": True}, ("toggle",), lambda r, e: not r.planning and "RESULT ok" in e)
-for planning in (True, False):
-    case(f"read routes (planning {'on' if planning else 'off'}): contents, back home as before", {"planning": planning}, ("routes",),
-         lambda r, e, planning=planning: "ROUTES A=1|B=2 3|C=1 2 3|D=4" in e and r.mode == "home" and r.planning == planning
+# Leaving: the robot as found (home screen, schedule as at connect), except on purpose.
+case("panel left in the route menu: back home, schedule on again", {"schedule": True}, ("keys", "se"), lambda r, e: r.mode == "home" and r.schedule)
+case("panel left in the main menu: back home, schedule on again", {"schedule": True}, ("keys", "sb"), lambda r, e: r.mode == "home" and r.schedule)
+case("panel switched schedule on: off again as found", {"schedule": False}, ("keys", "s"), lambda r, e: r.mode == "home" and not r.schedule)
+case("the schedule switched off on purpose: stays off", {"schedule": True}, ("schedule", "off"), lambda r, e: not r.schedule and "RESULT ok" in e)
+for schedule in (True, False):
+    case(f"read routes (schedule {'on' if schedule else 'off'}): contents, back home as before", {"schedule": schedule}, ("routes",),
+         lambda r, e, schedule=schedule: "ROUTES A=1|B=2 3|C=1 2 3|D=4" in e and r.mode == "home" and r.schedule == schedule
          and r.sel == 0 and not {"soft1", "soft3", "down"} & set(r.pressed) and r.answer is None and "OWED -1" in e)
-case("read routes while driving: nothing pressed", {"mode": "driving"}, ("routes",), lambda r, e: r.pressed == [] and "RESULT robot is bezig" in e)
+case("read routes while driving: nothing pressed", {"mode": "driving"}, ("routes",), lambda r, e: r.pressed == [] and "RESULT busy" in e)
 # A dropped link: the host keeps what the robot is owed and the next session pays it back.
-case("link drops in the route menu: planning on is owed", {"planning": True}, ("keys-drop", "se"), lambda r, e: r.mode == "menu" and "OWED 1" in e)
-case("clean finish: nothing owed", {"planning": True}, ("keys", "se"), lambda r, e: r.mode == "home" and r.planning and "OWED -1" in e)
-case("next session pays back: route menu -> home, planning on", {"planning": False, "mode": "menu"}, ("nofinish",), owed=1,
-     ok=lambda r, e: r.mode == "home" and r.planning and "OWED -1" in e)
-case("next session pays back: HANDBEDIENING -> home, planning on", {"planning": False, "mode": "manual"}, ("nofinish",), owed=1,
-     ok=lambda r, e: r.mode == "home" and r.planning and "OWED -1" in e)
-case("next session pays back: planning off as it was", {"planning": True}, ("nofinish",), owed=0,
-     ok=lambda r, e: r.mode == "home" and not r.planning and "OWED -1" in e)
-case("robot drives: nothing pressed, still owed", {"mode": "driving"}, ("nofinish",), owed=1, ok=lambda r, e: r.pressed == [] and "OWED 1" in e)
-case("route started: the robot handles the planning, nothing owed", {"planning": True}, ("route", "A"),
+case("link drops in the route menu: schedule on is owed", {"schedule": True}, ("keys-cut", "se"), lambda r, e: r.mode == "menu" and "OWED 1" in e)
+case("clean finish: nothing owed", {"schedule": True}, ("keys", "se"), lambda r, e: r.mode == "home" and r.schedule and "OWED -1" in e)
+case("next session pays back: route menu -> home, schedule on", {"schedule": False, "mode": "menu"}, ("connect",), owed=1,
+     ok=lambda r, e: r.mode == "home" and r.schedule and "OWED -1" in e)
+case("next session pays back: HANDBEDIENING -> home, schedule on", {"schedule": False, "mode": "manual"}, ("connect",), owed=1,
+     ok=lambda r, e: r.mode == "home" and r.schedule and "OWED -1" in e)
+case("next session pays back: schedule off as it was", {"schedule": True}, ("connect",), owed=0,
+     ok=lambda r, e: r.mode == "home" and not r.schedule and "OWED -1" in e)
+case("robot drives: nothing pressed, still owed", {"mode": "driving"}, ("connect",), owed=1, ok=lambda r, e: r.pressed == [] and "OWED 1" in e)
+case("route started: the robot handles the schedule, nothing owed", {"schedule": True}, ("route", "A"),
      lambda r, e: r.mode == "driving" and "OWED -1" in e)
-case("link drops in manual drive: planning on is owed", {"planning": True}, ("manual-drop",), lambda r, e: "OWED 1" in e)
-case("planning switched on purpose: nothing owed", {"planning": True}, ("toggle",), lambda r, e: not r.planning and "OWED -1" in e)
+case("link drops in manual drive: schedule on is owed", {"schedule": True}, ("manual-cut",), lambda r, e: "OWED 1" in e)
+case("schedule switched on purpose: nothing owed", {"schedule": True}, ("schedule", "off"), lambda r, e: not r.schedule and "OWED -1" in e)
 # Any robot language: screens are recognised by layout (en as captured, xx = nonsense).
 for lang in ("en", "xx"):
-    case(f"{lang}: status by position", {"lang": lang}, ok=lambda r, e: "STATUS planning=1 next=21:00:00 route=01 ride=10 batt=13500 busy=0" in e)
-    case(f"{lang}: route C, planning on -> yes", {"lang": lang, "planning": True, "slow": True}, ("route", "C"),
+    case(f"{lang}: status by position", {"lang": lang}, ok=lambda r, e: "STATUS schedule=1 next=21:00:00 route=01 batt=13500 busy=0" in e)
+    case(f"{lang}: route C, schedule on -> yes", {"lang": lang, "schedule": True, "slow": True}, ("route", "C"),
          lambda r, e: r.mode == "driving" and r.sel == 2 and r.answer == "ja")
-    case(f"{lang}: route B, planning off -> no", {"lang": lang, "planning": False}, ("route", "B"),
+    case(f"{lang}: route B, schedule off -> no", {"lang": lang, "schedule": False}, ("route", "B"),
          lambda r, e: r.mode == "driving" and r.sel == 1 and r.answer == "nee")
-    case(f"{lang}: manual drive and back", {"lang": lang, "planning": True, "slow": True}, ("manual",),
-         lambda r, e: r.mode == "home" and r.planning and r.drive_events[-1] == 7 and "MANUAL L+dir left=1 right=0 forward=0" in e and "RESULT ok" in e)
-    case(f"{lang}: route from the main menu", {"lang": lang, "planning": False, "mode": "mainmenu"}, ("route", "A"),
+    case(f"{lang}: manual drive and back", {"lang": lang, "schedule": True, "slow": True}, ("manual",),
+         lambda r, e: r.mode == "home" and r.schedule and r.drive_events[-1] == 7 and "MANUAL L and direction left=1 right=0 forward=0" in e and "RESULT ok" in e)
+    case(f"{lang}: route from the main menu", {"lang": lang, "schedule": False, "mode": "mainmenu"}, ("route", "A"),
          lambda r, e: r.mode == "driving" and r.sel == 0)
-    case(f"{lang}: driving: nothing pressed", {"lang": lang, "mode": "driving"}, ("route", "A"), lambda r, e: r.pressed == [] and "RESULT robot is bezig" in e)
-    case(f"{lang}: route button while driving stops it", {"lang": lang, "mode": "driving"}, ("button", "B"),
+    case(f"{lang}: driving: nothing pressed", {"lang": lang, "mode": "driving"}, ("route", "A"), lambda r, e: r.pressed == [] and "RESULT busy" in e)
+    case(f"{lang}: a stop", {"lang": lang, "mode": "driving"}, ("stop",),
          lambda r, e: r.pressed == ["start_stop"] and r.stopped and r.mode == "abort")
 
-# Cancel (Erik 2026-11-18: a second press during an action): stop before the next key and put
-# the robot back as it was; after Start the route runs. Steps: 1 linked, 3 screen ready,
-# 4 planning off, 6 route menu, 7 route selected, 8 Start pressed.
-CANCELLED = "RESULT geannuleerd"
-case("cancel while connecting: nothing pressed", {"planning": True}, ("route", "C"), cancel_at=1,
-     ok=lambda r, e: r.pressed == [] and r.mode == "home" and r.planning and CANCELLED in e)
-case("cancel before anything: not even connected", {"planning": True}, ("route", "C"), cancel_at=0,
+# Called off after a step: no further key, and the robot is put back as it was; once Start was pressed the route runs.
+CANCELLED = "RESULT cancelled"
+case("cancel while connecting: nothing pressed", {"schedule": True}, ("route", "C"), cancel_at=CONNECT,
+     ok=lambda r, e: r.pressed == [] and r.mode == "home" and r.schedule and CANCELLED in e)
+case("cancel before anything: not even connected", {"schedule": True}, ("route", "C"), cancel_at=-1,
      ok=lambda r, e: r.pressed == [] and CANCELLED in e)
-case("cancel after connect: nothing pressed for the route", {"planning": True}, ("route", "C"), cancel_at=3,
-     ok=lambda r, e: r.pressed == [] and r.mode == "home" and r.planning and CANCELLED in e)
+case("cancel after connect: nothing pressed for the route", {"schedule": True}, ("route", "C"), cancel_at=READ,
+     ok=lambda r, e: r.pressed == [] and r.mode == "home" and r.schedule and CANCELLED in e)
 for slow in (False, True):
-    for at in (4, 6):
-        case(f"cancel at step {at}{' (slow)' if slow else ''}: back home, planning on again, nothing started",
-             {"planning": True, "slow": slow}, ("route", "D"), cancel_at=at,
-             ok=lambda r, e: r.mode == "home" and r.planning and r.answer is None and "start_stop" in r.pressed
+    for at in (SCHEDULE_OFF, MENU):
+        case(f"cancel at step {at}{' (slow)' if slow else ''}: back home, schedule on again, nothing started",
+             {"schedule": True, "slow": slow}, ("route", "D"), cancel_at=at,
+             ok=lambda r, e: r.mode == "home" and r.schedule and r.answer is None and "start_stop" in r.pressed
              and not {"soft1", "soft3"} & set(r.pressed) and "OWED -1" in e and CANCELLED in e)
-case("cancel with the route chosen, just before Start: back home", {"planning": True}, ("route", "D"), cancel_at=7,
-     ok=lambda r, e: r.mode == "home" and r.planning and r.answer is None and CANCELLED in e)
-case("cancel after Start: too late, the route runs", {"planning": True}, ("route", "C"), cancel_at=8,
+case("cancel with the route selected: Start goes at once then, the route runs", {"schedule": True}, ("route", "D"), cancel_at=SELECT,
      ok=lambda r, e: r.mode == "driving" and r.answer == "ja" and "RESULT ok" in e)
-case("cancel the planning switch after connect: unchanged", {"planning": True}, ("toggle",), cancel_at=3,
-     ok=lambda r, e: r.pressed == [] and r.planning and CANCELLED in e)
-case("cancel manual control in the route menu: Nee never needed, back home, planning on", {"planning": True}, ("manual",), cancel_at=6,
-     ok=lambda r, e: r.mode == "home" and r.planning and "soft1" not in r.pressed and "INMANUAL" not in e and CANCELLED in e)
-case("cancel reading routes after planning off: back home, planning on", {"planning": True}, ("routes",), cancel_at=4,
-     ok=lambda r, e: r.mode == "home" and r.planning and "ROUTES" not in e and CANCELLED in e)
-# Back to the home screen from any screen that asks nothing (Erik 2026-11-18).
-case("submenu left open: Esc to the main menu, then home, route started", {"planning": False, "mode": "submenu"}, ("route", "B"),
+case("cancel a check with the route selected: back home", {"schedule": True}, ("check", "D"), cancel_at=SELECT,
+     ok=lambda r, e: r.mode == "home" and r.schedule and r.answer is None)
+case("cancel after Start: too late, the route runs", {"schedule": True}, ("route", "C"), cancel_at=START,
+     ok=lambda r, e: r.mode == "driving" and r.answer == "ja" and "RESULT ok" in e)
+case("cancel the schedule switch after connect: unchanged", {"schedule": True}, ("schedule", "off"), cancel_at=READ,
+     ok=lambda r, e: r.pressed == [] and r.schedule and CANCELLED in e)
+case("cancel manual control in the route menu: Nee never needed, back home, schedule on", {"schedule": True}, ("manual",), cancel_at=MENU,
+     ok=lambda r, e: r.mode == "home" and r.schedule and "soft1" not in r.pressed and "MANUAL" not in e and CANCELLED in e)
+case("cancel reading routes after schedule off: back home, schedule on", {"schedule": True}, ("routes",), cancel_at=SCHEDULE_OFF,
+     ok=lambda r, e: r.mode == "home" and r.schedule and "ROUTES" not in e and CANCELLED in e)
+# Back to the home screen from any screen that asks nothing.
+case("submenu left open: Esc to the main menu, then home, route started", {"schedule": False, "mode": "submenu"}, ("route", "B"),
      ok=lambda r, e: r.pressed[0] == "back" and r.mode == "driving" and r.sel == 1 and "RESULT ok" in e)
-case("submenu left open: planning switched from there", {"planning": False, "mode": "submenu"}, ("toggle",),
-     ok=lambda r, e: r.mode == "home" and r.planning and "RESULT ok" in e)
-# An unexpected screen halfway an action (Erik 2026-12-05): back home, planning as before, once more.
-AGAIN = "onverwacht scherm: terug naar het beginscherm, nog een keer"
+case("submenu left open: schedule switched from there", {"schedule": False, "mode": "submenu"}, ("schedule", "on"),
+     ok=lambda r, e: r.mode == "home" and r.schedule and "RESULT ok" in e)
+# An unexpected screen halfway: back home, the schedule as before, and all of it once more.
 for slow in (False, True):
     case(f"notice instead of the route menu{' (slow)' if slow else ''}: back home, route started the second time",
-         {"planning": True, "stray": 1, "slow": slow}, ("route", "C"),
-         ok=lambda r, e: AGAIN in e and r.mode == "driving" and r.sel == 2 and r.answer == "ja" and "RESULT ok" in e)
-case("unexpected screen twice: robot back as found, error", {"planning": True, "stray": 2}, ("route", "C"),
-     ok=lambda r, e: e.count(AGAIN) == 1 and r.mode == "home" and r.planning and r.answer is None and "RESULT onverwacht scherm" in e)
-case("notice instead of the route menu: manual control the second time", {"planning": True, "stray": 1}, ("manual",),
-     ok=lambda r, e: AGAIN in e and "INMANUAL 1" in e and r.mode == "home" and r.planning and "RESULT ok" in e)
-case("notice instead of the route menu: routes read the second time", {"planning": False, "stray": 1}, ("routes",),
-     ok=lambda r, e: AGAIN in e and "ROUTES A=1|B=2 3|C=1 2 3|D=4" in e and r.mode == "home" and not r.planning)
-case("charger control (L / R like a question): nothing pressed", {"planning": False, "mode": "charger"}, ("route", "A"),
-     ok=lambda r, e: r.pressed == [] and "RESULT robot is bezig" in e)
+         {"schedule": True, "stray": 1, "slow": slow}, ("route", "C"),
+         ok=lambda r, e: not r.stray and r.mode == "driving" and r.sel == 2 and r.answer == "ja" and "RESULT ok" in e)
+case("unexpected screen twice: robot back as found, error", {"schedule": True, "stray": 2}, ("route", "C"),
+     ok=lambda r, e: not r.stray and r.mode == "home" and r.schedule and r.answer is None and "RESULT unexpected" in e)
+case("notice instead of the route menu: manual control the second time", {"schedule": True, "stray": 1}, ("manual",),
+     ok=lambda r, e: not r.stray and "MANUAL start" in e and r.mode == "home" and r.schedule and "RESULT ok" in e)
+case("notice instead of the route menu: routes read the second time", {"schedule": False, "stray": 1}, ("routes",),
+     ok=lambda r, e: not r.stray and "ROUTES A=1|B=2 3|C=1 2 3|D=4" in e and r.mode == "home" and not r.schedule)
+case("charger control (L / R like a question): nothing pressed", {"schedule": False, "mode": "charger"}, ("route", "A"),
+     ok=lambda r, e: r.pressed == [] and "RESULT busy" in e)
 
-# Drive onto the charger (HANDM. LADER, Briek 2026-11-20): one Enter after HANDBEDIENING.
-for cmd in ("charger", "charger-finish"):
-    case(f"{cmd}: manual control, Enter, side R, Start held, back home, planning on again", {"planning": True}, (cmd,),
+# Drive onto the charger (HANDM. LADER): one Enter after HANDBEDIENING.
+for cmd in ("charger", "charger-leave"):
+    case(f"{cmd}: manual control, Enter, side R, Start held, back home, schedule on again", {"schedule": True}, (cmd,),
          lambda r, e: r.pressed[1:6] == ["enter", "enter", "soft1", "enter", "soft3"] and r.charger_side == "R"
-         and r.drive_events[0] == 0 and r.drive_events[-1] == 7 and r.mode == "home" and r.planning and "RESULT ok" in e
+         and r.drive_events[0] == 0 and r.drive_events[-1] == 7 and r.mode == "home" and r.schedule and "RESULT ok" in e
          and "CHARGER start left=1 right=0 volt=13.5 amp=0.1" in e and "CHARGER R left=0 right=1" in e)
-case("charger while driving a route: nothing pressed", {"mode": "driving"}, ("charger",), lambda r, e: r.pressed == [] and "RESULT robot is bezig" in e)
-case("next session pays back: HANDM. LADER -> home, planning on", {"planning": False, "mode": "charger"}, ("nofinish",), owed=1,
-     ok=lambda r, e: r.mode == "home" and r.planning and "OWED -1" in e)
-case("status on HANDM. LADER: busy, planning off", {"planning": False, "mode": "charger"}, ok=lambda r, e: "planning=0" in e and "busy=1" in e)
+case("charger while driving a route: nothing pressed", {"mode": "driving"}, ("charger",), lambda r, e: r.pressed == [] and "RESULT busy" in e)
+case("next session pays back: HANDM. LADER -> home, schedule on", {"schedule": False, "mode": "charger"}, ("connect",), owed=1,
+     ok=lambda r, e: r.mode == "home" and r.schedule and "OWED -1" in e)
+case("status on HANDM. LADER: busy, schedule off", {"schedule": False, "mode": "charger"}, ok=lambda r, e: "schedule=0" in e and "busy=1" in e)
 
 if __name__ == "__main__":
     build()
-    with ThreadPoolExecutor(8) as pool:   # the cases wait on the robot's timing, not on the CPU
+    with ThreadPoolExecutor(16) as pool:   # the cases wait on the robot's timing, not on the CPU
         runs = list(pool.map(lambda c: drive(c[1], cmd=c[2], **c[4]), CASES))
     for (name, _, _, ok, _), (r, e) in zip(CASES, runs):
         check(name, ok(r, e), e)

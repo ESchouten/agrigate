@@ -37,7 +37,7 @@ class SettingsTest {
     val store = MemoryStore(mapOf(
       "robots" to """[
         {"uid":"aa","robotId":"00:12:FF:51:4D:00","link":"bt-serial","robotName":"schouten","label":"Stal 1","routes":"ABC","routeNames":{"A":"Voergang"},"routeParts":{"A":"1 2"},
-         "extra":{"imageVersion":"444953303031385434"},"snapshot":{"at":1794471120000,"planning":true,"nextRide":"21:00:00","batteryMv":13500}},
+         "extra":{"memory":"{\"image\":\"444953303031385434\",\"owedPlanning\":true,\"owedAt\":1794471130000}"},"snapshot":{"at":1794471120000,"planning":true,"nextRide":"21:00:00","batteryMv":13500}},
         {"uid":"bb","via":"agrigate-clean-1a2b.local","routes":"ABCD"},
         {"uid":"cc"}]""",
       "activeRobot" to "bb", "onboarded" to "true", "language" to "nl", "api.on" to "true", "api.port" to "8090",
@@ -52,7 +52,7 @@ class SettingsTest {
     assertEquals(mapOf("A" to "Voergang"), near.routes)
     assertEquals(setOf("D"), near.hidden)
     assertEquals(
-      Json.parseToJsonElement("""{"image":"444953303031385434","runs":{"A":"1 2"},"seen":{"schedule":true,"nextRun":"21:00:00","batteryVolt":13.5,"at":1794471120000}}""").jsonObject,
+      Json.parseToJsonElement("""{"lasting":{"images":"444953303031385434","runs":{"A":"1 2"}},"owed":{"schedule":true,"at":1794471130000},"seen":{"schedule":true,"nextRun":"21:00:00","batteryVolt":13.5,"at":1794471120000}}""").jsonObject,
       near.memory,
     )
     assertTrue(s.onboarded && s.serving)

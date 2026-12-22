@@ -99,7 +99,7 @@ object WidgetViews {
       setInt(R.id.schedule, "setBackgroundResource", if (on == null) 0 else R.drawable.widget_chip)
       if (on != null) {
         setImageViewResource(R.id.schedule_switch, if (on) R.drawable.widget_switch_on else R.drawable.widget_switch_off)
-        setContentDescription(R.id.schedule, tr.widgetSwitchPlanning(!on))
+        setContentDescription(R.id.schedule, tr.widgetSwitchSchedule(!on))
       }
       setOnClickPendingIntent(
         R.id.schedule,
@@ -148,9 +148,9 @@ class WidgetTapReceiver : BroadcastReceiver() {
         val refresh = { WidgetViews.refreshAll(app) }
         val host = DeviceHost(Platform.Android)
         val out = withTimeoutOrNull(55_000) {
-          if (on != null) WidgetBridge.setPlanning(host, store, robot, on, refresh) else WidgetBridge.tap(host, store, robot, route!!, refresh)
+          if (on != null) WidgetBridge.setSchedule(host, store, robot, on, refresh) else WidgetBridge.tap(host, store, robot, route!!, refresh)
         }
-        val n = if (on != null) WidgetBridge.planningNotice(out) else WidgetBridge.notice(store, robot, route!!, out)
+        val n = if (on != null) WidgetBridge.scheduleNotice(out) else WidgetBridge.notice(store, robot, route!!, out)
         n?.let { WidgetNotify.show(app, it) }
       } finally {
         pending.finish()

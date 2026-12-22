@@ -1,5 +1,5 @@
 // The three buttons under the screen, and how bright the screen is: it dims after a minute and never
-// goes off, so that a press always acts at once (a stop too; Erik 2026-11-11).
+// goes off, so that a press always acts at once, a stop too.
 #pragma once
 #include <M5Unified.h>
 

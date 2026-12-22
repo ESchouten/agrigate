@@ -18,8 +18,8 @@
 
 namespace network {
 
-// A network that is not there (a barn with only a phone's hotspot now and then, Erik 2026-12-04) is looked
-// for 20 s a minute, not all the time: wifi and Bluetooth share one radio.
+// A network that is not there (a barn with only a phone's hotspot now and then) is looked for 20 s a minute,
+// not all the time: wifi and Bluetooth share one radio.
 static constexpr uint32_t kEveryMs = 60000, kSearchMs = 20000;
 static uint32_t nextTry = 0;
 static bool searching = false;
@@ -41,8 +41,8 @@ static void serve(bool on) {
     server::stop();
     return MDNS.end();
   }
-  // The API takes 18 KB and a connection with the robot 14 KB (measured 2026-12-22): next to classic Bluetooth
-  // there is no room for both, and the robot goes first.
+  // The API takes 18 KB and a connection with the robot 14 KB: next to classic Bluetooth there is no room for
+  // both, and the robot goes first.
   static bool told = false;
   if (ESP.getFreeHeap() < 40 * 1024) {
     if (!std::exchange(told, true)) sayMemory("no room for the API");

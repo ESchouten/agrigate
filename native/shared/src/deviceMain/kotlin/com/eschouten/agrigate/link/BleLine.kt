@@ -52,7 +52,7 @@ internal class BleLine(private val spec: Bluetooth, private val address: String,
     )
     try {
       // A robot in reach is connected within 1 to 3 s (measured): a try that takes longer fails sooner, and the
-      // next one comes sooner (Erik 2026-11-18). Not withTimeout: its timeout is a CancellationException.
+      // next one comes sooner. Not withTimeout: its timeout is a CancellationException.
       withTimeoutOrNull(4_000) { p.connect() } ?: error("no connection within 4 s")
       runCatching { connected(p) }
       coroutineScope {

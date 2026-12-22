@@ -38,7 +38,7 @@ def check(method: str, path: str, status: int, answer: dict) -> None:
             break
     else:
         response = {"$ref": "#/components/responses/Refused"} if status >= 400 else None
-    assert response or status in (401, 503), f"{method} {path} is not described with status {status}"
+    assert response or status in (400, 401, 503), f"{method} {path} is not described with status {status}"
     if not response or "$ref" in response:
         response = API["components"]["responses"][response["$ref"].rpartition("/")[2] if response else "Refused"]
     schema = {**closed(response["content"]["application/json"]["schema"]), "components": PARTS}

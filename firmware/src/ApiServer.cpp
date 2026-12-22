@@ -201,7 +201,7 @@ bool running() { return httpd; }
 
 bool start() {
   httpd_config_t how = HTTPD_DEFAULT_CONFIG();
-  how.stack_size = 8192;   // a route started by an app takes 5.7 KB (measured 2026-12-22)
+  how.stack_size = 8192;   // a route started by an app takes 5.7 KB
   how.task_priority = 1;
   how.core_id = 0;
   how.lru_purge_enable = true;

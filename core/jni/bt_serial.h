@@ -1,31 +1,37 @@
-// Classic Bluetooth serial (RFCOMM to a service UUID, no pairing) through the system's own
-// Bluetooth, for the desktop app: one implementation per OS (bt_<os>.cpp), bt_none.cpp where
-// there is none. Android uses its own Java API instead.
+// Classic Bluetooth serial (RFCOMM to a service UUID, no pairing) through the system's own Bluetooth, for the
+// desktop app: one implementation for each system, bt_<system>. Android has a Java API for it.
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace btserial {
 
 bool supported();
 
-// Devices nearby (and ones the system remembers) whose address starts with prefix (lower
-// case "aa:bb:..."), as JSON [{"address","name","rssi"}]; searches for about ms.
-std::string find(const std::string& prefix, int ms);
+struct Nearby {
+  std::string address;   // "00:12:ff:.."
+  std::string name;      // "" when the system does not say
+  int signal;            // dBm; kUnknown
+};
+constexpr int kUnknown = -127;
 
-// Connects to service (a UUID) on address; a handle >= 0, or -1 with why in error.
+/** The devices nearby (and those the system remembers) whose address begins with [prefix], in lower case:
+ *  a search of about [ms]. */
+std::vector<Nearby> find(const std::string& prefix, int ms);
+
+/** Connects to [service] (a UUID) of [address]: a handle from 0 on, or -1 and why in [error]. */
 int64_t open(const std::string& address, const std::string& service, std::string& error);
 
-// Blocks until data comes: bytes read, or -1 once the link is closed.
+/** Waits for data: the bytes read, or -1 once the line is closed. */
 int read(int64_t h, uint8_t* buf, int n);
 bool write(int64_t h, const uint8_t* data, int n);
-// Also wakes a read that is waiting.
+/** Also ends a read that waits. */
 void close(int64_t h);
 
-// Shared helpers for the implementations.
-std::string jsonString(const std::string& s);
-bool parseAddress(const std::string& text, uint64_t& out);   // "00:12:ff:..." -> 48 bits
-std::string addressText(uint64_t a);                         // lower case, with colons
-bool parseUuid(const std::string& text, uint8_t out[16]);    // big-endian bytes
+// ---- for the implementations
+bool parseAddress(const std::string& text, uint64_t& out);   // "00:12:ff:..": 48 bits
+std::string addressText(uint64_t a);
+bool parseUuid(const std::string& text, uint8_t out[16]);    // the bytes in the order they are written
 
 }  // namespace btserial

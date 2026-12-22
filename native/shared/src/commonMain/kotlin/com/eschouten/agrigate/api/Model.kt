@@ -52,20 +52,29 @@ data class Machine(
   val alarms: List<Alarm> = emptyList(),
   val identifies: Boolean = false, val animal: Animal? = null, val visitSince: String? = null, val lastVisit: String? = null,
   val milking: Milking? = null, val cleaning: Cleaning? = null,
-  val can: List<String> = emptyList(), val running: Running? = null, val sources: List<KnownBy> = emptyList(),
+  val can: List<String> = emptyList(), val running: Running? = null, val lastCommand: Ended? = null, val sources: List<KnownBy> = emptyList(),
 ) {
   fun can(what: String) = what in can
 }
 
 @Serializable data class KnownBy(val source: String = "", val id: String = "")
 @Serializable data class Milking(val kg: Double? = null, val count: Double? = null, val failed: Double? = null)
-@Serializable data class Running(val what: String = "", val steps: List<String> = emptyList(), val progress: Double? = null, val cancellable: Boolean = false)
 @Serializable data class Alarm(val time: String? = null, val severity: String = "", val code: String? = null, val text: String? = null)
+
+/** A command it carries out: [done] of its [steps], and the [progress] in percent of the next one when that takes long. */
+@Serializable
+data class Running(val what: String = "", val steps: List<String> = emptyList(), val done: Int = 0, val progress: Double? = null, val cancellable: Boolean = false) {
+  /** What it does now; null: it is about to end. */
+  val step get() = steps.getOrNull(done)
+}
+
+/** How a command ended: with what was [done], or the [error]. */
+@Serializable data class Ended(val what: String = "", val done: String? = null, val error: String? = null, val message: String? = null, val at: String? = null)
 
 /** Of a manure robot; [asks]: "finishRoute" when it waits for a person's answer. */
 @Serializable
 data class Cleaning(
-  val schedule: Boolean? = null, val nextRun: String? = null, val route: String? = null, val activity: String? = null,
+  val schedule: Boolean? = null, val nextRun: String? = null, val nextRunAt: String? = null, val route: String? = null, val activity: String? = null,
   val batteryVolt: Double? = null, val asks: String? = null, val language: String? = null, val routes: List<Route> = emptyList(),
 )
 
@@ -138,11 +147,14 @@ data class Bluetooth(val prefix: String = "", val ble: Ble = Ble(), val classic:
   @Serializable data class Classic(val service: String = "")
 }
 
+/** A robot's own panel. [state]: closed, opening or open. */
 @Serializable
 data class Panel(
-  val connected: Boolean = false, val progress: Double? = null, val screen: String? = null, val highlighted: String? = null,
+  val state: String = "closed", val screen: String? = null, val highlighted: String? = null,
   val language: String? = null, val keys: List<String> = emptyList(), val manual: Manual? = null, val charger: Charger? = null, val tag: String = "",
 ) {
+  val open get() = state == "open"
+
   @Serializable data class Manual(val left: Boolean? = null, val right: Boolean? = null, val forward: Boolean? = null)
   @Serializable data class Charger(val left: Boolean = false, val right: Boolean = false, val volt: Double? = null, val amp: Double? = null)
 }

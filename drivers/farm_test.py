@@ -14,7 +14,7 @@ from agrigate.build_core import LIBNAME, build
 if not os.environ.get("AGRIGATE_CORE_LIB"):
     os.environ["AGRIGATE_CORE_LIB"] = str(build(Path(tempfile.mkdtemp()) / LIBNAME))
 
-from agrigate import Farm, FarmError, drivers  # noqa: for the tests
+from agrigate import Farm, FarmError, drivers  # noqa: F401 (for the tests)
 from agrigate import farm as _farm
 from agrigate.core import lib, taken
 from check import check
@@ -171,6 +171,7 @@ def closed_address() -> str:
 
 
 def run(tests: dict) -> None:
+    """All of them, or those that the command line names a part of."""
     for name, fn in list(tests.items()):
-        if name.startswith("test_"):
+        if name.startswith("test_") and (not sys.argv[1:] or any(part in name for part in sys.argv[1:])):
             fn(); print("ok", name)

@@ -15,11 +15,10 @@
 using agrigate::Json;
 
 // The framework's BLEClient opens a link through this call, with Bluedroid's own way of looking
-// for the robot: listening 30 ms of every 60. A robot shows itself only once every 1.5 s
-// (measured 2026-12-04), so a try often saw nothing with the robot right there. The linker
-// puts this in its place (platformio.ini, --wrap): listening all the time, and a short
-// connection interval (7.5 to 15 ms; 30 to 50 ms by default), so every key and every answer of
-// the robot crosses sooner. Supervision timeout 4 s.
+// for the robot: listening 30 ms of every 60. A robot shows itself only once every 1.5 s, so a try
+// often saw nothing with the robot right there. The linker puts this in its place (platformio.ini,
+// --wrap): listening all the time, and a short connection interval (7.5 to 15 ms; 30 to 50 ms by
+// default), so every key and every answer of the robot crosses sooner. Supervision timeout 4 s.
 extern "C" esp_err_t __wrap_esp_ble_gattc_open(esp_gatt_if_t gattc, esp_bd_addr_t address, esp_ble_addr_type_t type, bool direct) {
   static const esp_ble_conn_params_t how = {
     .scan_interval = 96, .scan_window = 96, .interval_min = 6, .interval_max = 12,
@@ -110,7 +109,7 @@ static bool openLe(const Json& how, const std::string& address, std::string& why
   start();
   if (!client) client = BLEDevice::createClient();
   // One long try, 8 s: five times the robot shows itself. Giving up early and starting again only loses
-  // time, and hears nothing in between (Erik 2026-12-04).
+  // time, and hears nothing in between.
   const uint32_t t0 = millis();
   if (!client->connect(BLEAddress(address.c_str()), BLE_ADDR_TYPE_PUBLIC, 8000)) {
     stuck = millis() - t0 < 7900;
@@ -144,7 +143,7 @@ bool open(const Json& how, BtRobot& robot, std::string& why) {
   quiet();
   // A try that was refused at once: the stack is stuck on our side, and restarts as with a power cycle.
   // Only now, not right after that try: the stack is still letting go of it then, and stopping it
-  // crashes the device (core dump of 2026-12-04).
+  // crashes the device.
   if (std::exchange(stuck, false)) release();
   if (robot.address.empty()) {
     const std::vector<BtRobot> found = search(how, true);

@@ -6,19 +6,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
 sys.path[:0] = [str(ROOT / p) for p in ("drivers", "drivers/discovery/tests", "tests")]
-from farm_test import Bench, FakeFarm, Farm, FarmError, closed_address, run, until
+from farm_test import Bench, FakeFarm, Farm, closed_address, run, until
 from fake_robot import FakeRobot
-from test_discovery import ADDRESS, IMAGES, Air, refused
+from test_discovery import ADDRESS, KNOWN, Air, refused
 from test_farm_server import Server, Service
 
 TOKEN = "geheim"
-MACHINE = ("group", "state", "stateRaw", "stateSince", "alarms", "identifies", "animal", "visitSince", "lastVisit", "milking", "cleaning", "can", "running", "online", "updated")
+MACHINE = ("group", "state", "stateRaw", "stateSince", "alarms", "identifies", "animal", "visitSince", "lastVisit", "milking", "cleaning", "can", "running", "lastCommand", "online", "updated")
 
 
 def barn():
     """The service on the barn's computer, its manure robot not connected until it is told something."""
     Air.robot, Air.tries, Air.refuse = FakeRobot(), 0, 0
-    service = Service(token=TOKEN, more=[{"driver": "discovery", "address": ADDRESS, "password": "4321", "name": "Barn", "memory": IMAGES, "refreshSeconds": 0}])
+    service = Service(token=TOKEN, more=[{"driver": "discovery", "address": ADDRESS, "password": "4321", "name": "Barn", "memory": KNOWN, "refreshSeconds": 0}])
     return service, {"driver": "agrigate", "address": service.url, "password": TOKEN}
 
 
@@ -68,14 +68,14 @@ def test_what_its_machines_are_told():
         # as it goes, and its panel
         Air.robot.slow = True
         assert farm.call("POST", "/api/machines/Barn/routes/C/start?wait=0")["done"] is None
-        steps = until(lambda: (r := farm.machine("Barn")["running"]) and len(r["steps"]) > 1 and r)
-        assert steps["what"] == "routes/C/start"
+        running = until(lambda: (r := farm.machine("Barn")["running"]) and r["steps"][r["done"]] == "select" and r)
+        assert running["what"] == "routes/C/start" and running["steps"][-1] == "answer"
         farm.command("Barn", "cancel")
-        until(lambda: not farm.machine("Barn")["running"])
+        until(lambda: farm.machine("Barn")["lastCommand"]["error"] == "cancelled")
+        assert farm.call("GET", "/api/machines/Barn/panel")["state"] == "closed"
+        farm.command("Barn", "panel/open")
         p = farm.call("GET", "/api/machines/Barn/panel")
-        while not p["connected"]:
-            p = farm.call("GET", f"/api/machines/Barn/panel?wait=10&tag={p['tag']}")
-        assert p["screen"] and "startStop" in p["keys"]
+        assert p["state"] == "open" and p["screen"] and "startStop" in p["keys"]
         Air.robot.pressed.clear()
         keys = [threading.Thread(target=farm.command, args=("Barn", "panel/" + k)) for k in ("up", "down", "up")]
         for k in keys:
@@ -84,6 +84,7 @@ def test_what_its_machines_are_told():
         for k in keys:
             k.join()
         assert Air.robot.pressed == ["up", "down", "up"]   # in the order they were pressed
+        assert farm.command("Barn", "panel/close") and farm.call("GET", "/api/machines/Barn/panel")["state"] == "closed"
 
 
 def test_a_button_on_the_wall():
@@ -93,7 +94,7 @@ def test_a_button_on_the_wall():
         with Farm([{**source, "name": "Office", "routes": {"A": "Feed alley"}}]) as farm:
             assert farm.sources()[0]["name"] == "Office" and "Office" not in [m["name"] for m in farm.machines()]
     Air.robot, Air.tries, Air.refuse = FakeRobot(), 0, 0
-    alone = {"driver": "discovery", "address": ADDRESS, "password": "4321", "memory": IMAGES, "refreshSeconds": 0, "routes": {"B": "Barn"}}
+    alone = {"driver": "discovery", "address": ADDRESS, "password": "4321", "memory": KNOWN, "refreshSeconds": 0, "routes": {"B": "Barn"}}
     server = Server({"listen": "127.0.0.1:0", "sources": [alone]})
     with Farm([{"driver": "agrigate", "address": f"http://127.0.0.1:{server.server_port}", "name": "Alley", "routes": {"A": "Feed alley"}}]) as farm:
         m, = farm.machines()

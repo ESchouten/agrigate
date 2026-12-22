@@ -52,10 +52,7 @@ class Barn:
             self.connections += 1
             try:
                 while data := line.recv(4096):
-                    try:
-                        self.robot.write(data).send(None)
-                    except StopIteration:
-                        pass
+                    self.robot.write(data)
             except OSError:
                 pass
             self.robot.on, self.line = lambda data: None, None
@@ -149,9 +146,4 @@ class M5:
         self.it.stdin.flush()
         assert self.it.wait(5) == 43
         time.sleep(1)   # a restart takes a while
-        self.on()
-
-    def restarted(self):
-        """It restarted by itself, and is on again."""
-        assert self.it.wait(30) == 42
         self.on()

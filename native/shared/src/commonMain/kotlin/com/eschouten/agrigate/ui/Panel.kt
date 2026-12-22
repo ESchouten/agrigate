@@ -8,6 +8,7 @@ import com.eschouten.agrigate.api.FarmError
 import com.eschouten.agrigate.api.Panel
 import com.eschouten.agrigate.api.command
 import com.eschouten.agrigate.api.panel
+import com.eschouten.agrigate.api.sources
 import com.eschouten.agrigate.app.FarmState
 import com.eschouten.agrigate.app.ROBOT
 import com.eschouten.agrigate.app.said
@@ -16,7 +17,6 @@ import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -68,17 +68,18 @@ private fun Shell.connectPanel(ref: String, byHand: Boolean) {
   val held = Held()
   held.job = scope.launch(start = CoroutineStart.LAZY) {
     val connection = app.state.value.connection(ref)
-    val error = if (connection?.driver == ROBOT) {
-      allowBluetooth()
-      app.host.bluetoothProblem()?.let(::said)
-    } else null
-    val why = error ?: try {
+    val why = try {
+      if (connection?.driver == ROBOT) {
+        allowBluetooth()
+        app.host.bluetoothProblem()?.let { throw FarmError("unreachable", said(it)) }
+      }
       app.using(connection) { farm ->
-        coroutineScope {
-          if (byHand) launch { farm.command(id(ref), "manual/on") }
-          while (true) farm.panel(id(ref), ui.value.panel?.panel?.tag.orEmpty(), wait = 2).let { now -> panels { it.copy(panel = now) } }
-          @Suppress("UNREACHABLE_CODE") ""
-        }
+        farm.command(id(ref), if (byHand) "manual/on" else "panel/open")
+        do {
+          val now = farm.panel(id(ref), ui.value.panel?.panel?.tag.orEmpty(), wait = 2)   // short: a phone that is gone does not keep it open
+          panels { it.copy(panel = now) }
+        } while (now.state != "closed")
+        farm.sources().firstOrNull { it.id == ref.substringBefore('/') }?.message
       }
     } catch (e: FarmError) {
       e.message
@@ -98,7 +99,7 @@ internal fun Shell.disconnectPanel() {
   val held = was.open ?: return
   held.up?.complete(Unit)
   held.job.cancel()
-  if (was.byHand) tellPanel(was.ref, if (was.panel.connected) "manual/off" else "cancel", quietly = true)   // at once, not when it misses us
+  tellPanel(was.ref, "panel/close", quietly = true)   // at once, not when it misses us
   panels { PanelState(it.ref, it.byHand) }
 }
 
@@ -157,11 +158,11 @@ internal fun Shell.panelView(s: FarmState, u: Ui, of: Screen.OfPanel): PanelView
   val (ref, byHand) = of
   val state = u.panel?.takeIf { it.ref == ref && it.byHand == byHand } ?: PanelState(ref, byHand)
   val panel = state.panel
-  val connected = state.open != null && panel.connected
+  val connected = state.open != null && panel.open
   val connecting = state.open != null && !connected
   return PanelView(
     if (byHand) tr.byHand else tr.panel, s.machine(ref)?.let { machineName(s, it) }.orEmpty(),
-    (panel.screen?.takeIf { connected } ?: "\n   ${if (connected) "" else if (connecting) panel.progress?.let { tr.syncing(it.toInt()) } ?: tr.connectingDots else tr.notConnected}").split('\n'),
+    (panel.screen?.takeIf { connected } ?: "\n   ${if (connected) "" else if (connecting) s.machine(ref)?.running?.progress?.let { tr.syncing(it.toInt()) } ?: tr.connectingDots else tr.notConnected}").split('\n'),
     panel.highlighted?.trim()?.takeIf { connected }.orEmpty(), !connected,
     cells(if (byHand && panel.charger == null) panel.copy(manual = panel.manual ?: Panel.Manual()) else panel),
     if (byHand) handKeys(ref, panel) else panel.keys.ifEmpty { KEYS }.map { key -> PanelKey(label(key), "key-${key.lowercase()}", connected) { down -> hold(ref, key, down) } }.chunked(3),

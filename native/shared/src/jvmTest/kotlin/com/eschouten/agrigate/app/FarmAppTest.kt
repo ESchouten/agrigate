@@ -7,6 +7,7 @@ import com.eschouten.agrigate.api.MachineState
 import com.eschouten.agrigate.api.command
 import com.eschouten.agrigate.api.panel
 import com.eschouten.agrigate.host.DemoHost
+import com.eschouten.agrigate.host.DeviceHost
 import com.eschouten.agrigate.host.Host
 import com.eschouten.agrigate.host.Platform
 import com.eschouten.agrigate.pressed
@@ -27,12 +28,12 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 class FarmAppTest {
@@ -52,13 +53,13 @@ class FarmAppTest {
   }
 
   @Test fun aRouteWithTheScheduleOn() = runBlocking {
-    val robot = simulator("--planning", "on")
+    val robot = simulator("--schedule", "on")
     val app = simulated(robot)
     val steps = mutableListOf<List<String>>()
-    val following = launch(Dispatchers.Default) { app.state.collect { s -> s.machine("robot")?.running?.let { steps += it.steps } } }
+    val following = launch(Dispatchers.Default) { app.state.collect { s -> s.machine("robot")?.running?.let { steps += it.steps.take(it.done) } } }
     val o = app.command("robot", "routes/C/button")
     following.cancel()
-    assertEquals(Outcome("started", message = "Voergang gestart. De tijdsplanning gaat na de route weer aan."), o)
+    assertEquals(Outcome("started", message = "Voergang gestart. Het tijdpad gaat na de route weer aan."), o)
     val s = app.state.value
     assertEquals(LogKind.Route, s.log.single().kind)
     assertEquals("Voergang", s.log.single().title)
@@ -73,7 +74,7 @@ class FarmAppTest {
 
   /** A route's button during a route stops it; the robot then asks whether to finish, and only a person answers that. */
   @Test fun aRouteButtonDuringARouteStopsIt() = runBlocking {
-    for ((answer, key, message) in listOf(Triple("yes", "soft1", "De robot rijdt de route verder."), Triple("no", "soft3", "Route afgebroken. De tijdsplanning blijft uit."), Triple(null, null, ""))) {
+    for ((answer, key, message) in listOf(Triple("yes", "soft1", "De robot rijdt de route verder."), Triple("no", "soft3", "Route afgebroken. Het tijdpad blijft uit."), Triple(null, null, ""))) {
       val robot = simulator("--mode", "driving")
       val app = simulated(robot)
       app.front(true)
@@ -89,21 +90,21 @@ class FarmAppTest {
 
   /** Cancelled before Start: nothing drives, the schedule is on again, nothing in the logbook. */
   @Test fun cancelPutsTheRobotBack() = runBlocking {
-    val robot = simulator("--planning", "on")
+    val robot = simulator("--schedule", "on")
     val app = simulated(robot)
     val run = async(Dispatchers.Default) { app.command("robot", "routes/C/button") }
-    app.until { machine("robot")?.running?.let { it.cancellable && "ready" in it.steps } == true }
+    app.until { machine("robot")?.running?.let { it.cancellable && it.done >= 3 } == true }
     app.cancel("robot")
     assertEquals(Problem.Cancelled, run.await().problem)
     assertTrue(app.state.value.log.isEmpty())
     app.close()
     val seen = robot.saw()
     assertEquals("home", seen.word("mode"))
-    assertEquals("true", seen.word("planning"))
+    assertEquals("true", seen.word("schedule"))
   }
 
   @Test fun aDryRunStartsNothing() = runBlocking {
-    val robot = simulator("--planning", "on")
+    val robot = simulator("--schedule", "on")
     val app = simulated(robot)
     assertEquals("checked", app.command("robot", "routes/B/check").done)
     assertEquals(LogKind.DryRun, app.state.value.log.single().kind)
@@ -122,11 +123,11 @@ class FarmAppTest {
   }
 
   @Test fun theScheduleOffAndOn() = runBlocking {
-    val app = simulated(simulator("--planning", "on"))
+    val app = simulated(simulator("--schedule", "on"))
     app.front(true)   // one connection for both
-    assertEquals("Tijdsplanning staat UIT", app.command("robot", "schedule/off").message)
+    assertEquals("Tijdpad staat UIT", app.command("robot", "schedule/off").message)
     assertEquals(false, app.state.value.robot.cleaning?.schedule)
-    assertEquals("Tijdsplanning staat AAN", app.command("robot", "schedule/on").message)
+    assertEquals("Tijdpad staat AAN", app.command("robot", "schedule/on").message)
     assertEquals(true, app.state.value.robot.cleaning?.schedule)
     assertEquals(listOf(LogKind.Schedule, LogKind.Schedule), app.state.value.log.map { it.kind })
     app.close()
@@ -158,10 +159,10 @@ class FarmAppTest {
     val kept = AppSettings.load(store).connection("robot")!!
     assertEquals("00:12:FF:51:4D:00", kept.address)
     assertEquals("Simulator", kept.device?.name)
-    assertEquals(images, kept.memory!!.word("image"))
+    assertEquals(images, kept.memory!!.getValue("lasting").jsonObject.word("images"))
 
     val again = simulator("--version", images)
-    val next = FarmApp(app.host.let { com.eschouten.agrigate.host.DeviceHost(it.platform, again) }, store)
+    val next = FarmApp(app.host.let { DeviceHost(it.platform, again) }, store)
     assertEquals(true, next.state.value.robot.cleaning?.schedule)   // as it was, before it is asked
     assertFalse(next.state.value.robot.online)
     assertTrue(next.command("robot", "refresh").ok)
@@ -177,9 +178,8 @@ class FarmAppTest {
     app.until { machine("robot") != null }
     app.using(app.state.value.connection("robot")) { farm ->
       val id = app.state.value.robot.id
-      var panel = farm.panel(id, "", 5)
-      while (!panel.connected) panel = farm.panel(id, panel.tag, 5)
-      assertNotNull(panel.manual)
+      farm.command(id, "panel/open")
+      assertNotNull(farm.panel(id, "", 0).manual)
       farm.command(id, "panel/startStop/down")
       delay(300)
       farm.command(id, "panel/startStop/down")
@@ -193,7 +193,7 @@ class FarmAppTest {
     assertTrue(events.first() == 0 && events.last() == 7 && events.count { it == 1 } > 3 && events.count { it != 1 } == 2, events.toString())
   }
 
-  /** Its screen for that opens while the panel is looked at; done with it, the schedule is on as it was. */
+  /** That opens the panel, too; done with it, the schedule is on as it was. */
   @Test fun drivingByHand() = runBlocking {
     val robot = simulator()
     val app = simulated(robot)
@@ -201,16 +201,12 @@ class FarmAppTest {
     app.until { machine("robot") != null }
     app.using(app.state.value.connection("robot")) { farm ->
       val id = app.state.value.robot.id
-      coroutineScope {
-        val on = async { farm.command(id, "manual/on").done }
-        var panel = farm.panel(id, "", 5)
-        while (panel.manual == null) panel = farm.panel(id, panel.tag, 5)
-        assertEquals("manualOn", on.await())
-      }
+      assertEquals("manualOn", farm.command(id, "manual/on").done)
+      assertNotNull(farm.panel(id, "", 0).manual)
       assertEquals("manualOff", farm.command(id, "manual/off").done)
     }
     app.close()
-    assertEquals("true", robot.saw().word("planning"))
+    assertEquals("true", robot.saw().word("schedule"))
   }
 
   /** The machines as they were before a command ended may be told after it: that is not how they are now. */
@@ -247,7 +243,7 @@ class FarmAppTest {
   }
 
   @Test fun theRoutesAreRead() = runBlocking {
-    val app = simulated(simulator("--planning", "off"))
+    val app = simulated(simulator("--schedule", "off"))
     assertEquals("Routes gelezen", app.command("robot", "routes/read").message)
     assertEquals(4, app.state.value.robot.cleaning!!.routes.count { it.runs != null })
     app.close()

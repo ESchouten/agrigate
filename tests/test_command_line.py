@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / p) for p in ("drivers", "drivers/discovery/tests", "tests")]
 from farm_test import run
 from fake_robot import FakeRobot
-from test_discovery import ADDRESS, IMAGES, Air
+from test_discovery import ADDRESS, KNOWN, Air
 from test_farm_server import Service
 from agrigate import links
 from agrigate.__main__ import main
@@ -29,7 +29,7 @@ def agrigate(*command, typed=()):
 
 
 def robot(**how):
-    links.keep("discovery " + ADDRESS, memory=IMAGES)
+    links.keep("discovery " + ADDRESS, memory=KNOWN)
     Air.robot, Air.tries, Air.refuse = FakeRobot(**how), 0, 0
 
 
@@ -48,7 +48,7 @@ def test_a_manure_robot():
     assert end == 1 and err.count("agrigate: ") == 1 and Air.robot.mode == "driving"   # busy
     assert "agrigate answer yes|no" in agrigate("stop", ROBOT)[1]
     assert "idle" in agrigate("answer", "no", ROBOT)[1]
-    assert "schedule off" in agrigate("schedule", "off", ROBOT)[1] and not Air.robot.planning
+    assert "schedule off" in agrigate("schedule", "off", ROBOT)[1] and not Air.robot.schedule
     assert "C  1 2 3" in agrigate("routes", ROBOT)[1]
 
 

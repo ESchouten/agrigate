@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   std::string text =
-      "# Agrigate Clean updates\n"
+      "# Agrigate updates\n"
       "[other-board]\nfile=other.bin\nversion=9.9.9\nbuild=999\nsize=10\n"
       "sha256=0000000000000000000000000000000000000000000000000000000000000000\nsig=30\n"
       "[m5stack-core]\r\nfile=agrigate-clean-m5stack-core-0.7.0.bin\r\nversion=0.7.0\nbuild=412\nsize=2145195\n"
@@ -37,12 +37,6 @@ int main(int argc, char** argv) {
     f.file = bad;
     assert(!f.complete());   // only a plain file name next to update.ini
   }
-  std::vector<uint8_t> b;
-  assert(fromHex("30450a", b) && b.size() == 3 && b[0] == 0x30 && b[2] == 0x0a);
-  assert(!fromHex("3g", b) && !fromHex("123", b));
-  assert(toHex(b.data(), 0).empty());
-  uint8_t x[2] = {0xab, 0x01};
-  assert(toHex(x, 2) == "ab01");
   {  // the small HTTPS GET: URL, status line, headers
     std::string host, path, v;
     assert(parseUrl("https://github.com/a/b/releases/latest/download/update.ini", host, path));

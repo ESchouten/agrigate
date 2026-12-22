@@ -55,7 +55,9 @@
  *   {"do":"close"}                                close the line (no agrigate_closed needed)
  *   {"do":"keep","memory":{..}}
  *       keep this for the source until the program runs again, then give it as its "memory" in the
- *       settings. Without it all works, but a machine may take longer the next time.
+ *       settings. Without it all works, but a machine may take longer the next time. It comes with
+ *       every change of what a machine shows: where that would wear a flash memory out, keep there only
+ *       its "lasting", that seldom changes, and give {"lasting": {..}} back after a power cut.
  *   {"do":"end"}                                  agrigate_stop was called: the loop is over
  */
 #ifndef AGRIGATE_H
