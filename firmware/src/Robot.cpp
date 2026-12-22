@@ -32,6 +32,9 @@ namespace robot {
 
 std::function<void()> beat = [] {};
 
+const agrigate::Driver& kind() { return agrigate::discovery; }
+bool hasPin() { return kind().login == std::string("pin"); }
+
 static std::mutex mutex;
 static std::shared_ptr<agrigate::Farm> farm;   // null while it is off
 static std::atomic<bool> running{false};
@@ -165,8 +168,8 @@ static std::string id() { return "robot-" + network::name().substr(network::name
 
 void on() {
   const Config c = config();
-  Json source = Json::object({{"driver", agrigate::discovery.id}, {"id", id()}, {"name", c.name}, {"password", c.pin}, {"memory", before()},
-                              {"refreshSeconds", c.pin.empty() ? 0 : 900}});
+  Json source = Json::object({{"driver", kind().id}, {"id", id()}, {"name", c.name}, {"password", c.pin}, {"memory", before()},
+                              {"refreshSeconds", hasPin() && c.pin.empty() ? 0 : 900}});
   Json sources = Json::array();
   sources.add(std::move(source));
   std::string error;
@@ -190,7 +193,6 @@ void off() {
   farm = nullptr;
 }
 
-Json bluetooth() { return agrigate::discovery.bluetooth(); }
 
 // ---- asking
 
