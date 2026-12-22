@@ -10,6 +10,8 @@ namespace {
 constexpr int kApi = 3;
 constexpr size_t kEventsKept = 1000;
 constexpr int64_t kWaitMaxMs = 60000, kSetupMs = 60000;
+constexpr int64_t kCommandMs = 300000;   // a manure robot's first connection takes minutes
+constexpr int64_t kSlackMs = 15000;
 constexpr int64_t kRefreshMs = 300000, kRefreshMinMs = 30000;
 
 Answer refuse(int status, const char* error, const std::string& message) {
@@ -56,6 +58,16 @@ Json readsJson(const std::vector<What>& reads) {
   return all;
 }
 
+/** Without an address it is looked for: in the air, or on this computer. */
+bool findsItself(const Driver& d) { return d.over != std::string("http") && d.over != std::string("udp"); }
+
+/** How often a source is read, by its own settings or the farm's: 0 is only when it is asked for. */
+int64_t refreshMs(const Json& source, const Json& farm) {
+  const Json& given = source["refreshSeconds"].isNull() ? farm["refreshSeconds"] : source["refreshSeconds"];
+  const int64_t ms = (int64_t)(given.num(kRefreshMs / 1000) * 1000);
+  return ms <= 0 ? 0 : std::max(kRefreshMinMs, ms);
+}
+
 int64_t clockMs() {
   using namespace std::chrono;
   return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
@@ -86,9 +98,12 @@ std::unique_ptr<Farm> Farm::open(const std::string& text, std::string& error) {
     own.user = s["user"].str();
     own.password = s["password"].str();
     own.name = s["name"].str();
-    const auto more = std::count_if(farm->sources_.begin(), farm->sources_.end(), [&](const auto& other) { return &other->driver == *driver; });
-    own.id = (*driver)->id + (more ? "-" + std::to_string(more + 1) : "");
-    own.refreshMs = std::max(kRefreshMinMs, (int64_t)settings["refreshSeconds"].num(kRefreshMs / 1000) * 1000);
+    own.id = s["id"].str();
+    for (int n = 1; own.id.empty() || farm->source(own.id); n++) own.id = (*driver)->id + (n > 1 ? "-" + std::to_string(n) : "");
+    own.refreshMs = refreshMs(s, settings);
+    for (const auto& route : s["routes"].members) own.routes[route.first] = route.second.str();
+    if (s["memory"].type == Json::Object) own.memory = s["memory"].dump();
+    own.language = settings["language"].str();
     const Json& only = s["read"].isNull() ? s["contracts"] : s["read"];
     for (What w : (*driver)->reads) own.read[w] = only.isNull();
     for (const Json& word : only.items) {
@@ -101,6 +116,10 @@ std::unique_ptr<Farm> Farm::open(const std::string& text, std::string& error) {
       own.read[w] = true;
     }
     farm->sources_.push_back((*driver)->make(**driver, own));
+    farm->sources_.back()->wake = [f = farm.get()] {
+      std::lock_guard<std::mutex> lock(f->mu_);
+      f->news_.notify_all();
+    };
   }
   return farm;
 }
@@ -117,7 +136,7 @@ std::string Farm::next(int source, int64_t now, int waitMs) {
     const bool waited = !s.settled();
     task = s.next(now);
     now_ = now;
-    if (waited && s.settled()) news_.notify_all();   // only time passed
+    if (std::exchange(s.news, false) || (waited && s.settled())) news_.notify_all();   // the last: only time passed
     collect(s);
     return !task.empty();
   });
@@ -140,7 +159,7 @@ void Farm::stop() {
 }
 
 bool Farm::wait(std::unique_lock<std::mutex>& lock, int64_t waitMs, const std::function<bool()>& done) {
-  return news_.wait_for(lock, std::chrono::milliseconds(std::clamp<int64_t>(waitMs, 0, kWaitMaxMs)), done);
+  return news_.wait_for(lock, std::chrono::milliseconds(std::max<int64_t>(waitMs, 0)), done);
 }
 
 void Farm::collect(Source& source) {
@@ -152,7 +171,7 @@ void Farm::collect(Source& source) {
     });
     if (at == machines.end()) continue;
     const bool ofMachine = h.event == Event::StateChanged || h.event == Event::AlarmRaised;
-    if (!ofMachine && at->place()->source != &source) continue;   // another source's word goes first: this one only repeats it
+    if (!ofMachine && at->place() && at->place()->source != &source) continue;   // another source's word goes first: this one only repeats it
     seq_ = std::max(seq_ + 1, now_);   // rising, also after a restart
     events_.push_back({seq_, h, at->json()});
   }
@@ -201,8 +220,11 @@ std::vector<Farm::View> Farm::view() const {
   return all;
 }
 
-bool Farm::named(const View& v, const std::string& key) {
-  return v.id == key || v.name == key || std::any_of(v.parts.begin(), v.parts.end(), [&key](const Part& p) { return p.id() == key; });
+const Farm::View* Farm::named(const std::vector<View>& machines, const std::string& key) {
+  for (const bool byId : {true, false})
+    for (const View& v : machines)
+      if (byId ? v.id == key : v.name == key || std::any_of(v.parts.begin(), v.parts.end(), [&key](const Part& p) { return p.id() == key; })) return &v;
+  return nullptr;
 }
 
 /** Her herd record: by the responder she was read by, else by her number. */
@@ -245,13 +267,16 @@ Json Farm::machineJson(const View& v) const {
       m.lastVisit = std::max(m.lastVisit, p.machine->lastVisit);
       m.alarms.insert(m.alarms.end(), p.machine->alarms.begin(), p.machine->alarms.end());
       if (!m.milking) m.milking = p.machine->milking;
-      updated = std::max(updated, p.source->report(Machines).updated);
+      if (!m.cleaning) m.cleaning = p.machine->cleaning;
+      if (m.can.empty()) m.can = p.machine->can;
+      if (!m.running) m.running = p.machine->running;
+      updated = std::max(updated, p.machine->updated.value_or(p.source->report(Machines).updated));
     }
     if (p.place) {
       m.lastVisit = std::max(m.lastVisit, p.place->since);
       updated = std::max(updated, p.source->report(Presence).updated);
     }
-    online = online || p.source->online();
+    online = online || (p.source->online() && (!p.machine || p.machine->online));
     sources.add(Json::object({{"source", p.source->settings.id}, {"id", p.id()}}));
   }
   Json animal;
@@ -264,13 +289,15 @@ Json Farm::machineJson(const View& v) const {
     visitSince = place->place->visitSince;
     if (m.state == State::Unknown && visitSince) m.state = State::Working;
   }
-  Json alarms = Json::array();
+  Json alarms = Json::array(), can = Json::array();
   for (const Alarm& a : m.alarms) alarms.add(json(a));
+  for (const std::string& word : m.can) can.add(word);
   return Json::object({
       {"id", v.id}, {"name", v.name}, {"kind", name(v.kind)}, {"group", known(m.group)}, {"online", online}, {"updated", timeJson(updated)},
       {"state", name(m.state)}, {"stateRaw", known(m.stateRaw)}, {"stateSince", timeJson(m.stateSince)}, {"alarms", alarms},
       {"identifies", place != nullptr}, {"animal", animal}, {"visitSince", timeJson(visitSince)}, {"lastVisit", timeJson(m.lastVisit)},
-      {"milking", m.milking ? json(*m.milking) : Json()}, {"sources", sources}});
+      {"milking", m.milking ? json(*m.milking) : Json()}, {"cleaning", m.cleaning ? json(*m.cleaning) : Json()}, {"can", can},
+      {"running", m.running ? json(*m.running) : Json()}, {"sources", sources}});
 }
 
 Json Farm::eventJson(const Told& e) const {
@@ -320,6 +347,52 @@ bool Farm::settled() const {
 
 // ---- the API
 
+Answer Farm::read(const std::string& what, const std::string& key) const {
+  const bool list = key.empty();
+  if (what == "machines") {
+    const std::vector<View> machines = view();
+    if (!list) {
+      const View* v = named(machines, key);
+      return v ? Answer{200, tagged(machineJson(*v))} : refuse(404, "notFound", "no machine '" + key + "'");
+    }
+    Json all = Json::array();
+    for (const View& v : machines) all.add(machineJson(v));
+    return {200, tagged(Json::object({{"machines", all}}))};
+  }
+  if (what == "animals") {
+    const std::vector<View> machines = view();
+    const auto where = whereabouts(machines);
+    const auto one = [&where](const Source& s, const Animal& a) {
+      Json j = json(a, true), at;
+      const auto it = where.find(&a);
+      if (it != where.end()) {
+        at = it->second->json();
+        at.set("since", timeJson(it->second->place()->place->since));
+      }
+      j.set("at", at);
+      j.set("source", s.settings.id);
+      return j;
+    };
+    if (!list) {
+      for (std::string Animal::*field : {&Animal::number, &Animal::responder, &Animal::lifeNumber})   // one's responder can be another's number
+        for (const auto& s : sources_)
+          for (const Animal& a : s->animals)
+            if (a.*field == key) return {200, tagged(one(*s, a))};
+      return refuse(404, "notFound", "no animal '" + key + "'");
+    }
+    Json all = Json::array();
+    for (const auto& s : sources_)
+      for (const Animal& a : s->animals) all.add(one(*s, a));
+    return {200, tagged(Json::object({{"animals", all}}))};
+  }
+  if (what == "sources") {
+    if (list) return {200, tagged(sourcesJson())};
+    const Source* s = source(key);
+    return s ? Answer{200, tagged(sourceJson(*s))} : refuse(404, "notFound", "no source '" + key + "'");
+  }
+  return refuse(404, "notFound", "nothing at /api/" + what);
+}
+
 Answer Farm::call(const std::string& method, const std::string& target, const std::string& body) {
   const size_t mark = target.find('?');
   std::map<std::string, std::string> query;
@@ -328,79 +401,83 @@ Answer Farm::call(const std::string& method, const std::string& target, const st
       const size_t is = pair.find('=');
       query[unescape(pair.substr(0, is))] = is == std::string::npos ? "" : unescape(pair.substr(is + 1));
     }
-  std::vector<std::string> path = split(target.substr(0, mark), '/');   // "", "api", ...
+  std::vector<std::string> path = split(target.substr(0, mark), '/');   // "", "api", what, key, then
   for (std::string& p : path) p = unescape(p);
   if (path.size() > 1 && path.back().empty()) path.pop_back();
-  if (path.size() < 2 || path.size() > 5 || path[1] != "api") return refuse(404, "notFound", "nothing at " + target);
-  const std::string what = path.size() > 2 ? path[2] : "", key = path.size() > 3 ? path[3] : "", then = path.size() > 4 ? path[4] : "";
-  const int64_t waitMs = number(query, "wait") * 1000;
+  const Answer nothing = refuse(404, "notFound", "nothing at " + method + " " + target.substr(0, mark));
+  if (path.size() < 2 || path[1] != "api") return nothing;
+  const std::string what = path.size() > 2 ? path[2] : "", key = path.size() > 3 ? path[3] : "";
+  std::string then;
+  for (size_t i = 4; i < path.size(); i++) then += (i > 4 ? "/" : "") + path[i];
   const bool get = method == "GET", post = method == "POST", list = key.empty();
+  if (!get && !post) return nothing;
+  const int64_t waitMs = std::min(number(query, "wait") * 1000, kWaitMaxMs);
+  const std::string& tag = query["tag"];
 
   std::unique_lock<std::mutex> lock(mu_);
+  if (what == "machines" && !then.empty()) return command(key, method, then, tag, query.count("wait") ? waitMs : -1, lock);
   if (get && then.empty()) {
     if (what.empty())
       return {200, Json::object({{"service", "agrigate"}, {"api", kApi}, {"name", known(name_)}, {"version", known(version_)}, {"time", timeJson(clockMs())}, {"lastEvent", seq_}})};
-    if (what == "machines") {
-      Json all = Json::array();
-      for (const View& v : view()) {
-        if (!list && !named(v, key)) continue;
-        if (!list) return {200, machineJson(v)};
-        all.add(machineJson(v));
-      }
-      if (!list) return refuse(404, "notFound", "no machine '" + key + "'");
-      return {200, Json::object({{"machines", all}})};
-    }
-    if (what == "animals") {
-      const std::vector<View> machines = view();
-      const auto where = whereabouts(machines);
-      const auto one = [&where](const Source& s, const Animal& a) {
-        Json j = json(a, true), at;
-        const auto it = where.find(&a);
-        if (it != where.end()) {
-          at = it->second->json();
-          at.set("since", timeJson(it->second->place()->place->since));
-        }
-        j.set("at", at);
-        j.set("source", s.settings.id);
-        return j;
-      };
-      if (list) {
-        Json all = Json::array();
-        for (const auto& s : sources_)
-          for (const Animal& a : s->animals) all.add(one(*s, a));
-        return {200, Json::object({{"animals", all}})};
-      }
-      for (std::string Animal::*field : {&Animal::number, &Animal::responder, &Animal::lifeNumber})   // one's responder can be another's number
-        for (const auto& s : sources_)
-          for (const Animal& a : s->animals)
-            if (a.*field == key) return {200, one(*s, a)};
-      return refuse(404, "notFound", "no animal '" + key + "'");
-    }
     if (what == "events" && list) return events(number(query, "after"), waitMs, lock);
-    if (what == "sources") {
-      wait(lock, waitMs, [this] { return stopping_ || settled(); });
-      if (list) return {200, sourcesJson()};
-      const Source* s = source(key);
-      return s ? Answer{200, sourceJson(*s)} : refuse(404, "notFound", "no source '" + key + "'");
-    }
     if (what == "drivers" && list) {
       Json all = Json::array();
       for (const Driver* d : drivers())
-        all.add(Json::object({{"id", d->id}, {"name", d->name}, {"reads", readsJson(d->reads)}, {"over", d->over}, {"port", d->port ? Json(d->port) : Json()}, {"setup", d->setup}}));
+        all.add(Json::object({{"id", d->id}, {"name", d->name}, {"reads", readsJson(d->reads)}, {"over", d->over}, {"port", d->port ? Json(d->port) : Json()},
+                              {"address", findsItself(*d) ? "optional" : "required"}, {"login", d->login}, {"setup", d->setup},
+                              {"bluetooth", d->bluetooth ? d->bluetooth() : Json()}}));
       return {200, Json::object({{"drivers", all}})};
     }
+    if (what == "sources" && tag.empty()) wait(lock, waitMs, [this] { return stopping_ || settled(); });
+    Answer a = read(what, key);
+    if (!tag.empty())
+      wait(lock, waitMs, [&] {
+        a = read(what, key);
+        return stopping_ || a.status != 200 || a.body["tag"].str() != tag;
+      });
+    return a;
   }
   if (post && what == "refresh" && list) {
     for (const auto& s : sources_) s->refresh();
     news_.notify_all();
     wait(lock, waitMs, [this] { return stopping_ || settled(); });
-    return {200, sourcesJson()};
+    return read("sources", "");
   }
   if (post && what == "sources" && then == "setup") {
     Source* s = source(key);
     return s ? setUp(*s, Json::parse(body), lock) : refuse(404, "notFound", "no source '" + key + "'");
   }
-  return refuse(404, "notFound", "nothing at " + method + " " + target.substr(0, mark));
+  return nothing;
+}
+
+Answer Farm::command(const std::string& machine, const std::string& method, const std::string& what, const std::string& tag, int64_t waitMs,
+                     std::unique_lock<std::mutex>& lock) {
+  if (stopping_) return refuse(503, "closed", "the farm is closed");
+  const std::vector<View> machines = view();
+  const View* v = named(machines, machine);
+  if (!v) return refuse(404, "notFound", "no machine '" + machine + "'");
+  const auto part = std::find_if(v->parts.begin(), v->parts.end(), [](const Part& p) { return p.machine && !p.machine->can.empty(); });
+  if (part == v->parts.end()) return refuse(400, "unsupported", v->name + " can only be read");
+  const std::string id = v->id;
+  Source& s = *source(part->source->settings.id);
+  const bool get = method == "GET";
+  const auto c = std::make_shared<Command>();
+  c->machine = part->machine->id;
+  c->method = method;
+  c->what = what;
+  c->tag = tag;
+  c->waitMs = waitMs >= 0 ? waitMs : get ? 0 : kCommandMs;
+  s.command(c);
+  collect(s);
+  news_.notify_all();
+  // what is only shown is answered in time by the source; a command that takes longer goes on
+  wait(lock, c->waitMs + (get ? kSlackMs : 0), [&] { return stopping_ || c->status; });
+  if (get) return c->status ? Answer{c->status, c->answer} : stopping_ ? refuse(503, "closed", "the farm is closed") : refuse(502, "unreachable", "no answer in time");
+  if (c->status >= 300) return {c->status, c->answer};
+  Json answer = Json::object({{"done", c->answer["done"]}});
+  const std::vector<View> after = view();
+  if (const View* now = named(after, id)) answer.set("machine", tagged(machineJson(*now)));
+  return {c->status ? c->status : 202, answer};
 }
 
 Answer Farm::events(int64_t after, int64_t waitMs, std::unique_lock<std::mutex>& lock) {

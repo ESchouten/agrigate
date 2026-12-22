@@ -10,8 +10,11 @@ reached. It answers three questions:
 - **What happens?** `GET /api/events`: an animal identified, a visit, a refusal, a new state, an
   alarm, the moment it happens.
 
+And it passes on what a machine that takes commands is told: `POST /api/machines/Barn/routes/A/start`
+([below](#tell-a-machine-what-to-do)). Most only tell: their `can` is empty.
+
 [`api/openapi.yaml`](../../api/openapi.yaml) describes every address and field, for people and for
-tools that make a client or a page of it. Nothing in this API changes anything on the farm.
+tools that make a client or a page of it.
 
 ## Use it
 
@@ -31,8 +34,9 @@ curl -H "Authorization: Bearer $TOKEN" http://192.168.1.5:8099/api/machines
               "daysInMilk": 232, "...": "her herd record", "since": "2026-12-21T18:28:51.042Z"},
    "visitSince": "2026-12-21T18:29:30.870Z", "lastVisit": "2026-12-21T18:28:51.042Z",
    "milking": {"kg": 790.0, "count": 103, "failed": 1},
-   "sources": [{"source": "astronaut-2", "id": "10.4.1.102"}, {"source": "t4c", "id": "102"}]}
-]}
+   "cleaning": null, "can": [], "running": null,
+   "sources": [{"source": "astronaut-2", "id": "10.4.1.102"}, {"source": "t4c", "id": "102"}]}],
+ "tag": "5f0c2a9e"}
 ```
 
 To follow what happens, keep one request open at a time: it is answered as soon as there is
@@ -53,6 +57,9 @@ loop:   GET /api/events?after=<after>&wait=30    ->  handle "events", after = "l
 ```
 
 Asked with `Accept: text/event-stream` the same address keeps sending them as server-sent events.
+
+A screen that shows the machines asks for them with the `tag` of what it shows: it is answered as soon
+as there is something else to show: `GET /api/machines?tag=5f0c2a9e&wait=30`.
 
 In Python the same, on a farm service or without one:
 
@@ -89,6 +96,43 @@ Good to know:
 - When a source does not answer, what it said before stays, with `online` false; `/api/sources`
   tells what is wrong.
 
+## Tell a machine what to do
+
+A manure robot has what it shows in `cleaning` and what it takes in `can`:
+
+```json
+{"id": "00:12:FF:A0:80:01", "name": "Barn", "kind": "manureRobot", "state": "idle", "online": true, "...": "",
+ "cleaning": {"schedule": true, "nextRun": "21:00:00", "route": null, "activity": null, "batteryVolt": 13.5, "asks": null,
+              "routes": [{"id": "A", "name": "Feed alley", "runs": "1 2 3"}, "..."]},
+ "can": ["refresh", "start", "stop", "schedule", "answer", "routes", "panel"], "running": null}
+```
+
+| `POST /api/machines/Barn/...` | |
+|---|---|
+| `routes/A/start` | Starts the route, with the robot's own safety steps |
+| `routes/A/check` | Everything of that but the start: the robot is put back |
+| `routes/A/button` | What a button for the route does: starts it, or stops the one that runs |
+| `stop` | A safety stop. The robot may then ask whether to finish the route: `"asks": "finishRoute"` |
+| `answer/yes`, `answer/no` | A person's answer to that: drive on, or end the route |
+| `schedule/on`, `schedule/off` | Whether it runs its routes by itself, on its own times |
+| `refresh` | Reads it now: it is let go between commands, so what it shows is as old as `updated` |
+| `routes/read` | Reads what its routes consist of |
+| `cancel` | Calls off what is `running`, until the route starts |
+
+The answer comes when it is done, with the machine as it is then: `{"done": "started", "machine": {..}}`.
+With `?wait=0` it comes at once (HTTP 202), and the machine's `running` tells how it goes. A command
+that is refused did nothing on the robot: `{"error": "busy", "message": "..."}`.
+
+`GET .../panel` is the robot's own display and `POST .../panel/<key>` one of its keys, for whatever
+has no command, driving it by hand among them; the [description](../../api/openapi.yaml) tells how a
+key is held.
+
+```python
+with Farm([{"driver": "discovery", "password": "<the robot's PIN>", "name": "Barn", "refreshSeconds": 0}]) as farm:
+    farm.start("Barn", "A")
+    farm.schedule("Barn", on=False)
+```
+
 ## The farm service
 
 A program for a computer that is always on, that keeps reading the farm and answers other
@@ -117,18 +161,23 @@ FARM_SERVER_TOKEN=<token> FARM_SERVER_PASSWORD=<licence key> agrigate serve farm
   own on the farm network, with `:port` when that is not the usual one.
 - `name`: what the farm calls the machine at that address, where it does not say so itself. Give a
   robot the name its server has for it and the two are one machine.
-- `user`, `password`: of the server's pages. For `t4c` leave `user` out and give the farm's licence
+- `password`: the PIN of a manure robot (`discovery`), or the token of another Agrigate (`agrigate`).
+- `user`, `password`: of a server's pages. For `t4c` leave `user` out and give the farm's licence
   key as the password; better in the environment (`FARM_SERVER_PASSWORD`) than in the file.
 - `read`: only these of what the driver can read: `machines`, `animals`, `presence` (which animal
   is where). Above the robots tell the last themselves, so the server is not asked it as well.
+- `discovery` takes a robot over Bluetooth, so the computer has to be near it. Without an `address` it
+  is the nearest one. `routes` (`{"A": "Feed alley"}`) names its routes.
+- `agrigate` is a farm service on another computer: what that one knows is in this farm too.
 - `vc3` and `dairyplan` need no `address`: they read on the computer the service runs on,
   DairyPlan's own ([vc3](../../drivers/vc3/API.md), [dairyplan](../../drivers/dairyplan/API.md)).
 - `refreshSeconds` (300): how often a source that has to be asked is asked again; which animal is
-  where it is asked every 10 seconds, a file is read once an hour. A source that tells by itself is
+  where it is asked every 10 seconds, a file is read once an hour, a robot over Bluetooth at most every
+  15 minutes; 0 is only when it is told to. A source that tells by itself is
   always up to date.
 - `token`, or `FARM_SERVER_TOKEN` in the environment: a word of your own choosing that every
   request has to carry (`Authorization: Bearer <token>`). Without one the service answers only the
-  computer it runs on.
+  computer it runs on. Whoever has it can also tell a manure robot in the settings to drive.
 - `listen` (`"0.0.0.0:8099"`): the address and port to listen on.
 
 Plain HTTP: use it on the farm network only, never forward the port to the internet.
@@ -158,6 +207,8 @@ installs each new version by itself.
 
 | Driver | Machines | Which animal is where | Animals |
 |---|---|---|---|
+| `discovery` | the state (`assistance`: it asks something), schedule, next run, battery, routes; commands | | |
+| `agrigate` | as the other one has them | as the other one has it | as the other one has them |
 | `t4c` | alarms and figures; `state` is `unknown` with the server's number in `stateRaw` | the last cow each robot dealt with, by number, as often as it is asked | everything; `workNumber` is empty (in the Netherlands it is usually the last four digits before the check digit of the life number) |
 | `fullsense` | the state, the last alarm (which may be over) and the figures of the last 24 hours | as it happens, by number and name. A cow let go without being milked is a `visitEnded` without an animal: the server does not say which | no group, sires or expected calving; day counts counted by the driver |
 | `astronaut` | | as it happens: number, name, responder, visits and refusals | |

@@ -10,6 +10,9 @@
         for event in farm.follow():        # as it happens: an animal identified, a visit, an alarm
             print(event["kind"], event["machine"]["name"], event["animal"])
 
+    with Farm([{"driver": "discovery", "password": "<the robot's PIN>", "name": "Barn robot"}]) as farm:
+        farm.start("Barn robot", "A")
+
     farm = Farm.at("http://192.168.1.5:8099", token="...")   # the same, of a farm service on the network
 
 api/openapi.yaml describes everything it gives, field by field. What a source says, when it is read
@@ -27,8 +30,8 @@ import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 
+from . import links
 from .core import lib, taken
-from .links import Carrier
 
 WAIT = 30   # seconds a call waits for news before it asks again (the API: at most 60)
 
@@ -66,6 +69,34 @@ class Api:
     def machine(self, key: str) -> dict:
         """One machine, by its id or name."""
         return self.call("GET", "/api/machines/" + urllib.parse.quote(key, safe=""))
+
+    # what a manure robot can be told; each is done when the call returns, and gives the machine as it is then
+
+    def command(self, machine: str, what: str) -> dict:
+        """What the machine `can` do (api/openapi.yaml), by its path: "refresh", "routes/A/start", ..."""
+        return self.call("POST", f"/api/machines/{urllib.parse.quote(machine, safe='')}/{what}").get("machine")
+
+    def start(self, machine: str, route: str, check: bool = False) -> dict:
+        """Starts a route ("A"); check: everything but that, and the robot is put back."""
+        return self.command(machine, f"routes/{route}/" + ("check" if check else "start"))
+
+    def stop(self, machine: str) -> dict:
+        """A safety stop of the route that runs. The robot may then ask whether to finish it ("asks")."""
+        return self.command(machine, "stop")
+
+    def answer(self, machine: str, finish: bool) -> dict:
+        """The user's answer to that: True drives on, False ends the route."""
+        return self.command(machine, "answer/" + ("yes" if finish else "no"))
+
+    def schedule(self, machine: str, on: bool) -> dict:
+        """Whether it runs its routes by itself, on its own times."""
+        return self.command(machine, "schedule/" + ("on" if on else "off"))
+
+    def panel(self, machine: str, tag: str = "", wait: int = 0) -> dict:
+        """The robot's own panel: its display ("screen") and the "keys" that command(machine, "panel/<key>")
+        presses. The robot stays connected to for as long as this is asked again. With the last one's
+        tag: when it shows something else, or after `wait` seconds."""
+        return self.call("GET", f"/api/machines/{urllib.parse.quote(machine, safe='')}/panel?tag={tag}&wait={wait}")
 
     def animals(self) -> list[dict]:
         return self.call("GET", "/api/animals")["animals"]
@@ -125,13 +156,15 @@ class Farm(Api):
     Farm(...) by itself does not: it is read meanwhile, until close()."""
 
     def __init__(self, sources: list[dict], name: str = "", version: str = "", refresh: int = 300, recording: list | None = None):
+        names = [f"{s['driver']} {s.get('address') or ''}".strip() for s in sources]
+        sources = [{"memory": links.kept(n).get("memory"), **s} for n, s in zip(names, sources)]
         settings = {"name": name, "version": version, "refreshSeconds": refresh, "sources": sources}
         error = ctypes.c_void_p()
         self._core = lib().agrigate_open(json.dumps(settings).encode(), ctypes.byref(error))
         if not self._core:
             raise ValueError(taken(error.value))
         self._calls, self._quiet = 0, threading.Condition()   # those in the core now
-        self._carriers = [Carrier(self._tell(i), f"{s['driver']} {s.get('address') or ''}".strip(), recording) for i, s in enumerate(sources)]
+        self._carriers = [links.Carrier(self._tell(i), n, recording) for i, n in enumerate(names)]
 
     @staticmethod
     def at(url: str, token: str = "") -> Api:
@@ -197,7 +230,7 @@ class Elsewhere(Api):
     def ask(self, method: str, path: str, body: str = "") -> tuple[int, str]:
         request = urllib.request.Request(self._url + path, body.encode() or None, self._headers, method=method)
         try:
-            with urllib.request.urlopen(request, timeout=60 + 15) as answer:
+            with urllib.request.urlopen(request, timeout=75 if method == "GET" else 330) as answer:
                 return answer.status, answer.read().decode()
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode(errors="replace")
@@ -206,6 +239,6 @@ class Elsewhere(Api):
 
 
 def drivers() -> list[dict]:
-    """The drivers there are: [{"id", "name", "reads", "over", "port", "setup"}, ...]."""
+    """The drivers there are: [{"id", "name", "reads", "over", "address", "login", ...}, ...] (api/openapi.yaml, Driver)."""
     with Farm([]) as farm:
         return farm.call("GET", "/api/drivers")["drivers"]

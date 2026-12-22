@@ -63,7 +63,8 @@ class Farm {
   };
 
   std::vector<View> view() const;
-  static bool named(const View& v, const std::string& key);
+  /** The one of [machines] that [key] names, by its id or name; null when there is none. */
+  static const View* named(const std::vector<View>& machines, const std::string& key);
   const Animal* find(const Sighting& s) const;
   Json seen(const Sighting& s) const;
   Json machineJson(const View& v) const;
@@ -77,15 +78,21 @@ class Farm {
   /** What a source told becomes the farm's events. */
   void collect(Source& source);
 
+  /** The things themselves, as they are now: what a GET without side effects gives. */
+  Answer read(const std::string& what, const std::string& key) const;
   Answer events(int64_t after, int64_t waitMs, std::unique_lock<std::mutex>& lock);
   Answer setUp(Source& s, const Json& body, std::unique_lock<std::mutex>& lock);
+  /** [what] of a machine: a command, or (GET) something it shows only while it is asked for. [waitMs] -1:
+   *  as long as it takes. */
+  Answer command(const std::string& machine, const std::string& method, const std::string& what, const std::string& tag, int64_t waitMs,
+                 std::unique_lock<std::mutex>& lock);
   /** Waits until [done], at most [waitMs]; false when it took longer or the farm stops. */
   bool wait(std::unique_lock<std::mutex>& lock, int64_t waitMs, const std::function<bool()>& done);
 
   std::string name_, version_;
-  std::vector<std::unique_ptr<Source>> sources_;
   std::mutex mu_;
   std::condition_variable news_;   // for who waits: a host for a task, a consumer for an event
+  std::vector<std::unique_ptr<Source>> sources_;   // after what a source with a thread of its own wakes
   std::deque<Told> events_;
   int64_t seq_ = 0, now_ = 0;
   bool stopping_ = false;

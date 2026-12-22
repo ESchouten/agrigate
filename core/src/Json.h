@@ -50,6 +50,10 @@ struct Json {
 /** Text that is not known ("") is null. */
 inline Json known(const std::string& s) { return s.empty() ? Json() : Json(s); }
 
+/** An object with a "tag": a word that stays the same as long as it says the same (when it was "updated"
+ *  is not news). */
+Json tagged(Json object);
+
 /** Adds the character [codepoint] to [out] as UTF-8. */
 void utf8(std::string& out, unsigned codepoint);
 

@@ -13,7 +13,7 @@ name: farm
 # the apps look.
 on:
   pull_request:
-    paths: [api/**, python/**, core/**, drivers/**, "tests/test_farm*.py", firmware/sign_release.py, firmware/src/ReleaseKey.h, native/gradle.properties, .github/workflows/farm.yml]
+    paths: [api/**, python/**, core/**, drivers/**, tests/**, firmware/sign_release.py, firmware/src/ReleaseKey.h, native/gradle.properties, .github/workflows/farm.yml]
   workflow_dispatch:
 
 permissions:
@@ -48,11 +48,18 @@ jobs:
         run: |
           pip install -e "./python[windows]" pyinstaller pyyaml jsonschema
           dotnet tool install -g vpk --version "$(python -c 'from importlib.metadata import version; print(version("velopack"))')"
-      - name: The farm's tests on Windows (the core built by its compiler)
-        run: python tests/test_farm.py && python tests/test_farm_server.py && python tests/test_farm_app.py
+      - name: Build secrets
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          BUILD_SECRETS: ${{ secrets.BUILD_SECRETS }}
+        run: python tools/secrets.py --release
+      - name: The farm's tests on Windows (the core built by its compiler), side by side
+        run: |
+          export AGRIGATE_CORE_LIB="$(python python/agrigate/build_core.py)"
+          ls tests/test_farm*.py tests/test_command_line.py drivers/{discovery/tests/test_discovery,agrigate/tests/test_agrigate}.py | xargs -P 4 -n 1 python
       - name: The program's folder
         run: |
-          pyinstaller --noconfirm --windowed --name agrigate-farm --icon python/farm_app.ico \
+          pyinstaller --noconfirm --windowed --name agrigate-farm --icon python/farm_app.ico --collect-submodules winrt \
             --add-binary "python/agrigate/agrigate_core.dll;agrigate" \
             --add-data "python/farm_app.ico;." --add-data "firmware/src/ReleaseKey.h;." python/farm_app.py
       - name: Installed, updated by itself and removed (with a release key made for the test)

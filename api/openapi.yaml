@@ -7,8 +7,8 @@ info:
     The machines and animals of a farm behind one API, whatever make a machine is and however it is
     reached. Three things make up a farm:
 
-    - **machines**: a milking robot, a selection gate, a feeding station: what it is doing, its
-      alarms, and which animal is in it now;
+    - **machines**: a milking robot, a manure robot, a selection gate: what it is doing, its alarms,
+      which animal is in it now, and what it can be told to do;
     - **animals**: the herd, with where each animal was read last;
     - **events**: what happened, oldest first: an animal identified, a visit begun or ended, a
       machine's new state, an alarm.
@@ -19,6 +19,10 @@ info:
     The same everywhere: a value that is not known is `null`, or `unknown` for a word; a moment is
     RFC 3339 in UTC (`2026-12-21T18:30:05.250Z`), a day is the farm's own (`2026-12-21`); every
     field is always there. Fields and words may be added: pass over those you do not know.
+
+    What can change carries a `tag`, a word for what it says. Ask again with that `tag` and `wait`
+    and the answer comes as soon as it says something else, so a screen stays up to date with one
+    request open: `GET /api/machines?tag={tag}&wait=30`.
 
     An answer that is not 200 is `{"error", "message"}`: a word for a program and a text for people.
 
@@ -42,6 +46,9 @@ paths:
     get:
       summary: Every machine, as it is now
       operationId: machines
+      parameters:
+        - { $ref: "#/components/parameters/Tag" }
+        - { $ref: "#/components/parameters/Wait" }
       responses:
         "200":
           description: The machines
@@ -49,21 +56,161 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [machines]
-                properties: { machines: { type: array, items: { $ref: "#/components/schemas/Machine" } } }
+                required: [machines, tag]
+                properties:
+                  machines: { type: array, items: { $ref: "#/components/schemas/Machine" } }
+                  tag: { $ref: "#/components/schemas/Tag" }
   /api/machines/{machine}:
     parameters:
       - { name: machine, in: path, required: true, schema: { type: string }, description: Its `id` or `name` }
     get:
       summary: One machine
       operationId: machine
+      parameters:
+        - { $ref: "#/components/parameters/Tag" }
+        - { $ref: "#/components/parameters/Wait" }
       responses:
-        "200": { description: The machine, content: { application/json: { schema: { $ref: "#/components/schemas/Machine" } } } }
+        "200":
+          description: The machine
+          content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/Machine" }, { $ref: "#/components/schemas/Tagged" }] } } }
         "404": { $ref: "#/components/responses/Refused" }
+  /api/machines/{machine}/refresh:
+    parameters: [{ $ref: "#/components/parameters/Machine" }]
+    post:
+      summary: Read it now
+      operationId: refreshMachine
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      responses: &command
+        "200": { $ref: "#/components/responses/Done" }
+        "202": { $ref: "#/components/responses/Done" }
+        "400": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/Refused" }
+        "409": { $ref: "#/components/responses/Refused" }
+        "502": { $ref: "#/components/responses/Refused" }
+  /api/machines/{machine}/routes/{route}/start:
+    parameters: &route [{ $ref: "#/components/parameters/Machine" }, { $ref: "#/components/parameters/Route" }]
+    post:
+      summary: Start a route
+      operationId: startRoute
+      description: |
+        With all the robot's own safety steps. It takes up to half a minute: the robot is connected
+        to, and let go after it (one that is new to this Agrigate takes some minutes, once).
+        `busy` when a route runs already: nothing is pressed then.
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      responses: *command
+  /api/machines/{machine}/routes/{route}/check:
+    parameters: *route
+    post:
+      summary: Everything of a start but the start
+      operationId: checkRoute
+      description: The robot is put back as it was, and nothing drives.
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      responses: *command
+  /api/machines/{machine}/routes/{route}/button:
+    parameters: *route
+    post:
+      summary: What a button for this route does
+      operationId: pressRoute
+      description: |
+        Starts it; but while a route runs it is a safety stop (`done` is `stopped`), so that whoever
+        presses it to stop the robot is not told that it is busy. For a button on the wall or on a screen.
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      responses: *command
+  /api/machines/{machine}/routes/read:
+    parameters: [{ $ref: "#/components/parameters/Machine" }]
+    post:
+      summary: Read what its routes consist of
+      operationId: readRoutes
+      description: Looks in the robot's menu; what it `runs` is then with each route.
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      responses: *command
+  /api/machines/{machine}/stop:
+    parameters: [{ $ref: "#/components/parameters/Machine" }]
+    post:
+      summary: Stop the route that runs
+      operationId: stop
+      description: |
+        A safety stop. A start that did not get to starting yet is called off. The robot may then
+        ask whether to finish the route (`cleaning.asks`): that is for a person to answer.
+        `busy` when no route runs.
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      responses: *command
+  /api/machines/{machine}/answer/{answer}:
+    parameters:
+      - { $ref: "#/components/parameters/Machine" }
+      - { name: answer, in: path, required: true, schema: { type: string, enum: ["yes", "no"] } }
+    post:
+      summary: Answer the robot's question whether to finish the route
+      operationId: answer
+      description: |
+        `yes`: it drives on. `no`: the route is over, and the robot leaves its schedule off. Only ever
+        pass on what a person who can see the robot chose. `busy` when it does not ask.
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      responses: *command
+  /api/machines/{machine}/schedule/{to}:
+    parameters:
+      - { $ref: "#/components/parameters/Machine" }
+      - { name: to, in: path, required: true, schema: { type: string, enum: ["on", "off"] } }
+    post:
+      summary: Whether it runs its routes by itself, on its own times
+      operationId: schedule
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      responses: *command
+  /api/machines/{machine}/cancel:
+    parameters: [{ $ref: "#/components/parameters/Machine" }]
+    post:
+      summary: Cancel the command that is `running`
+      operationId: cancel
+      description: |
+        As long as that is `cancellable`: it then ends with `cancelled`, the robot as it was. Answers at
+        once. A route that started is stopped with `stop`.
+      responses: *command
+  /api/machines/{machine}/panel:
+    parameters: [{ $ref: "#/components/parameters/Machine" }]
+    get:
+      summary: The robot's own panel
+      operationId: panel
+      description: |
+        Its display, and the keys it has. The first ask connects to the robot, and the connection
+        stays for as long as this is asked again within 5 seconds (with `tag` and `wait`: for as long
+        as that takes); nobody else can use the robot meanwhile.
+      parameters:
+        - { $ref: "#/components/parameters/Tag" }
+        - { $ref: "#/components/parameters/Wait" }
+      responses:
+        "200": { description: The panel, content: { application/json: { schema: { $ref: "#/components/schemas/Panel" } } } }
+        "400": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/Refused" }
+        "502": { $ref: "#/components/responses/Refused" }
+  /api/machines/{machine}/panel/{key}:
+    parameters: &key
+      - { $ref: "#/components/parameters/Machine" }
+      - { name: key, in: path, required: true, schema: { type: string }, description: One of the panel's `keys` }
+    post:
+      summary: Press a key of the panel
+      operationId: press
+      description: "`busy` when the panel is not open."
+      responses: *command
+  /api/machines/{machine}/panel/{key}/down:
+    parameters: *key
+    post:
+      summary: Hold a key of the panel
+      operationId: hold
+      description: |
+        In manual control the robot drives while its key is down. Say it again a few times a second for
+        as long as the key is held: a second after the last time it comes up by itself, so that a page
+        that is closed or a phone that is out of reach never keeps a robot driving.
+      responses: *command
+  /api/machines/{machine}/panel/{key}/up:
+    parameters: *key
+    post: { summary: Let it go, operationId: release, responses: *command }
   /api/animals:
     get:
       summary: The herd
       operationId: animals
+      parameters:
+        - { $ref: "#/components/parameters/Tag" }
+        - { $ref: "#/components/parameters/Wait" }
       responses:
         "200":
           description: The animals
@@ -71,16 +218,23 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [animals]
-                properties: { animals: { type: array, items: { $ref: "#/components/schemas/HerdAnimal" } } }
+                required: [animals, tag]
+                properties:
+                  animals: { type: array, items: { $ref: "#/components/schemas/HerdAnimal" } }
+                  tag: { $ref: "#/components/schemas/Tag" }
   /api/animals/{animal}:
     parameters:
       - { name: animal, in: path, required: true, schema: { type: string }, description: "Her `number`, `responder` or `lifeNumber`; a number goes before another animal's responder" }
     get:
       summary: One animal
       operationId: animal
+      parameters:
+        - { $ref: "#/components/parameters/Tag" }
+        - { $ref: "#/components/parameters/Wait" }
       responses:
-        "200": { description: The animal, content: { application/json: { schema: { $ref: "#/components/schemas/HerdAnimal" } } } }
+        "200":
+          description: The animal
+          content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/HerdAnimal" }, { $ref: "#/components/schemas/Tagged" }] } } }
         "404": { $ref: "#/components/responses/Refused" }
   /api/events:
     get:
@@ -118,7 +272,8 @@ paths:
       summary: Where it all comes from, and what is wrong with it
       operationId: sources
       parameters:
-        - { name: wait, in: query, schema: { type: integer, default: 0, maximum: 60 }, description: "Seconds to wait until every source was read, or failed" }
+        - { $ref: "#/components/parameters/Tag" }
+        - { name: wait, in: query, schema: { type: integer, default: 0, maximum: 60 }, description: "Seconds to wait: with a `tag` until it says something else, without one until every source was read, or failed" }
       responses:
         "200": { $ref: "#/components/responses/Sources" }
   /api/sources/{source}:
@@ -127,8 +282,13 @@ paths:
     get:
       summary: One source
       operationId: source
+      parameters:
+        - { $ref: "#/components/parameters/Tag" }
+        - { $ref: "#/components/parameters/Wait" }
       responses:
-        "200": { description: The source, content: { application/json: { schema: { $ref: "#/components/schemas/Source" } } } }
+        "200":
+          description: The source
+          content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/Source" }, { $ref: "#/components/schemas/Tagged" }] } } }
         "404": { $ref: "#/components/responses/Refused" }
   /api/sources/{source}/setup:
     parameters:
@@ -178,7 +338,30 @@ paths:
 components:
   securitySchemes:
     token: { type: http, scheme: bearer, description: "The service's token; without one it answers only the computer it runs on" }
+  parameters:
+    Machine: { name: machine, in: path, required: true, schema: { type: string }, description: Its `id` or `name` }
+    Route: { name: route, in: path, required: true, schema: { type: string }, description: "The `id` of one of `cleaning.routes`" }
+    Tag: { name: tag, in: query, schema: { type: string }, description: The `tag` of the answer there is already }
+    Wait: { name: wait, in: query, schema: { type: integer, default: 0, maximum: 60 }, description: "With a `tag`: seconds to wait until it says something else" }
+    WaitDone:
+      name: wait
+      in: query
+      schema: { type: integer, maximum: 60 }
+      description: "Seconds to wait until it is done; then the answer is 202, it goes on, and the machine shows it as `running`. Without it the answer comes when it is done"
   responses:
+    Done:
+      description: "200: it is done; 202: it is under way"
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [done, machine]
+            properties:
+              done:
+                type: [string, "null"]
+                enum: [read, started, checked, stopped, continued, ended, scheduleOn, scheduleOff, cancelling, pressed, down, up, null]
+                description: "What was done; `null`: it is under way"
+              machine: { allOf: [{ $ref: "#/components/schemas/Machine" }, { $ref: "#/components/schemas/Tagged" }], description: As it is then }
     Refused: { description: It did not go, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
     Sources:
       description: The sources
@@ -186,19 +369,29 @@ components:
         application/json:
           schema:
             type: object
-            required: [sources]
-            properties: { sources: { type: array, items: { $ref: "#/components/schemas/Source" } } }
+            required: [sources, tag]
+            properties:
+              sources: { type: array, items: { $ref: "#/components/schemas/Source" } }
+              tag: { $ref: "#/components/schemas/Tag" }
   schemas:
     Time: { type: [string, "null"], format: date-time }
     Day: { type: [string, "null"], format: date }
     Text: { type: [string, "null"] }
     Count: { type: [number, "null"] }
+    YesNo: { type: [boolean, "null"] }
+    Tag: { type: string, description: "The same as long as what it is with says the same (when it was `updated` is not news)" }
+    Tagged: { type: object, required: [tag], properties: { tag: { $ref: "#/components/schemas/Tag" } } }
 
     Error:
       type: object
       required: [error, message]
       properties:
-        error: { type: string, description: "`notFound`, `badRequest`, `unauthorized`, `forbidden`, `unsupported`, or what went wrong at a source (Fault)" }
+        error:
+          type: string
+          description: |
+            `notFound`, `badRequest`, `unauthorized`, `forbidden`, `unsupported`, `closed`, or what went wrong at a
+            source (Fault). Of a command also: `busy` (the machine is not ready for it: nothing was done),
+            `cancelled` (it is as it was), `noConfirmation` (it was told, but did not show that it does it).
         message: { type: string }
 
     About:
@@ -225,7 +418,7 @@ components:
 
     Machine:
       type: object
-      required: [id, name, kind, group, online, updated, state, stateRaw, stateSince, alarms, identifies, animal, visitSince, lastVisit, milking, sources]
+      required: [id, name, kind, group, online, updated, state, stateRaw, stateSince, alarms, identifies, animal, visitSince, lastVisit, milking, cleaning, can, running, sources]
       properties:
         id: { type: string, description: "Stays the same: a robot's own address, else what its server calls it" }
         name: { type: string, description: "What the farm calls it; its `id` when nothing knows better" }
@@ -236,7 +429,7 @@ components:
         state:
           type: string
           enum: [unknown, idle, working, cleaning, paused, assistance, alarm, emergency, offline]
-          description: "`working`: busy with what it is for (a milking robot milks); `cleaning`: itself; `assistance`: it waits for a person"
+          description: "`working`: busy with what it is for (a milking robot milks, a manure robot drives a route); `cleaning`: itself; `assistance`: it waits for a person"
         stateRaw: { $ref: "#/components/schemas/Text", description: The state as its source gives it }
         stateSince: { $ref: "#/components/schemas/Time" }
         alarms: { type: array, items: { $ref: "#/components/schemas/Alarm" } }
@@ -256,6 +449,26 @@ components:
                 kg: { $ref: "#/components/schemas/Count" }
                 count: { $ref: "#/components/schemas/Count", description: Milkings }
                 failed: { $ref: "#/components/schemas/Count", description: Milkings that failed }
+        cleaning:
+          description: "Of a manure robot. One that is only spoken to when there is something to say (over Bluetooth) is as it was `updated`"
+          oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Cleaning" }]
+        can:
+          type: array
+          description: |
+            What it can be told to do; empty: it can only be read. `start`: its routes' `start`, `check` and
+            `button`; `routes`: `routes/read`; the others by their own path.
+          items: { type: string, enum: [refresh, start, stop, schedule, answer, routes, panel] }
+        running:
+          description: The command it carries out now
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [what, steps, progress, cancellable]
+              properties:
+                what: { type: string, description: "Its path after the machine's: `routes/A/start`" }
+                steps: { type: array, items: { type: string }, description: "What it did so far, by the driver's names (drivers/discovery/PROTOCOL.md)" }
+                progress: { $ref: "#/components/schemas/Count", description: "Of a step that takes long, in percent" }
+                cancellable: { type: boolean }
         sources:
           type: array
           description: Who knows it, and what they call it
@@ -263,6 +476,55 @@ components:
             type: object
             required: [source, id]
             properties: { source: { type: string }, id: { type: string } }
+
+    Cleaning:
+      type: object
+      required: [schedule, nextRun, route, activity, batteryVolt, asks, routes]
+      properties:
+        schedule: { $ref: "#/components/schemas/YesNo", description: "Whether it runs its routes by itself, on its own times. Stays `true` while a route runs after which it comes back on" }
+        nextRun: { $ref: "#/components/schemas/Text", description: "When, as the robot shows it (`21:00:00`)" }
+        route: { $ref: "#/components/schemas/Text", description: "The one that runs now, as the robot shows it" }
+        activity: { $ref: "#/components/schemas/Text", description: "What it is doing, in its own words" }
+        batteryVolt: { $ref: "#/components/schemas/Count" }
+        asks: { type: [string, "null"], enum: [finishRoute, null], description: "What it asks a person (`answer`)" }
+        routes:
+          type: array
+          items:
+            type: object
+            required: [id, name, runs]
+            properties:
+              id: { type: string }
+              name: { $ref: "#/components/schemas/Text", description: What the farm calls it }
+              runs: { $ref: "#/components/schemas/Text", description: "What it consists of on the robot (`1 2 3`), once that was read" }
+
+    Panel:
+      type: object
+      required: [connected, progress, screen, highlighted, language, keys, manual, charger, tag]
+      properties:
+        connected: { type: boolean, description: "`false`: it is being connected to" }
+        progress: { $ref: "#/components/schemas/Count", description: "Of a first connection, in percent" }
+        screen: { $ref: "#/components/schemas/Text", description: "Its display, line by line" }
+        highlighted: { $ref: "#/components/schemas/Text", description: The row that is selected }
+        language: { $ref: "#/components/schemas/Text", description: The robot's own }
+        keys: { type: array, items: { type: string }, description: "As they are on the robot, in rows of three" }
+        manual:
+          description: What its manual control shows as pictures
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [left, right, forward]
+              properties:
+                left: { $ref: "#/components/schemas/YesNo", description: That motor is on }
+                right: { $ref: "#/components/schemas/YesNo" }
+                forward: { $ref: "#/components/schemas/YesNo" }
+        charger:
+          description: "What it shows while it is driven onto its charger: the side the charger is on, and the battery"
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [left, right, volt, amp]
+              properties: { left: { type: boolean }, right: { type: boolean }, volt: { $ref: "#/components/schemas/Count" }, amp: { $ref: "#/components/schemas/Count" } }
+        tag: { $ref: "#/components/schemas/Tag" }
 
     Alarm:
       type: object
@@ -404,11 +666,29 @@ components:
 
     Driver:
       type: object
-      required: [id, name, reads, over, port, setup]
+      required: [id, name, reads, over, port, address, login, setup, bluetooth]
       properties:
         id: { type: string, description: "As the settings name it (`driver`)" }
         name: { type: string, description: "The make, or the server's software" }
         reads: { type: array, items: { type: string, enum: [machines, animals, presence] } }
-        over: { type: string, enum: [http, udp, usbpcap, file], description: "How it is reached; the last two: on the computer itself, without an address" }
+        over: { type: string, enum: [http, bluetooth, udp, usbpcap, file], description: "How it is reached; the last two: on the computer itself" }
         port: { type: [integer, "null"], description: Of an address without one }
+        address: { type: string, enum: [required, optional], description: "`optional`: without one it is looked for" }
+        login:
+          type: string
+          enum: [none, pin, token, user, userOrKey]
+          description: |
+            What lets Agrigate in, in the settings' `user` and `password`. `pin`: the robot's PIN is the
+            password. `token`: the password is that Agrigate's token, or empty when it has none. `user`:
+            both. `userOrKey`: both, or the farm's licence key as the password without a user.
         setup: { type: boolean, description: It wants a user of its own for Agrigate }
+        bluetooth:
+          description: "For a program that looks for its machines: how they are known, and spoken to"
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [prefix, ble, classic]
+              properties:
+                prefix: { type: string, description: What their addresses start with }
+                ble: { type: object, required: [service, rx, tx], properties: { service: { type: string }, rx: { type: string }, tx: { type: string } } }
+                classic: { type: object, required: [service], properties: { service: { type: string } } }

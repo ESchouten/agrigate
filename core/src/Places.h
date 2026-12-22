@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -18,6 +19,8 @@ struct Sighting {
   std::string number, name, responder;
   bool empty() const { return number.empty() && name.empty() && responder.empty(); }
 };
+/** Her, of an animal in the API's JSON. */
+Sighting sighting(const Json& animal);
 
 struct Place {
   std::string id, name;   // the source's own
@@ -40,6 +43,7 @@ struct Place {
 /** What happened, for the farm's events. */
 enum class Event { Identified, VisitStarted, VisitEnded, Refused, StateChanged, AlarmRaised };
 const char* name(Event e);
+std::optional<Event> event(const std::string& word);
 
 struct Happening {
   Event event;

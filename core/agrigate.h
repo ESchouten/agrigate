@@ -2,7 +2,8 @@
  * however it is reached.
  *
  * Two sides:
- *   the consumer   calls the API (api/openapi.yaml): agrigate_call(farm, "GET", "/api/machines", ...).
+ *   the consumer   calls the API (api/openapi.yaml): agrigate_call(farm, "GET", "/api/machines", ...),
+ *                  agrigate_call(farm, "POST", "/api/machines/Barn/routes/A/start", ...).
  *                  An HTTP server only passes its requests on, so the API is the same over the
  *                  network and inside a program.
  *   the host       carries the bytes: for every source a loop that asks what there is to do
@@ -24,19 +25,25 @@
  * back with agrigate_free. now_ms: milliseconds since 1970-01-01 UTC.
  *
  * What there is to do, as JSON:
- *   {"do":"request","method","url","headers":{..},"body","timeoutMs"}
- *       an HTTP request, the headers exactly as written. Then agrigate_answer: the status and the
- *       body, or status 0 and why there is no answer. The loop goes on meanwhile: do a request on
- *       another thread when the source also has a line.
+ *   {"do":"request","id","method","url","headers":{..},"body","timeoutMs"}
+ *       an HTTP request, the headers exactly as written. Then agrigate_answer: its id (0 when it has
+ *       none), the status and the body, or status 0 and why there is no answer. The loop goes on
+ *       meanwhile: do it on another thread, as more of them may be under way.
  *   {"do":"file","address","file"}
  *       read a file on this computer: the address is the file or its folder; without one it is
  *       "file" ("Folder\\Name.dat") on one of the drives. A program may have it open, so read a
  *       snapshot copy where that takes one (Windows: "esentutl /y /vss <file> /d <copy>", as an
- *       administrator). Then agrigate_answer: status 200 and the content, or 0 and why not.
+ *       administrator). Then agrigate_answer: id 0, status 200 and the content, or 0 and why not.
  *   {"do":"open","line":{"kind",..}}
  *       open a line to the source, which stays open: then agrigate_opened, agrigate_received for
  *       everything that arrives, and agrigate_closed when it did not open or is gone. "open" comes
- *       again by itself after a while. The kinds:
+ *       again by itself after a while. After a "close", and an "open" that followed it, nothing of the
+ *       line before may come in any more. The kinds:
+ *         {"kind":"bluetooth","address","prefix","ble":{"service","rx","tx"},"classic":{"service"}}
+ *             a serial line: over Bluetooth LE bytes are written to "rx" (without a response) and come as
+ *             notifications of "tx"; or a classic serial port, for what has no LE. Without an address (null)
+ *             any machine in reach whose address starts with "prefix", or that has the service: the
+ *             strongest; better the one that was there the time before.
  *         {"kind":"websocket","url","headers"}   a message each way is one text message
  *         {"kind":"udp","host","port"}           a message is a datagram, only from that host
  *         {"kind":"usbpcap","hub"}               this computer's USB traffic (Windows, USBPcap):
@@ -46,6 +53,9 @@
  *             the "open" that follows is for those that do not run.
  *   {"do":"send","text"} or {"do":"send","hex"}   send this on the line
  *   {"do":"close"}                                close the line (no agrigate_closed needed)
+ *   {"do":"keep","memory":{..}}
+ *       keep this for the source until the program runs again, then give it as its "memory" in the
+ *       settings. Without it all works, but a machine may take longer the next time.
  *   {"do":"end"}                                  agrigate_stop was called: the loop is over
  */
 #ifndef AGRIGATE_H
@@ -67,12 +77,18 @@ typedef struct agrigate_farm agrigate_farm;
 
 /* settings, JSON:
  *   {"name": the farm's, "version": the program's (both for GET /api, may be left out),
+ *    "language": of what is said to people, "en" (the default) or "nl",
  *    "refreshSeconds": how often a source is asked again for what it does not tell by itself
- *        (default 300, at least 30; which animal is where: every 10 s),
+ *        (default 300, at least 30; which animal is where: every 10 s; a robot over Bluetooth: at most
+ *        every 15 minutes); 0: only when it is asked for ("refresh" in the API),
  *    "sources": [{"driver", "address", "user", "password",      see GET /api/drivers
+ *        "id": of the source in the API (default: its driver's, with a number when there are more),
  *        "name": of the machine at this address, or of this source,
  *        "read": only these of what the driver reads: "machines", "animals", "presence" (which
- *            animal is where)}]}
+ *            animal is where),
+ *        "refreshSeconds": of this source,
+ *        "routes": {"A": "Feed alley"}      what the farm calls a manure robot's routes,
+ *        "memory": what the source gave to keep the last time}]}
  * NULL when they are not right; *error (may be NULL) then says why. */
 AGRIGATE_API agrigate_farm* agrigate_open(const char* settings, char** error);
 /* Everything ends: open calls return, and every source's loop gets its goodbye to send, then "end". */
@@ -88,7 +104,7 @@ AGRIGATE_API char* agrigate_call(agrigate_farm* farm, const char* method, const 
 /* The host's side, for source 0, 1, .. in the order of the settings. agrigate_next returns when
  * there is something to do, or NULL after wait_ms. */
 AGRIGATE_API char* agrigate_next(agrigate_farm* farm, int32_t source, int64_t now_ms, int32_t wait_ms);
-AGRIGATE_API void agrigate_answer(agrigate_farm* farm, int32_t source, int64_t now_ms, int32_t status, const uint8_t* body, int32_t size);
+AGRIGATE_API void agrigate_answer(agrigate_farm* farm, int32_t source, int64_t now_ms, int32_t id, int32_t status, const uint8_t* body, int32_t size);
 AGRIGATE_API void agrigate_opened(agrigate_farm* farm, int32_t source, int64_t now_ms);
 AGRIGATE_API void agrigate_received(agrigate_farm* farm, int32_t source, int64_t now_ms, const uint8_t* data, int32_t size);
 AGRIGATE_API void agrigate_closed(agrigate_farm* farm, int32_t source, int64_t now_ms, const char* why);

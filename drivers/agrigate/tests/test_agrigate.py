@@ -1,0 +1,111 @@
+"""Offline tests: another Agrigate as a source of the farm, with a real farm service on this computer
+that knows a T4C server, a milking robot and a manure robot (all made up).
+Run: python3 drivers/agrigate/tests/test_agrigate.py"""
+import sys, threading, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent.parent
+sys.path[:0] = [str(ROOT / p) for p in ("drivers", "drivers/discovery/tests", "tests")]
+from farm_test import FakeFarm, Farm, FarmError, closed_address, run, until
+from fake_robot import FakeRobot
+from test_discovery import ADDRESS, IMAGES, Air, refused
+from test_farm_server import Service
+
+TOKEN = "geheim"
+MACHINE = ("group", "state", "stateRaw", "stateSince", "alarms", "identifies", "animal", "visitSince", "lastVisit", "milking", "cleaning", "can", "running", "online", "updated")
+
+
+def barn():
+    """The service on the barn's computer, its manure robot not connected until it is told something."""
+    Air.robot, Air.tries, Air.refuse = FakeRobot(), 0, 0
+    service = Service(token=TOKEN, more=[{"driver": "discovery", "address": ADDRESS, "password": "4321", "name": "Barn", "memory": IMAGES, "refreshSeconds": 0}])
+    return service, {"driver": "agrigate", "address": service.url, "password": TOKEN}
+
+
+def same(there, here):
+    """Every machine as it is there, but for who knows it."""
+    theirs, ours = there.get("/api/machines")["machines"], here.machines()
+    return [m["id"] for m in theirs] == [m["id"] for m in ours] and all(a[k] == b[k] for a, b in zip(theirs, ours) for k in ("name", "kind", *MACHINE))
+
+
+def test_everything_it_knows():
+    service, source = barn()
+    with service, Farm([source]) as farm:
+        assert same(service, farm) and len(farm.machines()) == 4
+        there = service.get("/api/animals")["animals"]
+        assert there and [{**a, "source": ""} for a in farm.animals()] == [{**a, "source": ""} for a in there]
+        s, = farm.sources()
+        assert s["online"] and s["error"] is None and s["make"] == "Agrigate"
+
+
+def test_what_happens_there():
+    service, source = barn()
+    with service, Farm([source]) as farm:
+        news = []
+        listening = threading.Thread(target=lambda: news.extend(e for _, e in zip(range(2), farm.follow(0))), daemon=True)
+        listening.start()
+        started = time.monotonic()
+        service.robots[0].cow(15, "DINA 1", 1000015)
+        until(lambda: news)
+        assert farm.machine("Robot 1")["animal"]["number"] == "15" and farm.animal("15")["at"]["name"] == "Robot 1"
+        assert time.monotonic() - started < 2   # told, not asked every now and then
+        service.robots[1].cow(41, "JANNA 2", 1000041)
+        listening.join(5)
+        there = service.get("/api/events")["events"]
+        assert [{**e, "seq": 0} for e in news] == [{**e, "seq": 0} for e in there] and news[1]["animal"]["name"] == "JANNA 2"
+        until(lambda: same(service, farm), 3)
+
+
+def test_what_its_machines_are_told():
+    service, source = barn()
+    with service, Farm([source]) as farm:
+        m = farm.start("Barn", "B")
+        assert m["state"] == "working" and Air.robot.mode == "driving" and Air.robot.sel == 1
+        until(lambda: same(service, farm))
+        assert refused(farm.start, "Barn", "A") == "busy"   # as it says it there
+        assert farm.stop("Barn")["cleaning"]["asks"] == "finishRoute" and farm.answer("Barn", False)["cleaning"]["asks"] is None
+        assert refused(farm.command, "Barn", "routes/E/start") == "notFound" and refused(farm.command, "Melkrobot 1", "refresh") == "unsupported"
+        # as it goes, and its panel
+        Air.robot.slow = True
+        assert farm.call("POST", "/api/machines/Barn/routes/C/start?wait=0")["done"] is None
+        steps = until(lambda: (r := farm.machine("Barn")["running"]) and len(r["steps"]) > 1 and r)
+        assert steps["what"] == "routes/C/start"
+        farm.command("Barn", "cancel")
+        until(lambda: not farm.machine("Barn")["running"])
+        p = farm.call("GET", "/api/machines/Barn/panel")
+        while not p["connected"]:
+            p = farm.call("GET", f"/api/machines/Barn/panel?wait=10&tag={p['tag']}")
+        assert p["screen"] and "startStop" in p["keys"]
+        Air.robot.pressed.clear()
+        keys = [threading.Thread(target=farm.command, args=("Barn", "panel/" + k)) for k in ("up", "down", "up")]
+        for k in keys:
+            k.start()
+            time.sleep(0.02)
+        for k in keys:
+            k.join()
+        assert Air.robot.pressed == ["up", "down", "up"]   # in the order they were pressed
+
+
+def test_what_is_wrong():
+    service, source = barn()
+    with service:
+        with Farm([{**source, "password": "fout"}]) as farm:
+            assert farm.sources()[0]["error"] == "loginRejected" and farm.machines() == []
+        with Farm([source]) as farm:
+            assert len(farm.machines()) == 4
+            service.server.shutdown()
+            service.server.server_close()
+            farm.refresh()
+            s, = farm.sources()
+            assert s["error"] == "unreachable" and not s["online"] and not any(m["online"] for m in farm.machines())   # what it knew stays
+            assert refused(farm.start, "Barn", "A") == "unreachable"
+        service.server.shutdown = lambda: None   # it was
+    old = FakeFarm("none", {"GET /api": {"service": "agrigate", "api": 2}})
+    old.token = TOKEN
+    with Farm([{"driver": "agrigate", "address": old.address, "password": TOKEN}, {"driver": "agrigate", "address": closed_address()}]) as farm:
+        old_, away = farm.sources()
+        assert old_["error"] == "unexpected" and "update" in old_["message"] and away["error"] == "unreachable"
+
+
+if __name__ == "__main__":
+    run(globals())

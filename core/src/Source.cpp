@@ -1,6 +1,7 @@
 #include "Source.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace agrigate {
 namespace {
@@ -24,8 +25,11 @@ const char* name(Fault f) {
 Source::Source(const Driver& d, const Settings& s, bool asked) : driver(d), settings(s) {
   if (!asked) return;
   // which animal is where first: it is about now, and the shortest
-  for (What w : {Presence, Machines, Animals})
-    if (s.read[w]) jobs_.push_back({w, w == Presence ? std::min(kPresenceMs, s.refreshMs) : s.refreshMs});
+  for (What w : {Presence, Machines, Animals}) {
+    if (!s.read[w]) continue;
+    const bool never = !s.refreshMs;   // not by itself
+    jobs_.push_back({w, w == Presence ? std::min(kPresenceMs, s.refreshMs) : s.refreshMs, never ? kNever : 0, never});
+  }
 }
 
 // ---- reading
@@ -48,6 +52,12 @@ void Source::again(What w) {
     j.at = 0;
     j.onceMore = &j == job_;
   }
+}
+
+void Source::told(What w) {
+  reports_[w].updated = now;
+  for (Job& j : jobs_)
+    if (j.what == w && j.every) j.at = now + j.every;
 }
 
 void Source::setUp(const std::string& user, const std::string& password) {
@@ -78,11 +88,19 @@ void Source::fail(Fault fault, const std::string& why) {
   finish(std::move(r));
 }
 
+void Source::drop() {
+  if (!job_) return;
+  news = job_->settled = true;
+  job_->at = job_->every ? now + job_->every : kNever;
+  job_ = nullptr;
+}
+
 void Source::finish(Report result) {
   if (!job_) return;
   Job& job = *job_;
   job_ = nullptr;
   result.tried = true;
+  news = true;
   if (&job == &setup_) {
     job.settled = true;
     setUp_ = std::move(result);
@@ -92,10 +110,11 @@ void Source::finish(Report result) {
   answers_ = there;
   job.settled = !(there && job.onceMore);
   if (!there) {   // nothing else is tried either, until then
-    job.at = restUntil_ = now + rest_.next();
+    restUntil_ = now + rest_.next();
+    job.at = job.every ? restUntil_ : kNever;
   } else {
     rest_.reset();
-    job.at = job.onceMore ? 0 : now + (result.fault == Fault::None ? job.every : std::min(job.every, kSoonMs));
+    job.at = job.onceMore ? 0 : !job.every ? kNever : now + (result.fault == Fault::None ? job.every : std::min(job.every, kSoonMs));
   }
   job.onceMore = false;
   Report& report = reports_[job.what];
@@ -115,17 +134,16 @@ void Source::finish(Report result) {
   }
   if (result.fault != Fault::None) return;
   if (job.what == Machines) {
-    const std::vector<Machine> before = std::move(machines);
-    machines = std::move(found.machines);
-    compare(before);
+    put(std::move(found.machines));
   } else if (job.what == Animals) {
     animals = std::move(found.animals);
     for (Animal& a : animals) a.settle();
   }
 }
 
-/** What changed since the last read is an event; a machine seen for the first time is only noted. */
-void Source::compare(const std::vector<Machine>& before) {
+/** A machine seen for the first time is only noted. */
+void Source::put(std::vector<Machine> all) {
+  const std::vector<Machine> before = std::exchange(machines, std::move(all));
   for (const Machine& m : machines) {
     const auto old = std::find_if(before.begin(), before.end(), [&m](const Machine& b) { return b.id == m.id; });
     if (old == before.end()) continue;
@@ -140,13 +158,24 @@ void Source::compare(const std::vector<Machine>& before) {
 
 std::string Source::next(int64_t at) {
   now = at;
-  if (!stopping_) tick();
+  if (!stopping_ || !left()) tick();
+  if (!kept_.isNull()) return Json::object({{"do", "keep"}, {"memory", std::exchange(kept_, Json())}}).dump();
   if (!out_.empty()) {
     const std::string task = out_.front().dump();
     out_.pop_front();
     return task;
   }
-  if (stopping_) return "{\"do\":\"end\"}";
+  if (stopping_) {
+    if (!left()) return "";
+    if (!open_ && !opening_) return "{\"do\":\"end\"}";
+    open_ = opening_ = false;
+    return "{\"do\":\"close\"}";
+  }
+  if (!asides_.empty()) {
+    const std::string task = asides_.front().dump();
+    asides_.pop_front();
+    return task;
+  }
   if (open_ && silentMs() && now - std::max(received_, openedAt_) > silentMs()) {
     closed(now, "silent");
     return "{\"do\":\"close\"}";
@@ -171,8 +200,21 @@ std::string Source::next(int64_t at) {
   return asked_ ? q.dump() : "";
 }
 
-void Source::answer(int64_t at, int status, const std::string& body) {
+void Source::aside(Json request, std::function<void(int, const std::string&)> then) {
+  request.set("id", ++asideId_);
+  asides_.push_back(std::move(request));
+  asideThen_[asideId_] = std::move(then);
+}
+
+void Source::answer(int64_t at, int id, int status, const std::string& body) {
   now = at;
+  if (id) {
+    const auto it = asideThen_.find(id);
+    if (it == asideThen_.end()) return;
+    const auto then = std::move(it->second);
+    asideThen_.erase(it);
+    return then(status, body);
+  }
   if (!asked_) return;
   asked_ = false;
   if (job_) answered(status, body);
@@ -180,8 +222,7 @@ void Source::answer(int64_t at, int status, const std::string& body) {
 
 void Source::opened(int64_t at) {
   now = at;
-  opening_ = false;
-  if (open_ || stopping_) return;
+  if (!std::exchange(opening_, false) || stopping_) return;   // not wanted any more
   open_ = true;
   openedAt_ = now;
   connected();
@@ -209,7 +250,12 @@ void Source::stop() {
   stopping_ = true;
   out_.clear();
   if (open_) goodbye();
+}
+
+void Source::hangUp() {
   if (open_ || opening_) out_.push_back(Json::object({{"do", "close"}}));
+  open_ = opening_ = false;
+  lineAt_ = 0;
 }
 
 void Source::sendBytes(const std::string& bytes) {

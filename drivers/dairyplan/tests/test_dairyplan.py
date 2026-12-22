@@ -52,7 +52,7 @@ class File(Bench):
 
 
 def test_listed():
-    assert {"id": "dairyplan", "name": "GEA DairyPlan C21", "reads": ["animals"], "over": "file", "port": None, "setup": False} in drivers()
+    assert {"id": "dairyplan", "name": "GEA DairyPlan C21", "reads": ["animals"], "over": "file", "port": None, "address": "optional", "login": "none", "setup": False, "bluetooth": None} in drivers()
 
 
 def test_the_herd():

@@ -87,14 +87,19 @@ TEXTS = {   # English, Dutch
     "address": ("Address", "Adres"),
     "user": ("User", "Gebruiker"),
     "password": ("Password", "Wachtwoord"),
-    "licence": ("Or the farm's licence key, with the user left empty.", "Of de licentiesleutel van het bedrijf, met de gebruiker leeg."),
+    # what lets Agrigate in, by the driver's word for it
+    "pin": ("The robot's PIN.", "De pincode van de robot."),
+    "token": ("The access code of that Agrigate, if it has one.", "De toegangscode van die Agrigate, als die er een heeft."),
+    "userOrKey": ("Or the farm's licence key, with the user left empty.", "Of de licentiesleutel van het bedrijf, met de gebruiker leeg."),
     "reads": ("Read from it", "Hiervan lezen"),
-    "machines": ("Milking robots", "Melkrobots"),
+    "machines": ("Machines", "Machines"),
     "animals": ("Herd", "Veestapel"),
     "presence": ("Which animal is where", "Welk dier waar is"),
     # the address, by how the source is reached
     "http": ("The server's IP address; port {} unless you add another.", "Het IP-adres van de server; poort {} tenzij je een andere erachter zet."),
     "udp": ("The robot's IP address.", "Het IP-adres van de robot."),
+    "bluetooth": ("Leave empty: the nearest robot is found by itself. Or its Bluetooth address.",
+                  "Laat leeg: de robot in de buurt wordt vanzelf gevonden. Of zijn Bluetooth-adres."),
     "usbpcap": ("Leave empty: found on this computer by itself. Windows asks for an administrator.",
                 "Laat leeg: wordt op deze computer vanzelf gevonden. Windows vraagt om een beheerder."),
 }
@@ -320,10 +325,10 @@ class Source:
         self.box = {what: ttk.Checkbutton(boxes, text=t(what), variable=read, command=self.check) for what, read in self.reads.items()}
         for box in self.box.values():
             box.pack(side="left", padx=(0, 12))
-        self.hint = ttk.Label(frame, foreground="grey", wraplength=330, justify="left")
+        self.hint, self.login = (ttk.Label(frame, foreground="grey", wraplength=330, justify="left") for _ in range(2))
         rows = [("kind", ttk.Combobox(frame, textvariable=self.kind, values=list(self.kinds), state="readonly")), ("name", self.entry["name"]),
                 ("address", self.entry["address"]), ("", self.hint), ("user", self.entry["user"]), ("password", self.entry["password"]),
-                ("", ttk.Label(frame, text=t("licence"), foreground="grey")), ("reads", boxes)]
+                ("", self.login), ("reads", boxes)]
         for row, (label, widget) in enumerate(rows):
             ttk.Label(frame, text=label and t(label)).grid(row=row, column=0, sticky="w", padx=(0, 12))
             widget.grid(row=row, column=1, sticky="ew", pady=3)
@@ -344,9 +349,11 @@ class Source:
     def shape(self, chosen: bool = False) -> None:
         """Only what the kind has can be filled in; a kind just chosen is read in full."""
         driver = self.kinds[self.kind.get()]
+        login = driver["login"]
         self.hint["text"] = t(driver["over"], driver["port"])
-        for field in ("user", "password"):
-            self.entry[field].state(["!disabled" if driver["over"] == "http" else "disabled"])
+        self.login["text"] = t(login) if login in ("pin", "token", "userOrKey") else ""
+        for field, wanted in (("user", login in ("user", "userOrKey")), ("password", login != "none")):
+            self.entry[field].state(["!disabled" if wanted else "disabled"])
         for what, read in self.reads.items():
             read.set(what in driver["reads"] and (chosen or read.get()))
             self.box[what].state(["!disabled" if what in driver["reads"] and len(driver["reads"]) > 1 else "disabled"])
@@ -354,7 +361,7 @@ class Source:
 
     def check(self) -> None:
         """OK once there is an address, where the kind cannot do without, and something to read."""
-        complete = (self.text["address"].get().strip() or self.kinds[self.kind.get()]["over"] in ADMIN) and any(read.get() for read in self.reads.values())
+        complete = (self.text["address"].get().strip() or self.kinds[self.kind.get()]["address"] == "optional") and any(read.get() for read in self.reads.values())
         self.ok.state(["!disabled" if complete else "disabled"])
 
     def done(self) -> None:

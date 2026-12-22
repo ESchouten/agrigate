@@ -12,12 +12,31 @@ const char* word(const char* const (&words)[N], T value) {
   return words[(size_t)value];
 }
 
+/** The value that [j] is the word of, the first (Unknown) for another. */
+template <class T, size_t N>
+void read(const char* const (&words)[N], const Json& j, T& value) {
+  const auto it = std::find(std::begin(words), std::end(words), j.str());
+  value = it == std::end(words) ? T() : (T)(it - words);
+}
+
+std::optional<bool> yesNo(const Json& j) { return j.isNull() ? std::optional<bool>() : j.isTrue(); }
+
+const char* const kKind[] = {"unknown", "milkingRobot", "manureRobot", "feedingRobot", "feedingStation", "gate"};
+const char* const kState[] = {"unknown", "idle", "working", "cleaning", "paused", "assistance", "alarm", "emergency", "offline"};
 const char* const kSeverity[] = {"unknown", "info", "warning", "error"};
 const char* const kProduction[] = {"unknown", "milking", "dry", "young"};
 const char* const kReproduction[] = {"unknown", "open", "inseminated", "pregnant", "doNotBreed"};
 const char* const kInsemination[] = {"unknown", "ai", "diy", "bull", "embryo"};
 const char* const kCheck[] = {"unknown", "pregnant", "notPregnant"};
 const char* const kHeat[] = {"unknown", "visual", "activity"};
+
+const std::pair<const char*, std::string Animal::*> kTexts[] = {
+    {"id", &Animal::id}, {"number", &Animal::number}, {"name", &Animal::name}, {"lifeNumber", &Animal::lifeNumber}, {"workNumber", &Animal::workNumber},
+    {"responder", &Animal::responder}, {"birthDate", &Animal::birthDate}, {"group", &Animal::group}, {"reproductionRaw", &Animal::reproductionRaw},
+    {"calvingDate", &Animal::calvingDate}, {"expectedCalving", &Animal::expectedCalving}, {"dryOffDate", &Animal::dryOffDate}, {"doNotBreedDate", &Animal::doNotBreedDate}};
+const std::pair<const char*, std::optional<double> Animal::*> kFigures[] = {
+    {"lactation", &Animal::lactation}, {"daysInMilk", &Animal::daysInMilk}, {"pregnantDays", &Animal::pregnantDays}, {"daysSinceInsemination", &Animal::daysSinceInsemination},
+    {"daysSinceHeat", &Animal::daysSinceHeat}, {"inseminationsThisLactation", &Animal::inseminationsThisLactation}};
 
 template <class Event>
 void oldestFirst(std::vector<Event>& events) {
@@ -33,15 +52,8 @@ Json list(const std::vector<Event>& events, Fields fields) {
 
 }  // namespace
 
-const char* name(Kind k) {
-  static const char* const words[] = {"unknown", "milkingRobot", "manureRobot", "feedingRobot", "feedingStation", "gate"};
-  return word(words, k);
-}
-
-const char* name(State s) {
-  static const char* const words[] = {"unknown", "idle", "working", "cleaning", "paused", "assistance", "alarm", "emergency", "offline"};
-  return word(words, s);
-}
+const char* name(Kind k) { return word(kKind, k); }
+const char* name(State s) { return word(kState, s); }
 
 void Animal::settle() {
   oldestFirst(inseminations);
@@ -58,15 +70,22 @@ Json json(const Alarm& a) {
 
 Json json(const Milking& m) { return Json::object({{"kg", m.kg}, {"count", m.count}, {"failed", m.failed}}); }
 
+Json json(const Cleaning& c) {
+  return Json::object({{"schedule", c.schedule ? Json(*c.schedule) : Json()}, {"nextRun", known(c.nextRun)}, {"route", known(c.route)},
+                       {"activity", known(c.activity)}, {"batteryVolt", c.batteryVolt}, {"asks", c.finishRoute ? Json("finishRoute") : Json()},
+                       {"routes", list(c.routes, [](const Route& r) { return Json::object({{"id", r.id}, {"name", known(r.name)}, {"runs", known(r.runs)}}); })}});
+}
+
+Json json(const Running& r) {
+  return Json::object({{"what", r.what}, {"steps", list(r.steps, [](const std::string& s) { return Json(s); })}, {"progress", r.progress}, {"cancellable", r.cancellable}});
+}
+
 Json json(const Animal& a, bool lists) {
-  Json j = Json::object({
-      {"id", known(a.id)}, {"number", known(a.number)}, {"name", known(a.name)}, {"lifeNumber", known(a.lifeNumber)},
-      {"workNumber", known(a.workNumber)}, {"responder", known(a.responder)}, {"birthDate", known(a.birthDate)}, {"group", known(a.group)},
-      {"production", word(kProduction, a.production)}, {"reproduction", word(kReproduction, a.reproduction)},
-      {"reproductionRaw", known(a.reproductionRaw)}, {"lactation", a.lactation}, {"daysInMilk", a.daysInMilk},
-      {"calvingDate", known(a.calvingDate)}, {"pregnantDays", a.pregnantDays}, {"expectedCalving", known(a.expectedCalving)},
-      {"dryOffDate", known(a.dryOffDate)}, {"daysSinceInsemination", a.daysSinceInsemination}, {"daysSinceHeat", a.daysSinceHeat},
-      {"inseminationsThisLactation", a.inseminationsThisLactation}, {"doNotBreedDate", known(a.doNotBreedDate)}});
+  Json j = Json::object({});
+  for (const auto& t : kTexts) j.set(t.first, known(a.*t.second));
+  for (const auto& f : kFigures) j.set(f.first, a.*f.second);
+  j.set("production", word(kProduction, a.production));
+  j.set("reproduction", word(kReproduction, a.reproduction));
   if (!lists) return j;
   j.set("inseminations", list(a.inseminations, [](const Insemination& n) {
     return Json::object({{"date", known(n.date)}, {"type", word(kInsemination, n.type)}, {"sireName", known(n.sireName)},
@@ -77,6 +96,79 @@ Json json(const Animal& a, bool lists) {
   }));
   j.set("heats", list(a.heats, [](const Heat& h) { return Json::object({{"date", known(h.date)}, {"method", word(kHeat, h.method)}}); }));
   return j;
+}
+
+// ---- and back
+
+State state(const std::string& word) {
+  State s;
+  read(kState, word, s);
+  return s;
+}
+
+Alarm alarm(const Json& j) {
+  Alarm a;
+  a.time = timeMs(j["time"].str());
+  read(kSeverity, j["severity"], a.severity);
+  a.code = j["code"].str();
+  a.text = j["text"].str();
+  return a;
+}
+
+Machine machine(const Json& j) {
+  Machine m;
+  m.id = j["id"].str();
+  m.name = j["name"].str();
+  m.group = j["group"].str();
+  read(kKind, j["kind"], m.kind);
+  read(kState, j["state"], m.state);
+  m.stateRaw = j["stateRaw"].str();
+  m.stateSince = timeMs(j["stateSince"].str());
+  m.lastVisit = timeMs(j["lastVisit"].str());
+  for (const Json& a : j["alarms"].items) m.alarms.push_back(alarm(a));
+  if (const Json& k = j["milking"]; !k.isNull()) m.milking = Milking{k["kg"].number(), k["count"].number(), k["failed"].number()};
+  if (const Json& k = j["cleaning"]; !k.isNull()) {
+    Cleaning& c = m.cleaning.emplace();
+    c.schedule = yesNo(k["schedule"]);
+    c.nextRun = k["nextRun"].str();
+    c.route = k["route"].str();
+    c.activity = k["activity"].str();
+    c.batteryVolt = k["batteryVolt"].number();
+    c.finishRoute = k["asks"].str() == "finishRoute";
+    for (const Json& r : k["routes"].items) c.routes.push_back({r["id"].str(), r["name"].str(), r["runs"].str()});
+  }
+  for (const Json& word : j["can"].items) m.can.push_back(word.str());
+  if (const Json& k = j["running"]; !k.isNull()) {
+    Running& r = m.running.emplace();
+    r.what = k["what"].str();
+    for (const Json& step : k["steps"].items) r.steps.push_back(step.str());
+    r.progress = k["progress"].number();
+    r.cancellable = k["cancellable"].isTrue();
+  }
+  m.online = j["online"].isTrue();
+  m.updated = timeMs(j["updated"].str());
+  return m;
+}
+
+Animal animal(const Json& j) {
+  Animal a;
+  for (const auto& t : kTexts) a.*t.second = j[t.first].str();
+  for (const auto& f : kFigures) a.*f.second = j[f.first].number();
+  read(kProduction, j["production"], a.production);
+  read(kReproduction, j["reproduction"], a.reproduction);
+  for (const Json& e : j["inseminations"].items) {
+    a.inseminations.push_back({e["date"].str(), e["sireName"].str(), e["sireCode"].str(), e["sireLifeNumber"].str()});
+    read(kInsemination, e["type"], a.inseminations.back().type);
+  }
+  for (const Json& e : j["pregnancyChecks"].items) {
+    a.pregnancyChecks.push_back({e["date"].str()});
+    read(kCheck, e["result"], a.pregnancyChecks.back().result);
+  }
+  for (const Json& e : j["heats"].items) {
+    a.heats.push_back({e["date"].str()});
+    read(kHeat, e["method"], a.heats.back().method);
+  }
+  return a;
 }
 
 }  // namespace agrigate

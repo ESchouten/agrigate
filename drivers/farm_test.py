@@ -53,9 +53,9 @@ class Bench:
         """What it says on its line at t, as bytes."""
         return [task["text"].encode() if "text" in task else bytes.fromhex(task["hex"]) for task in self.tasks(t, source) if task["do"] == "send"]
 
-    def answer(self, t, status, body, source=0):
+    def answer(self, t, status, body, source=0, id=0):
         body = body if isinstance(body, bytes) else json.dumps(body).encode()
-        lib().agrigate_answer(self.farm, source, t, status, body, len(body))
+        lib().agrigate_answer(self.farm, source, t, id, status, body, len(body))
 
     def opened(self, t, source=0):
         """Its line, open."""
