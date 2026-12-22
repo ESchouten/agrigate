@@ -76,7 +76,7 @@ struct Driver {
   const char* over;      // how it is reached: "http", "bluetooth", "udp", "usbpcap" or "file"
   int port;              // for an address without one
   /** What lets Agrigate in: "none"; or as the password a "pin" or a "token" (which may be left out);
-   *  or a "user" with a password; or "userOrKey": a password alone is the farm's licence key. */
+   *  or a "user" with a password; or "userOrKey": a password alone is a licence key or a token. */
   const char* login;
   /** What it is itself, one machine whose id is the source's; Unknown: something else, that may know several. */
   Kind machine = Kind::Unknown;

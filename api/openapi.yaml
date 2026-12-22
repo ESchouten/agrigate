@@ -759,7 +759,7 @@ components:
           description: |
             What lets Agrigate in, in the settings' `user` and `password`. `pin`: the robot's PIN is the
             password. `token`: the password is that Agrigate's token, or empty when it has none. `user`:
-            both. `userOrKey`: both, or the farm's licence key as the password without a user.
+            both. `userOrKey`: both, or a licence key or token as the password without a user.
         machine:
           description: "The kind of machine it is itself; `null`: a server or a program, that may know several"
           oneOf: [{ type: "null" }, { $ref: "#/components/schemas/MachineKind" }]

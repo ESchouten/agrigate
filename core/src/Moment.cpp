@@ -71,7 +71,8 @@ std::string timeText(int64_t ms) {
 std::string day(const std::string& when) {
   const int64_t t = timeMs(when);
   if (!t) return "";
-  return when.back() == 'Z' ? timeText(t + kDayMs / 2).substr(0, 10) : when.substr(0, 10);   // UTC from noon on: the next day
+  const bool midnight = when.back() == 'Z' && t % (15 * 60 * 1000) == 0;   // may be one, in some time zone
+  return midnight ? timeText(t + kDayMs / 2).substr(0, 10) : when.substr(0, 10);   // from noon on: the next day's
 }
 
 }  // namespace agrigate

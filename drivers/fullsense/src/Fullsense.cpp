@@ -1,13 +1,12 @@
 // The FULLSENSE farm management server: its milking robots, which cow is in them, and its herd,
 // read only. The robots and the cows in them from the server's own API (/api), the herd and the
-// milkings from its ICAR lists (/ICAR, Icar.h). Which cow is in a robot it tells by itself
+// milkings from its ICAR lists (/ICAR, IcarSource.h). Which cow is in a robot it tells by itself
 // (/StatusHub), so that is asked once and then listened to. Its answers were checked against those
 // of a real server (API 1.5, one M²erlin, November 2026); see ../API.md.
 #include <cctype>
 #include <random>
 
-#include "HttpSource.h"
-#include "Icar.h"
+#include "IcarSource.h"
 
 namespace agrigate {
 namespace {
@@ -79,57 +78,11 @@ const char* const kDecision[] = {"Milking", "Visit", "NotAllowed", "Timeout"};
 
 bool given(const std::string& id) { return !id.empty() && id != "00000000-0000-0000-0000-000000000000"; }
 
-Production production(const std::string& lactation) {
-  if (lactation == "Lactating" || lactation == "Fresh") return Production::Milking;
-  if (lactation == "Dry") return Production::Dry;
-  return Production::Unknown;
-}
-
-Reproduction reproduction(const std::string& r) {
-  if (r == "Open" || r == "NotPregnant" || r == "Birthed") return Reproduction::Open;
-  if (r == "Inseminated") return Reproduction::Inseminated;
-  if (r == "Pregnant" || r == "PregnantMultipleFoetus") return Reproduction::Pregnant;
-  if (r == "DoNotBreed") return Reproduction::DoNotBreed;
-  return Reproduction::Unknown;
-}
-
 /** The animal's tag: "fw.tagType1" (pedometer) on a real server, another number for another kind of tag. */
 std::string responder(const Json& identifiers) {
   for (const Json& i : identifiers.items())
     if (i["scheme"].str().compare(0, 10, "fw.tagType") == 0) return i["id"].str();
   return "";
-}
-
-/** A life number as it was once typed in ("NL 1234 5678 9", "NL123456789", spaces around it): "NL 123456789". */
-std::string lifeNumber(const std::string& typed) {
-  std::string o;
-  for (char c : typed)
-    if (!isspace((unsigned char)c)) o += c;
-  if (o.size() > 2 && isalpha((unsigned char)o[0]) && isalpha((unsigned char)o[1]) && isdigit((unsigned char)o[2])) o.insert(2, " ");
-  return o;
-}
-
-/** What the server does not count itself, counted from the events on the day of the read (UTC). */
-void count(Animal& x, int64_t now) {
-  const int64_t today = timeMs(timeText(now).substr(0, 10));
-  const auto days = [today](const std::string& date) -> std::optional<double> {
-    if (date.empty()) return std::nullopt;
-    return (double)((today - timeMs(date)) / kDayMs);
-  };
-  std::string insemination, heat;
-  double sinceCalving = 0;
-  for (const auto& n : x.inseminations) {
-    insemination = std::max(insemination, n.date);
-    sinceCalving += n.date > x.calvingDate;
-  }
-  for (const auto& h : x.heats) heat = std::max(heat, h.date);
-  x.daysSinceInsemination = days(insemination);
-  x.daysSinceHeat = days(heat);
-  if (x.reproduction == Reproduction::Pregnant) x.pregnantDays = days(insemination);
-  if (x.production == Production::Milking) {
-    x.daysInMilk = days(x.calvingDate);
-    x.inseminationsThisLactation = sinceCalving;
-  }
 }
 
 // The server's live messages (SignalR, its JSON protocol: texts ending in 0x1E). Only these two are
@@ -150,9 +103,9 @@ const char* const kReleasing = "10";
 const char* const kRobots = "/api/Location/GetLocations?locationType=1";   // 1: the milking robots
 constexpr int64_t kSameStartMs = 60000;   // a start as told (our clock) and as asked (the server's)
 
-class Fullsense : public HttpSource {
+class Fullsense : public IcarSource {
  public:
-  using HttpSource::HttpSource;
+  Fullsense(const Driver& driver, const Settings& settings) : IcarSource(driver, settings, "/ICAR") {}
   bool tells() const override { return telling_; }
   bool online() const override { return telling_ || HttpSource::online(); }
   Report report(What w) const override {
@@ -172,15 +125,6 @@ class Fullsense : public HttpSource {
   }
   static Json credentials(const std::string& user, const std::string& password) {
     return Json::object({{"userName", user}, {"password", password}});
-  }
-
-  /** The ICAR lists are per farm ("location"): the first one the server lists. */
-  void withFarm(std::function<void(const std::string& path)> then, bool optional) {
-    get("/ICAR/locations", [this, then, optional](const Json& answer) {
-      const Json& id = icar::items(answer).at(0)["identifier"];
-      if (!id["id"].str().empty()) return then("/ICAR/locations/" + id["scheme"].str() + "/" + id["id"].str() + "/");
-      if (!optional) fail(Fault::Unexpected, "ICAR: the server lists no farm");
-    }, optional);
   }
 
   // ---- the milking robots
@@ -209,30 +153,13 @@ class Fullsense : public HttpSource {
           if (code != "NoAlarm") found.machines[i].alarms.push_back({timeMs(a["timestamp"].str()), severity(name(a["alarmClass"], kAlarmClass)), code, text});
         }, true);
       }
-      withFarm([this](const std::string& farm) { readMilkings(farm, 1); }, true);
+      withFarm([this](const std::string& farm) {
+        readMilkings(farm, "pageSize=100&currentPage=1", [](const Json& visit) { return visit["milkingBoxNumber"].str(); }, [this](const icar::Milkings& milkings) {
+          for (const auto& b : boxes_)
+            if (b.second != kShared) milkings.put(b.first, found.machines[b.second]);
+        }, true);
+      }, true);
     });
-  }
-
-  // The milkings of the last 24 hours, page by page: the figures per robot.
-  void readMilkings(const std::string& farm, int page) {
-    const int64_t from = now - kDayMs;
-    get(farm + "milking-visits?pageSize=100&currentPage=" + std::to_string(page) + "&meta-modified-from=" + timeText(from).substr(0, 19) + "Z",
-        [this, farm, page, from](const Json& answer) {
-      if (page == 1)
-        for (const auto& b : boxes_)
-          if (b.second != kShared) found.machines[b.second].milking = Milking{0, 0, 0};
-      for (const Json& v : icar::items(answer).items()) {
-        const auto it = boxes_.find(v["milkingBoxNumber"].str());
-        const int64_t start = timeMs(v["milkingStartingDateTime"].str());
-        if (it == boxes_.end() || it->second == kShared || start < from) continue;   // changed lately, milked before
-        Machine& m = found.machines[it->second];
-        const Json& kg = v["milkingMilkWeight"];
-        *m.milking->kg += kg["value"].num(0) / (kg["unitCode"].str() == "GRM" ? 1000 : 1);
-        *(v["milkingComplete"].isTrue() ? m.milking->count : m.milking->failed) += 1;
-        m.lastVisit = std::max(m.lastVisit, start);
-      }
-      if (answer["view"]["currentPage"].num(0) < answer["view"]["totalPages"].num(0) && page < 100) readMilkings(farm, page + 1);
-    }, true);
   }
 
   // The robots by their name, which is what a milking gives as its box "number" (a renamed robot's
@@ -353,48 +280,13 @@ class Fullsense : public HttpSource {
     places.settle(now);
   }
 
-  // ---- the herd, from ICAR: the animals, their events and their lactations
-  void readAnimals() override {
-    withFarm([this](const std::string& farm) {
-      get(farm + "animals", [this, farm](const Json& answer) {
-        herd_ = std::make_unique<icar::Herd>(found.animals);
-        for (const Json& a : icar::items(answer).items()) {
-          if (a["status"].str() == "Dead" || a["status"].str() == "OffFarm") continue;
-          Animal x;
-          x.id = a["identifier"]["id"].str();
-          x.number = a["managementTag"].str();
-          x.name = a["name"].str();
-          x.lifeNumber = lifeNumber(icar::idOf(a["alternativeIdentifiers"], "fw.registrationNumber"));
-          x.responder = responder(a["alternativeIdentifiers"]);
-          x.birthDate = day(a["birthDate"].str());
-          x.production = production(a["lactationStatus"].str());
-          x.reproductionRaw = a["reproductionStatus"].str();
-          x.reproduction = reproduction(x.reproductionRaw);
-          herd_->add(x.id, x);
-        }
-        for (const auto& list : icar::kEvents) {
-          const icar::Read event = list.second;
-          get(farm + list.first, [this, event](const Json& answer) { icar::read(*herd_, answer, event); }, true);
-        }
-        get(farm + "lactations", [this](const Json& answer) { readLactations(answer); }, true);   // asked last: the herd is complete then
-      });
-    }, false);
+  // ---- the herd, from ICAR: its numbers are in schemes of the server's own
+  Animal animal(const Json& item) const override {
+    Animal a = icar::animal(item);
+    a.lifeNumber = icar::lifeNumber(icar::idOf(item["alternativeIdentifiers"], "fw.registrationNumber"));
+    a.responder = responder(item["alternativeIdentifiers"]);
+    return a;
   }
-
-  void readLactations(const Json& answer) {
-    for (const Json& l : icar::items(answer).items())
-      if (Animal* x = herd_->animal(l["animal"])) {
-        if (l["parity"].num(0) > x->lactation.value_or(-1)) x->lactation = l["parity"].number();
-        x->calvingDate = std::max(x->calvingDate, day(l["beginDate"].str()));
-      }
-    for (Animal& x : found.animals) {
-      if (!x.lactation) x.lactation = 0;
-      if (!*x.lactation && x.production != Production::Milking) x.production = Production::Young;
-      count(x, now);
-    }
-  }
-
-  std::unique_ptr<icar::Herd> herd_;   // the herd being read
 
   // ---- setup: the program user (FULLSENSE's user management, type "Programma") Agrigate reads with.
   // Made with a password used once, then set to the user's own: as a new user would on first login.

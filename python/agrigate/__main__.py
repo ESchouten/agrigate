@@ -39,7 +39,7 @@ from datetime import datetime
 from . import links
 from .farm import Api, Farm, FarmError, drivers
 
-ASKS = {"pin": "PIN of the robot: ", "token": "Token of {address} (empty: none): ", "user": "Password of {user}: ", "userOrKey": "Licence key of {address}: "}
+ASKS = {"pin": "PIN of the robot: ", "token": "Token of {address} (empty: none): ", "user": "Password of {user}: ", "userOrKey": "Licence key or token of {address}: "}
 # what the commands for one machine take besides the source, and what the machine is told
 TELL = {"start": ("A, B, C or D", "routes/{}/start"), "check": ("A, B, C or D", "routes/{}/check"), "stop": (None, "stop"),
         "answer": ("yes or no", "answer/{}"), "schedule": ("on or off", "schedule/{}"), "routes": (None, "routes/read"), "panel": (None, "panel/open")}

@@ -9,7 +9,8 @@ writes to the ICAR lists.
 The server has two APIs and live messages (see [Which cow is in a robot](#which-cow-is-in-a-robot)), all behind the same login. The APIs: its
 own (`/api`, the robots as they are now) and the ICAR Animal Data Exchange lists (`/ICAR`, the herd
 and the milkings, with filters). The ICAR lists are read with the same code as T4C's
-(`core/src/Icar.h`). The times of `/api` are UTC without saying so
+(`core/src/Icar.h`), and page by page as any server of the standard (`core/src/IcarSource.h`, the
+[`icar`](../icar/API.md) driver). The times of `/api` are UTC without saying so
 ("2026-11-22T14:30:00.067605"); the driver adds the "Z". ICAR's have it.
 
 ## The login and the setup
@@ -46,7 +47,7 @@ works the same.
 | `GET /api/MerlinStatus/GetMerlinStatus` | A robot's state (`displayStatus`) and since when (`start`) |
 | `GET /api/MerlinAlarm/GetMerlinAlarm` | Its last alarm: `timestamp`, `alarmClass` (severity), `alarmCode`. It stays after the milking it came from, so it may be over: look at its time |
 | `GET /ICAR/locations` | The farm the ICAR lists are for: the first one's `identifier` (`scheme`, `id`) |
-| `GET /ICAR/locations/{scheme}/{id}/milking-visits?pageSize=100&currentPage=N&meta-modified-from=` | The milkings of the last 24 hours, page by page: per robot (`milkingBoxNumber` = its `description`, see below) `milkings` (`milkingComplete`), `failedMilkings` (not complete), `milkKg` (`milkingMilkWeight`, `KGM` or `GRM`) and `lastVisit` (the last `milkingStartingDateTime`) |
+| `GET /ICAR/locations/{scheme}/{id}/milking-visits?pageSize=100&currentPage=N&meta-modified-from=` | The milkings of the last 24 hours, page by page: per robot (`milkingBoxNumber` = its `description`, see below) `milkings` (`milkingComplete`), `failedMilkings` (not complete, or not said to be), `milkKg` (`milkingMilkWeight`, `KGM` or `GRM`) and `lastVisit` (the last `milkingStartingDateTime`) |
 
 `milkingBoxNumber` is not a number but the robot's name as it is now: after a robot was renamed, its
 older milkings came with the new name too. Two robots with the same name cannot be told apart:

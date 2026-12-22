@@ -675,9 +675,9 @@ class Tr(val code: String) {
     "The address of the buttons or the computer. Most of them also show a QR code to scan.",
   )
   val user: String get() = t("Gebruikersnaam", "User name")
-  val userOrKeyHelp: String get() = t("Leeg laten als je een licentiesleutel gebruikt.", "Leave empty when you use a licence key.")
+  val userOrKeyHelp: String get() = t("Leeg laten als je een licentiesleutel of token gebruikt.", "Leave empty when you use a licence key or token.")
   val password: String get() = t("Wachtwoord", "Password")
-  val passwordOrKey: String get() = t("Wachtwoord of licentiesleutel", "Password or licence key")
+  val passwordOrKey: String get() = t("Wachtwoord, licentiesleutel of token", "Password, licence key or token")
   val accessCode: String get() = t("Toegangscode", "Access code")
   val tokenHelp: String get() = t(
     "De toegangscode van die Agrigate; bij de knoppen is dat de pincode van de robot.",
