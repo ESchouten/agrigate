@@ -15,12 +15,13 @@ function say(ok, name, detail = '') {
 for (let i = 0; i < 120 && !(await fetch(base + '/').then(r => r.ok, () => false)); i++) await new Promise(r => setTimeout(r, 2_000))
 
 // ---- the API ----
-async function api(name, method, path, want, with_ = code) {
-  const began = Date.now()
+async function ask(method, path, with_ = code) {
   const r = await fetch(base + path, { method, headers: with_ ? { Authorization: `Bearer ${with_}` } : {} })
-  const answer = `${r.status} ${await r.text()}`
+  return `${r.status} ${await r.text()}`
+}
+async function api(name, method, path, want, with_ = code) {
+  const answer = await ask(method, path, with_)
   say(want.test(answer), name, answer.slice(0, 300))
-  return Date.now() - began
 }
 await api('api: not without the access code', 'GET', '/api/machines', /^401 .*"unauthorized"/, '')
 await api('api: the machines', 'GET', '/api/machines', /^200 \{"machines":\[\{.*"manureRobot"/)
@@ -98,14 +99,19 @@ await step('page: a key of the panel, for as long as a finger is on it', async (
   await touch('touchEnd')
   await called(`POST ${robot}/panel/down/up`)
 })
-// the page closed while a finger holds a key: the app lets go by itself, so the next key is answered soon
+// the page closed while a finger holds a key: that key comes up, and somebody else can use the panel soon
 await step('page: closed while a key is down', async () => {
   calls.length = 0
   await touch('touchStart', await middle('key-down'))
   await called(`POST ${robot}/panel/down/down`)
   await page.close()
 })
-const took = await api('api: another key after that', 'POST', robot + '/panel/up', /^200 /)
-say(took < 4_000, 'api: within seconds', `${took} ms`)
+const closed = Date.now()
+let key
+do {   // the page closes the panel too: that may just come in between
+  await ask('POST', robot + '/panel/open')
+  key = await ask('POST', robot + '/panel/up')
+} while (!key.startsWith('200 ') && Date.now() - closed < 4_000)
+say(/^200 .*"pressed"/.test(key), 'api: another key, within seconds', key)
 await browser.close()
 process.exit(failed ? 1 : 0)
