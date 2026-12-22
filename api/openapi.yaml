@@ -509,10 +509,11 @@ components:
 
     Cleaning:
       type: object
-      required: [schedule, nextRun, route, activity, language, batteryVolt, asks, routes]
+      required: [schedule, nextRun, nextRunAt, route, activity, language, batteryVolt, asks, routes]
       properties:
         schedule: { $ref: "#/components/schemas/YesNo", description: "Whether it runs its routes by itself, on its own times. Stays `true` while a route runs after which it comes back on" }
         nextRun: { $ref: "#/components/schemas/Text", description: "When, on the robot's own clock (`21:00`)" }
+        nextRunAt: { $ref: "#/components/schemas/Time", description: "The same as a time, whatever the robot's clock says" }
         route: { $ref: "#/components/schemas/Text", description: "The one that runs now, as the robot shows it" }
         activity: { $ref: "#/components/schemas/Text", description: "What it is doing, in its own words" }
         language: { $ref: "#/components/schemas/Text", description: "Of its display, and so of `activity` (`nl`)" }

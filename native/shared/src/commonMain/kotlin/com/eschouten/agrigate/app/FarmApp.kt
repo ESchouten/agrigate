@@ -44,6 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -70,6 +71,8 @@ data class FarmState(
   val log: List<LogEntry> = emptyList(),
   /** What this app has a machine do now, by its [ref]. */
   val commands: Map<String, String> = emptyMap(),
+  /** How many of those ended with what the machine showed then: [machines] asked for before that are older. */
+  val answered: Int = 0,
   /** The web page: its computer does not answer, or wants the access code. */
   val trouble: String? = null,
   val needsCode: Boolean = false,
@@ -255,9 +258,12 @@ class FarmApp(
   }
 
   private suspend fun look(farm: Farm) {
-    val sources = farm.sources()
-    val machines = farm.machines()
-    _state.update { s -> s.copy(machines = merged(machines, sources, s), sources = sources) }
+    do {
+      val answered = state.value.answered
+      val sources = farm.sources()
+      val machines = farm.machines()
+      val now = _state.updateAndGet { s -> if (s.answered != answered) s else s.copy(machines = merged(machines, sources, s), sources = sources) }
+    } while (now.answered != answered)
     if (now() - keptAt > KEEP_MS) keep()
     publish()
   }
@@ -333,7 +339,7 @@ class FarmApp(
   private fun id(ref: String) = state.value.machine(ref)?.id ?: ref
 
   private fun took(machine: Machine) {
-    _state.update { s -> s.copy(machines = s.machines.map { if (it.id == machine.id) machine else it }) }
+    _state.update { s -> s.copy(machines = s.machines.map { if (it.id == machine.id) machine else it }, answered = s.answered + 1) }
     keep()
   }
 

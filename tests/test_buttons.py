@@ -17,56 +17,92 @@ WIFI = {**READY, "wssid": "Stal", "wpass": "geheim"}
 
 def ready(m):
     """The robot was read, and nothing goes on."""
-    m.shows("Agrigate", "zojuist")
+    m.shows("Tijdpad", "zojuist")
     until(lambda: not m.barn.line)
 
 
 # ---- the robot
 
+def asked(m, *texts):
+    """The question, and a second later: a press before that was still meant for the stop."""
+    m.shows(*texts)
+    time.sleep(1)
+
+
 def test_the_home_screen():
     with M5(**READY) as m:
-        m.shows("Agrigate", "Tijdpad aan", "13,5 V", "Volgende rit 21:00", "zojuist")   # read by itself
+        m.shows("Tijdpad aan", "13,5 V", "21:00 Volgende rit over 38 min", "zojuist", "A", "B", "C")   # read by itself
         until(lambda: not m.barn.line)
         assert m.barn.robot.pressed == [] and m.tell("look")["light"] > 100
 
 
 def test_a_route():
     with M5(**READY) as m:
+        robot = m.barn.robot
         ready(m)
         m.press(MIDDLE)
-        m.shows("Route B gestart", "Aan", "21:00")
-        assert m.barn.robot.mode == "driving" and m.barn.robot.sel == 1 and m.barn.robot.answer == "ja"
-        pressed = list(m.barn.robot.pressed)
-        m.press(LEFT)   # closes it, and does nothing else
-        m.shows("Agrigate")
-        time.sleep(0.5)
-        assert m.barn.robot.pressed == pressed
-
-
-def test_a_routes_button_stops_the_route_and_the_robot_asks():
-    with M5(**READY, barn=Barn(mode="driving", planning=False)) as m:
-        m.shows("Agrigate")
-        until(lambda: m.barn.connections == 1 and not m.barn.line)
-        m.press(RIGHT)
-        m.shows("Route afmaken?", "Ja", "Nee", "Later")
-        assert m.barn.robot.stopped and m.barn.robot.mode == "abort"
-        m.press(LEFT)
-        m.shows("Route gaat verder")
-        assert m.barn.robot.mode == "driving"
-        m.press(LEFT)
-        m.shows("Agrigate")
-        m.press(LEFT)
+        m.shows("Rijdt", "Route B gestart in", "STOP")
+        assert robot.mode == "driving" and robot.sel == 1 and robot.answer == "ja"
+        m.press(LEFT)   # by who was still pressing to start it
+        time.sleep(1)
+        assert robot.mode == "driving" and m.barn.connections == 2
+        m.tell(f"down {LEFT}")   # from now on any of the three stops it, before it is let go
         m.shows("Route afmaken?")
-        m.press(MIDDLE)
-        m.shows("De vraag staat nog")   # it stays the person's to answer
-        assert m.barn.robot.mode == "abort"
-        m.press(LEFT)
-        m.shows("Agrigate")
-        m.press(LEFT)
-        m.shows("Route afmaken?")   # again, without a stop
+        m.tell(f"up {LEFT}")
+        assert robot.stopped and robot.mode == "abort"
+
+
+def test_a_route_that_was_started_elsewhere():
+    with M5(**READY, barn=Barn(mode="driving", planning=False)) as m:
+        robot = m.barn.robot
+        m.shows("Rijdt", "zojuist", "STOP")   # read by itself
+        time.sleep(1)
         m.press(RIGHT)
-        m.shows("Route afgebroken")
-        assert m.barn.robot.mode == "home" and not m.barn.robot.planning
+        asked(m, "Route afmaken?", "Ja rijdt verder", "Later", "Nee route stopt")
+        assert robot.stopped and robot.mode == "abort"
+        m.press(LEFT)
+        m.shows("Rijdt", "Route gaat verder", "STOP")
+        assert robot.mode == "driving"
+        time.sleep(1)
+        m.press(LEFT)
+        asked(m, "Later")
+        m.press(MIDDLE)
+        m.shows("Route afmaken?", "De robot wacht op antwoord", "Antwoord geven")   # it stays the person's to answer
+        assert robot.mode == "abort"
+        m.press(LEFT)
+        asked(m, "Ja", "Nee")   # again, without a stop
+        m.press(RIGHT)
+        m.shows("Tijdpad uit", "Rijdt niet vanzelf", "Route afgebroken", "A")
+        assert robot.mode == "home" and not robot.planning
+
+
+def test_a_stop_pressed_twice():
+    with M5(**READY, barn=Barn(slow=True, mode="driving", planning=False)) as m:
+        m.shows("STOP")
+        time.sleep(1)
+        until(lambda: m.press(LEFT) or "Ja" in m.look())   # again and again, until the question is there, and once more
+        m.press(LEFT)
+        time.sleep(1)
+        assert m.barn.robot.stopped and m.barn.robot.mode == "abort"   # no press took the stop back, or made it drive on
+        m.press(LEFT)
+        m.shows("Rijdt", "Route gaat verder")
+
+
+def test_what_the_screen_did_not_know_yet():
+    with M5(**READY, barn=Barn(mode="driving", planning=False)) as m:
+        m.shows("STOP")
+        time.sleep(1)
+        m.barn.robot.mode = "home"   # it was done
+        m.press(LEFT)
+        m.shows("Tijdpad uit", "Rijdt niet meer", "A")
+        assert m.barn.robot.pressed == []   # stop starts nothing
+    with M5(**READY, barn=Barn(mode="abort", planning=False)) as m:
+        m.shows("Antwoord geven")
+        until(lambda: not m.barn.line)
+        m.barn.robot.mode = "driving"   # somebody answered it on the robot itself
+        m.press(LEFT)
+        m.shows("Rijdt", "STOP")
+        assert m.barn.robot.pressed == []
 
 
 def test_any_button_cancels_before_the_start():
@@ -74,10 +110,10 @@ def test_any_button_cancels_before_the_start():
         ready(m)
         m.press(LEFT)
         until(lambda: not m.barn.robot.planning)
-        assert any("annuleren" in t for t in m.look())
+        assert "Annuleren" in m.look()
         m.press(RIGHT)
         m.shows("Annuleren...")
-        m.shows("Geannuleerd", "De robot staat weer zoals hij was")
+        m.shows("Tijdpad aan", "Geannuleerd")
         assert m.barn.robot.mode == "home" and m.barn.robot.planning
 
 
@@ -85,12 +121,10 @@ def test_the_schedule():
     with M5(**READY) as m:
         ready(m)
         m.hold(LEFT)
-        m.shows("Tijdpad staat uit")
-        assert not m.barn.robot.planning
-        m.press(LEFT)
-        m.shows("Tijdpad uit")
+        m.shows("Tijdpad uit", "Rijdt niet vanzelf", "Klaar in")
+        assert not m.barn.robot.planning and "21:00" not in m.look()   # it will not
         m.hold(LEFT)
-        m.shows("Tijdpad staat aan")
+        m.shows("Tijdpad aan", "21:00", "Klaar in")
         assert m.barn.robot.planning
 
 
@@ -99,28 +133,29 @@ def test_driving_by_hand():
         robot = m.barn.robot
         ready(m)
         m.hold(MIDDLE)
-        m.shows("Handbediening", "Links", "Rechts", "Vooruit", "Rijden")
+        m.shows("Handbediening", "Zet eerst een motor aan", "Vooruit richting", "Rijden")
         assert robot.mode == "manual"
         m.press(LEFT)
         until(lambda: robot.left)
+        m.shows("Aan motor links", "Uit motor rechts", "vast om te rijden")
         m.press(MIDDLE)
         m.shows("Achteruit")
         m.press(RIGHT)
         until(lambda: robot.right)
         assert robot.drive_events == []   # a tap does not drive
         m.tell(f"down {MIDDLE}")
-        m.shows("Rijdt", "Loslaten om te stoppen")
+        m.shows("Rijdt achteruit", "Loslaten om te stoppen")
         time.sleep(1.5)
         assert robot.drive_events[0] == 0 and 10 < robot.drive_events.count(1) and 7 not in robot.drive_events
         m.tell(f"up {MIDDLE}")
         until(lambda: robot.drive_events[-1] == 7, 0.3)   # at once
         m.hold(RIGHT)
-        m.shows("Naar de lader", "Lader hier", "13,5 V")
+        m.shows("Naar de lader", "Links lader", "13,5 V")
         assert robot.mode == "charger"
         m.press(RIGHT)
         until(lambda: robot.charger_side == "R")
         m.hold(LEFT)
-        m.shows("Handbediening klaar")
+        m.shows("Tijdpad aan", "Handbediening uit")
         assert robot.mode == "home" and robot.planning
 
 
@@ -130,7 +165,7 @@ def test_a_connection_that_is_lost_while_driving():
         m.hold(MIDDLE)
         m.shows("Rijden")
         m.tell(f"down {MIDDLE}")
-        m.shows("Rijdt")
+        m.shows("Loslaten")
         m.barn.drop()
         m.shows("Geen verbinding met de robot")
         m.tell(f"up {MIDDLE}")
@@ -145,23 +180,28 @@ def test_a_robot_out_of_reach():
         m.shows("Geen verbinding met de robot", "buiten bereik")
         m.barn.away = False
         m.press(LEFT)
-        m.shows("Agrigate")
+        m.shows("Tijdpad aan", "Route A mislukt")
         m.press(LEFT)
         m.shows("Route A gestart")
+        m.barn.away = True
+        time.sleep(1)
+        m.press(LEFT)
+        m.shows("Geen verbinding met de robot", "op de robot zelf")
+        m.press(LEFT)
+        m.shows("Rijdt", "Route mislukt", "STOP")   # as far as it knows
 
 
 def test_a_robot_that_speaks_english():
     with M5(**READY, barn=Barn(lang="en")) as m:
-        m.shows("Schedule on", "13.5 V", "Next run 21:00", "just now")
+        m.shows("Schedule on", "13.5 V", "21:00 Next run in 38 min", "just now")
         m.press(RIGHT)
-        m.shows("Route C started")
+        m.shows("Driving", "Route C started in")
         assert m.settings()["lang"] == "en"
+        time.sleep(1)
         m.press(RIGHT)
-        m.shows("Agrigate", "Schedule")
+        asked(m, "Finish the route?", "If no, the schedule stays off.", "Later")
         m.press(RIGHT)
-        m.shows("Finish the route?", "Yes: the robot drives the rest of the route.", "Later")
-        m.press(RIGHT)
-        m.shows("Route cancelled", "Schedule Off")
+        m.shows("Schedule off", "Route cancelled")
 
 
 # ---- set up on the device itself
@@ -179,9 +219,9 @@ def type_pin(m, digits):
 
 def test_the_first_time():
     with M5(lang="nl") as m:
-        m.shows("Pincode", "Vul de pincode van de robot in")
+        m.shows("Pincode van de robot:")
         type_pin(m, "4321")
-        m.shows("Agrigate", "Tijdpad aan")   # the strongest robot in reach, from now on this one
+        m.shows("Tijdpad aan")   # the strongest robot in reach, from now on this one
         kept = m.settings()
         assert kept["pin"] == "4321" and kept["addr"] == "00:12:ff:a0:80:01" and kept["name"] == "Barn"
 
@@ -190,25 +230,32 @@ def test_a_pin_that_is_refused():
     with M5(**{**READY, "pin": "0000"}) as m:
         until(lambda: m.barn.connections == 1 and not m.barn.line)
         m.press(LEFT)
-        m.shows("Pincode", "Geweigerd")
+        m.shows("Geweigerd. Probeer opnieuw:")
         type_pin(m, "4321")
         m.shows("Route A gestart")
-        m.press(LEFT)
-        m.shows("Agrigate")
+
+
+def choose(m, *titles, down=0):
+    """In the menu with [titles] on it: that many lines further."""
+    m.shows(*titles)
+    for _ in range(down):
+        m.press(LEFT, 0.04)
+        time.sleep(0.04)
+    m.press(MIDDLE)
 
 
 def test_which_robot():
     with M5(**READY) as m:
         ready(m)
         m.hold(RIGHT)
-        m.shows("Instellingen", "Barn", "niet ingesteld")
-        m.press(MIDDLE)
-        m.shows("Automatisch: de sterkste", "Barn  -58 dBm", "00:12:ff:a0:80:02  -77 dBm")
-        m.press(LEFT)
-        time.sleep(0.2)
-        m.press(MIDDLE)
+        choose(m, "Instellingen", "Robot Barn", "Pincode ****", "Wifi niet ingesteld")
+        choose(m, "De sterkste", "Barn", "Robot 80:02", down=1)   # from the one it has
         m.shows("Robot opgeslagen")
         assert m.settings()["addr"] == "00:12:ff:a0:80:02" and "seen" not in m.settings()["memory"]
+        m.press(MIDDLE)
+        m.shows("Instellingen", "Robot 80:02")
+        m.press(RIGHT)   # there is a way back
+        m.shows("Tijdpad", "A")
 
 
 def test_the_wifi_is_typed_with_three_buttons():
@@ -217,14 +264,10 @@ def test_the_wifi_is_typed_with_three_buttons():
         f.write("Stal:ab\nThuis:\n")
     with M5(**READY, state=state) as m:
         ready(m)
-        for password, end in (("a", "Wifi lukt niet"), ("ab", "Verbonden en opgeslagen")):
-            m.hold(RIGHT)
-            m.shows("Instellingen")
-            m.press(RIGHT)
-            m.shows("Netwerk", "WPS")
-            m.press(LEFT)
-            m.shows("Stal  -48 dBm")
-            m.press(MIDDLE)
+        m.hold(RIGHT)
+        for password, end, down in (("a", "Wifi lukt niet", 2), ("ab", "Verbonden met Stal", 0)):
+            choose(m, "Instellingen", down=down)   # it is where it was the last time
+            choose(m, "Stal", "Thuis", "WPS-knop van de router")
             m.shows("Wachtwoord voor Stal")
             for letter in password:   # it is on the "a", and stays where it was
                 for _ in range(ord(letter) - ord("a")):
@@ -238,13 +281,10 @@ def test_the_wifi_is_typed_with_three_buttons():
             m.press(MIDDLE)
             m.shows(end, seconds=25)
             m.press(MIDDLE)
-            m.shows("Agrigate")
         assert m.settings()["wssid"] == "Stal" and m.settings()["wpass"] == "ab"
         until(lambda: api(m, "GET", "/api")[0] == 200)
-        m.hold(RIGHT)
-        m.shows("Stal")
-        m.press(RIGHT)
-        m.shows("App koppelen", "agrigate-clean-1a2b")
+        choose(m, "Wifi Stal", down=1)
+        m.shows("Scan dit met je telefoon", "agrigate-clean")
 
 
 def test_wps():
@@ -254,12 +294,10 @@ def test_wps():
     with M5(**READY, state=state) as m:
         ready(m)
         m.hold(RIGHT)
-        m.shows("Instellingen")
-        m.press(RIGHT)
-        m.shows("WPS")
-        m.press(MIDDLE)
-        m.shows("Druk binnen 2 minuten")
-        m.shows("Verbonden en opgeslagen", "Stal")
+        choose(m, "Instellingen", down=2)
+        choose(m, "WPS-knop van de router", down=1)
+        m.shows("Druk binnen 2 minuten", "Stoppen")
+        m.shows("Verbonden met Stal")
         assert m.settings()["wpass"] == "geheim"
 
 
@@ -306,7 +344,7 @@ def test_the_api():
             assert not any(w.done() for w in waiting)
             assert api(m, "GET", at + "?wait=30&tag=" + tag)[0] == 503   # there is always a line free for a command
             started = phones.submit(api, m, "POST", at + "/routes/A/start")
-            m.shows("Route A", "Stap")   # on the device too
+            m.shows("Route A", "Annuleren")   # on the device too
             assert all(w.result()[1]["running"]["what"] == "routes/A/start" for w in waiting)
             status, answer = started.result()
         assert status == 200 and answer["done"] == "started" and answer["machine"]["state"] == "working"
@@ -314,7 +352,7 @@ def test_the_api():
         assert api(m, "POST", at + "/routes/B/start")[1]["error"] == "busy"
         m.shows("De robot is bezig")
         assert api(m, "POST", at + "/stop")[1]["machine"]["cleaning"]["asks"] == "finishRoute"
-        m.shows("Route gestopt", "De vraag staat nog")
+        m.shows("Route afmaken?", "Antwoord geven")
         assert api(m, "POST", at + "/answer/no")[1]["done"] == "ended"
         m.shows("Route afgebroken")
         assert api(m, "POST", at + "/fly")[0] == 404 and api(m, "GET", "/api/nothing")[0] == 404
@@ -337,7 +375,7 @@ def test_the_app_through_the_buttons():
             assert app.start(robot["id"], "A")["state"] == "working"
             m.shows("Route A gestart")
             assert app.stop("Barn")["cleaning"]["asks"] == "finishRoute"
-            m.press(RIGHT)   # on the device: seen
+            m.shows("Antwoord geven")
             assert app.answer("Barn", finish=False)["cleaning"]["asks"] is None
             app.command("Barn", "manual/on")
             assert m.barn.robot.mode == "manual" and app.panel("Barn")["connected"]
@@ -445,37 +483,31 @@ def test_updates():
     with on_wifi(env={"M5_RELEASES": "127.0.0.1:%d" % server.server_port}) as m:
         ready(m)
 
-        def update():
-            m.hold(RIGHT)
-            m.shows("Instellingen", "dev")
-            m.press(RIGHT)
-            m.shows("App koppelen")
-            m.press(RIGHT)
+        def update(down=0):
+            choose(m, "Instellingen", "Versie dev", down=down)
 
         Releases.files = {}
-        update()
-        m.shows("Kan de updates nu niet bereiken")
+        m.hold(RIGHT)
+        update(4)
+        m.shows("Geen antwoord")
         m.press(LEFT)
-        m.shows("Agrigate")
         Releases.files = {"update.ini": RELEASE.replace("version=1.6.245", "version=1.6.246").encode()}
         update()
         m.shows("Update niet vertrouwd")
         m.press(LEFT)
-        m.shows("Agrigate")
         Releases.files = {"update.ini": RELEASE.encode(), name: b"x" * size}
         update()
         m.shows("Nieuwe versie 1.6.245", "Installeren")   # signed by us, but the file is another one
         m.press(MIDDLE)
         m.shows("Update niet vertrouwd")
         m.press(LEFT)
-        m.shows("Agrigate")
         until(lambda: api(m, "GET", "/api")[0] == 200)   # and everything is on again
 
 
 def test_after_an_update():
     with M5(**READY, updated="1.7.0") as m:
         m.shows("Bijgewerkt naar versie 1.7.0")
-        m.shows("Agrigate", "Tijdpad aan")
+        m.shows("Tijdpad aan")
         assert m.settings()["updated"] == ""
 
 

@@ -29,6 +29,8 @@ struct Seen {
   agrigate::Report report;
   /** Milliseconds since it was read; -1: it was not, or too long ago to say. */
   int64_t age() const;
+  /** Minutes until its next run; -1: that is not known. */
+  int wait() const;
 };
 /** The robot as it was last seen, and what it does now. */
 Seen seen();

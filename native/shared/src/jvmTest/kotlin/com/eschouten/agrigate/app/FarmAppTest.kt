@@ -1,9 +1,14 @@
 // The whole app but its screens on the real core, with the simulated robot in place of Bluetooth.
 package com.eschouten.agrigate.app
 
+import com.eschouten.agrigate.api.Answer
+import com.eschouten.agrigate.api.Farm
 import com.eschouten.agrigate.api.MachineState
 import com.eschouten.agrigate.api.command
 import com.eschouten.agrigate.api.panel
+import com.eschouten.agrigate.host.DemoHost
+import com.eschouten.agrigate.host.Host
+import com.eschouten.agrigate.host.Platform
 import com.eschouten.agrigate.pressed
 import com.eschouten.agrigate.robot
 import com.eschouten.agrigate.saw
@@ -19,6 +24,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -205,6 +211,39 @@ class FarmAppTest {
     }
     app.close()
     assertEquals("true", robot.saw().word("planning"))
+  }
+
+  /** The machines as they were before a command ended may be told after it: that is not how they are now. */
+  @Test fun anAnswerThatComesLateChangesNothing() = runBlocking {
+    val demo = DemoHost(Platform.Desktop)
+    val before = CompletableDeferred<Unit>()   // they were asked for during the command
+    val after = CompletableDeferred<Unit>()    // and are told after it
+    val host = object : Host by demo {
+      override fun open(settings: AppSettings, learned: (Connection) -> Unit): Farm {
+        val farm = demo.open(settings, learned)
+        return object : Farm by farm {
+          override suspend fun call(method: String, path: String, body: String): Answer {
+            val answer = farm.call(method, path, body)
+            if (path == "/api/machines" && "schedule/off" in answer.body && before.complete(Unit)) after.await()
+            return answer
+          }
+        }
+      }
+    }
+    val store = MemoryStore()
+    AppSettings(listOf(robot()), onboarded = true, language = "nl").save(store)
+    val app = FarmApp(host, store)
+    app.front(true)
+    app.until { machines.isNotEmpty() }
+    assertTrue(app.command("robot", "schedule/off").ok)
+    before.await()
+    val seen = mutableSetOf<Boolean?>()
+    val following = launch(Dispatchers.Default) { app.state.collect { seen += it.robot.cleaning?.schedule } }
+    after.complete(Unit)
+    delay(300)
+    following.cancel()
+    assertEquals(setOf<Boolean?>(false), seen)
+    app.close()
   }
 
   @Test fun theRoutesAreRead() = runBlocking {
