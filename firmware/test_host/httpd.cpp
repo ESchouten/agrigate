@@ -1,10 +1,11 @@
 // ESP-IDF's web server on a computer (device.h), as the firmware uses it: everything on one task, a request
-// may be put aside for later, and work for that task waits its turn. On the port in $M5_PORT.
+// may be put aside for later, and work for that task waits its turn, six at the most. On the port in $M5_PORT.
 #include <arpa/inet.h>
 #include <poll.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <condition_variable>
 #include <deque>
 #include <map>
 #include <thread>
@@ -19,6 +20,8 @@ struct Httpd {
   std::map<int, bool> open;            // each connection, and whether its request was put aside
   std::mutex lock;
   std::deque<std::pair<void (*)(void*), void*>> work;
+  int room = 6;   // for work, that what is being done still takes too
+  std::condition_variable freed;
   bool stopping = false;
   std::thread task;
 };
@@ -84,15 +87,15 @@ static void run(Httpd* s) {
     if (all[0].revents) {
       char c;
       (void)!read(s->bell[0], &c, 1);
-      std::pair<void (*)(void*), void*> work = {};
-      {
-        std::lock_guard<std::mutex> lock(s->lock);
-        if (!s->work.empty()) {
-          work = s->work.front();
-          s->work.pop_front();
-        }
-      }
-      if (work.first) work.first(work.second);
+      std::unique_lock<std::mutex> lock(s->lock);
+      if (s->stopping) break;
+      const auto [work, with] = s->work.front();
+      s->work.pop_front();
+      lock.unlock();
+      if (work) work(with);
+      lock.lock();
+      s->room++;
+      s->freed.notify_all();
     }
     if (all[1].revents) {
       const int fd = accept(s->port, nullptr, nullptr);
@@ -109,6 +112,17 @@ static void run(Httpd* s) {
 }
 
 static void ring(Httpd* s) { (void)!write(s->bell[1], "!", 1); }
+
+/** Puts work in the queue. When that is full it is refused, or [wait]ed for: on the server's own task that is for ever. */
+static bool queue(Httpd* s, void (*work)(void*), void* with, bool wait) {
+  std::unique_lock<std::mutex> lock(s->lock);
+  if (wait) s->freed.wait(lock, [s] { return s->room > 0; });
+  if (!s->room) return false;
+  s->room--;
+  s->work.emplace_back(work, with);
+  ring(s);
+  return true;
+}
 
 esp_err_t httpd_start(httpd_handle_t* server, const httpd_config_t* how) {
   Httpd* s = new Httpd;
@@ -138,13 +152,7 @@ esp_err_t httpd_stop(httpd_handle_t s) {
   return ESP_OK;
 }
 esp_err_t httpd_register_uri_handler(httpd_handle_t s, const httpd_uri_t* uri) { return s->uri = *uri, ESP_OK; }
-esp_err_t httpd_queue_work(httpd_handle_t s, void (*work)(void*), void* with) {
-  {
-    std::lock_guard<std::mutex> lock(s->lock);
-    s->work.emplace_back(work, with);
-  }
-  return ring(s), ESP_OK;
-}
+esp_err_t httpd_queue_work(httpd_handle_t s, void (*work)(void*), void* with) { return queue(s, work, with, false) ? ESP_OK : ESP_FAIL; }
 
 esp_err_t httpd_req_get_hdr_value_str(httpd_req_t* r, const char* name, char* value, size_t size) {
   std::string key = name;
@@ -182,7 +190,7 @@ esp_err_t httpd_req_async_handler_complete(httpd_req_t* r) {
     std::lock_guard<std::mutex> lock(r->handle->lock);
     r->handle->open[r->aux->fd] = false;
   }
-  ring(r->handle);   // it is listened to again
+  queue(r->handle, nullptr, nullptr, true);   // it is listened to again
   delete r->aux;
   delete r;
   return ESP_OK;

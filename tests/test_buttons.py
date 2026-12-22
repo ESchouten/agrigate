@@ -349,6 +349,21 @@ def test_the_app_through_the_buttons():
             assert m.barn.robot.mode == "home" and not m.barn.robot.planning   # as "no" left it
 
 
+def test_the_wifi_is_lost_while_apps_wait():
+    with on_wifi() as m, concurrent.futures.ThreadPoolExecutor() as phones:
+        ready(m)
+        until(lambda: api(m, "GET", "/api")[0] == 200)
+        at = "/api/machines/robot-1a2b"
+        tag = api(m, "GET", at)[1]["tag"]
+        waiting = [phones.submit(api, m, "GET", f"{at}?wait=30&tag={tag}") for _ in range(5)]
+        time.sleep(0.5)
+        os.remove(os.path.join(m.folder, "wifi"))
+        for w in waiting:
+            assert w.result(5) == (0, None)   # hung up, not left hanging
+        m.press(LEFT)
+        m.shows("Route A gestart")   # the buttons need no wifi
+
+
 def test_only_with_the_pin():
     with on_wifi() as m:
         ready(m)
