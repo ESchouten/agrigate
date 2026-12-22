@@ -54,7 +54,7 @@ python3 ../tools/secrets.py               # optional: the build secrets (a real 
 ./gradlew :composeApp:jvmTest             # scenarios + screenshots (composeApp/build/screenshots/<language>)
 ./gradlew :androidApp:assembleDebug       # the Android app
 cd iosApp && xcodegen && open Agrigate.xcodeproj   # the iOS app
-iosApp/run-ui-tests.sh                    # iOS scenarios + screenshots (/tmp/shots/<language>)
+iosApp/run-ui-tests.sh                    # iOS scenarios + screenshots (/tmp/shots/<language>); not part of CI
 ```
 
 The apps keep the ids of Agrigate Clean, which they were until version 1.6

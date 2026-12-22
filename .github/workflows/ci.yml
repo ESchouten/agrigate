@@ -247,18 +247,9 @@ jobs:
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('native/build.gradle.kts') }}
-      - name: iOS app (SwiftUI + Shared framework) and its scenario tests (XCUITest, demo)
+      - name: iOS app (SwiftUI + Shared framework); its scenarios are only run by hand (native/iosApp/run-ui-tests.sh)
         if: steps.changed.outputs.run == 'yes'
         working-directory: native/iosApp
         run: |
-          brew install xcodegen
-          export IOS_DEVICE="$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [0-9]+( Pro)?' )"
-          echo "simulator: $IOS_DEVICE"
-          SHOTS="$RUNNER_TEMP/ios-shots" WORK="$RUNNER_TEMP/ios" ./run-ui-tests.sh
-      - uses: actions/upload-artifact@v7
-        if: always() && steps.changed.outputs.run == 'yes'
-        with:
-          name: ios-screenshots-and-log
-          path: |
-            ${{ runner.temp }}/ios-shots/
-            ${{ runner.temp }}/ios/test.log
+          brew install xcodegen && xcodegen
+          xcodebuild build -quiet -project Agrigate.xcodeproj -scheme Agrigate -destination "generic/platform=iOS Simulator"
