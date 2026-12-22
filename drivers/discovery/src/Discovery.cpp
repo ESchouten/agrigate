@@ -624,20 +624,20 @@ class Discovery : public Source {
   }
 
   void showRunning() {
-    std::optional<Running> now;
+    std::optional<Running> running;
     if (!tasks_.empty() && !tasks_.front().quiet) {
       Task& t = tasks_.front();
       if (phase_ != Phase::Acting) plan(t);
-      now.emplace();
-      now->what = t.from ? t.from->what : "refresh";
-      for (const Step s : t.steps) now->steps.push_back(name(s));
-      now->done = t.done;
-      if (robot_ && phase_ == Phase::Greeting && seen_.syncPercent >= 0) now->progress = seen_.syncPercent;
-      now->cancellable = phase_ != Phase::Acting || (t.cancellable && seen_.cancellable);
+      running.emplace();
+      running->what = t.from ? t.from->what : "refresh";
+      for (const Step s : t.steps) running->steps.push_back(name(s));
+      running->done = t.done;
+      if (robot_ && phase_ == Phase::Greeting && seen_.syncPercent >= 0) running->progress = seen_.syncPercent;
+      running->cancellable = phase_ != Phase::Acting || (t.cancellable && seen_.cancellable);
     }
     std::optional<Running>& shown = machines.front().running;
-    if ((now ? json(*now) : Json()).dump() == (shown ? json(*shown) : Json()).dump()) return;
-    shown = std::move(now);
+    if ((running ? json(*running) : Json()).dump() == (shown ? json(*shown) : Json()).dump()) return;
+    shown = std::move(running);
     news = true;
   }
 

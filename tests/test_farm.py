@@ -141,10 +141,10 @@ def test_what_is_not_there():
 
 def test_a_number_is_the_same_on_every_computer():
     """In an app the core writes numbers as Java's locale does, unless it sees to that itself: a Dutch one writes 1834,5."""
-    folder = tempfile.mkdtemp()
-    subprocess.run(["localedef", "-i", "nl_NL", "-f", "UTF-8", folder + "/nl_NL.UTF-8"], check=False)   # exits 1 for a warning
-    os.environ["LOCPATH"] = folder
-    locale.setlocale(locale.LC_NUMERIC, "nl_NL.UTF-8")
+    if sys.platform == "linux":   # it has only the locales somebody installed
+        os.environ["LOCPATH"] = folder = tempfile.mkdtemp()
+        subprocess.run(["localedef", "-i", "nl_NL", "-f", "UTF-8", folder + "/nl_NL.UTF-8"], check=False)   # exits 1 for a warning
+    locale.setlocale(locale.LC_NUMERIC, "nl-NL" if sys.platform == "win32" else "nl_NL.UTF-8")
     try:
         assert locale.localeconv()["decimal_point"] == ","
         farm = Bench(SERVER)
