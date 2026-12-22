@@ -48,8 +48,7 @@ compose.desktop {
   application {
     mainClass = "com.eschouten.agrigate.screens.MainKt"
     nativeDistributions {
-      // On Windows and macOS an installed app updates itself in the place it has, by the name it was installed with.
-      packageName = if (velopackOs) "Agrigate Clean" else "Agrigate"
+      packageName = "Agrigate"
       linux { packageName = "agrigate" }
       // beyond what is found by itself: the web API (api/ApiServer), updates (app/DesktopUpdates), MQTT (api/HomeAssistant)
       modules("jdk.httpserver", "java.net.http", "jdk.crypto.ec", "jdk.unsupported")
@@ -91,7 +90,7 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(we
 // The installer that keeps the app up to date (Velopack; needs the .NET SDK for its vpk tool),
 // on Windows and macOS, in build/velopack: the installer (.exe / .pkg), the full package and its
 // feed releases.<channel>.json, which a release signs (firmware/sign_release.py --feed) for
-// app/DesktopUpdates. Linux: packageDeb, updated through apt.
+// app/DesktopUpdates. Its id is that of Agrigate Clean, which updates into this. Linux: packageDeb, updated through apt.
 val vpkTool by tasks.registering(Exec::class) {   // the version core/CMakeLists.txt links
   onlyIf { velopackOs }
   commandLine("dotnet", "tool", "update", "-g", "vpk", "--version", "1.2.161", "--allow-downgrade")
@@ -101,8 +100,7 @@ val velopack by tasks.registering(Exec::class) {
   onlyIf { velopackOs }
   val app = layout.buildDirectory.dir("compose/binaries/main/app").get().asFile
   val out = layout.buildDirectory.dir("velopack").get().asFile
-  val (dir, exe) = if (hostOs.startsWith("mac")) File(app, "Agrigate Clean.app") to "Agrigate Clean"
-    else File(app, "Agrigate Clean") to "Agrigate Clean.exe"
+  val (dir, exe) = if (hostOs.startsWith("mac")) File(app, "Agrigate.app") to "Agrigate" else File(app, "Agrigate") to "Agrigate.exe"
   val tools = File(System.getProperty("user.home"), ".dotnet/tools")   // where vpkTool puts it
   doFirst {
     out.deleteRecursively()

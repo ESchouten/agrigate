@@ -26,7 +26,7 @@ static class Farm {
     string app = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"AgrigateClean\current");
     string setup = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "setup.exe");
     Process.Start(new ProcessStartInfo(setup, "--silent") { UseShellExecute = false }).WaitForExit();
-    Process.Start(new ProcessStartInfo(Path.Combine(app, "Agrigate Clean.exe"), "--hidden") { UseShellExecute = false, WorkingDirectory = app });
+    Process.Start(new ProcessStartInfo(Path.Combine(app, "Agrigate.exe"), "--hidden") { UseShellExecute = false, WorkingDirectory = app });
   }
 }
 """

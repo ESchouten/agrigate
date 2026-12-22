@@ -213,7 +213,7 @@ jobs:
           path: native/composeApp/build/velopack/*Setup.exe
           if-no-files-found: error
       - name: Installed in the place of Agrigate Farm, updated by itself and removed (with a release key made for the test)
-        run: python tests/test_windows_app.py "native/composeApp/build/compose/binaries/main/app/Agrigate Clean"
+        run: python tests/test_windows_app.py "native/composeApp/build/compose/binaries/main/app/Agrigate"
 
   apps-ios:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

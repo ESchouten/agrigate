@@ -1,10 +1,11 @@
 """Test of the app as it is installed on Windows (workflow ci), with a release key made here and releases laid out as
 on GitHub:
 
-    python tests/test_windows_app.py "native/composeApp/build/compose/binaries/main/app/Agrigate Clean"
+    python tests/test_windows_app.py "native/composeApp/build/compose/binaries/main/app/Agrigate"
 
-Agrigate Farm as it was released last is installed, and updates itself to the app; the app takes over its settings,
-removes it, starts when the user signs in, reads a file that is in use, updates itself, and goes when it is removed.
+Agrigate Clean as it was released last updates to the app, that has another name. Then Agrigate Farm as it was released
+last is installed, and updates itself to the app; the app takes over its settings, removes it, starts when the user
+signs in, reads a file that is in use, updates itself, and goes when it is removed.
 It installs for the user it runs as.
 """
 import ctypes
@@ -27,11 +28,12 @@ sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "drivers" / "dairyplan" / "tests
 import last_farm
 from dpdairy import dpdairy
 
-FARM = "https://github.com/ESchouten/agrigate/releases/download/farm-v1.6.249/agrigate-farm-1.6.249-windows.exe"
+RELEASES = "https://github.com/ESchouten/agrigate/releases/download/"
+CLEAN, FARM = RELEASES + "v1.6.245/agrigate-clean-1.6.245-windows.exe", RELEASES + "farm-v1.6.249/agrigate-farm-1.6.249-windows.exe"
 TMP = Path(tempfile.mkdtemp())
 LOCAL, ROAMING = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["APPDATA"])
 APP, OLD = LOCAL / "AgrigateClean", LOCAL / "AgrigateFarm"
-EXE, OLD_EXE = APP / "current" / "Agrigate Clean.exe", OLD / "current" / "agrigate-farm.exe"
+EXE, OLD_EXE = APP / "current" / "Agrigate.exe", OLD / "current" / "agrigate-farm.exe"
 KEPT, OLD_SETTINGS = Path.home() / ".config" / "agrigate", ROAMING / "Agrigate Farm" / "farm_server.json"
 RUN = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"
 
@@ -104,11 +106,36 @@ def released(built: Path) -> str:
     return f"http://127.0.0.1:{server.server_port}"
 
 
+def install(setup: str, program: str) -> None:
+    urllib.request.urlretrieve(setup, TMP / "setup.exe")
+    subprocess.check_call([str(TMP / "setup.exe"), "--silent"])
+    quiet("taskkill", "/f", "/im", program)   # if the installer started it
+
+
+def remove() -> None:
+    subprocess.run([str(APP / "Update.exe"), "--uninstall", "--silent"])
+    wait(lambda: not EXE.exists(), 60, "not removed")
+
+
+def renamed() -> None:
+    """Agrigate Clean becomes the app, by the updater it brought along: with its shortcuts, and started again."""
+    def shortcuts() -> set:
+        return {link.name for folder in (ROAMING / "Microsoft" / "Windows" / "Start Menu" / "Programs", Path.home() / "Desktop") for link in folder.rglob("Agrigate*.lnk")}
+
+    install(CLEAN, "Agrigate Clean.exe")
+    assert shortcuts() == {"Agrigate Clean.lnk"}, shortcuts()
+    subprocess.run([str(APP / "Update.exe"), "--silent", "apply", "--package", str(next((TMP / "9.0.2").glob("*-full.nupkg")))], check=True)
+    wait(lambda: EXE.name in quiet("tasklist").stdout, 60, "the app did not start by its new name")
+    assert shortcuts() == {"Agrigate.lnk"} and not EXE.with_name("Agrigate Clean.exe").exists(), shortcuts()
+    quiet("taskkill", "/f", "/im", EXE.name)
+    remove()
+    shutil.rmtree(KEPT, ignore_errors=True)
+
+
 def test(built: Path) -> None:
     releases = released(built)
-    urllib.request.urlretrieve(FARM, TMP / "farm.exe")
-    subprocess.check_call([str(TMP / "farm.exe"), "--silent"])
-    quiet("taskkill", "/f", "/im", OLD_EXE.name)   # if the installer started it
+    renamed()
+    install(FARM, OLD_EXE.name)
     shutil.copy(TMP / "farm.h", OLD / "current" / "_internal" / "ReleaseKey.h")
 
     herd = TMP / "herd"
@@ -145,8 +172,7 @@ def test(built: Path) -> None:
     subprocess.run([str(EXE)], timeout=60, check=True)
     wait(window, 60, "no window")
 
-    subprocess.run([str(APP / "Update.exe"), "--uninstall", "--silent"])
-    wait(lambda: not EXE.exists(), 60, "not removed")
+    remove()
     wait(lambda: quiet("schtasks", "/query", "/tn", "Agrigate").returncode, 30, "it still starts by itself")
 
 
