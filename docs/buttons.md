@@ -29,9 +29,10 @@ An M5Stack Basic v2.7 (16 MB), with the [browser installer](https://eschouten.gi
 [latest release](https://github.com/ESchouten/agrigate/releases/latest):
 `esptool write-flash 0x0 agrigate-clean-m5stack-core-<version>-full.bin`. That erases the M5Stack.
 
-The first time it asks the manure robot's PIN and takes the robot that is nearest. Hold the right button for
-the settings: another robot, another PIN, the wifi (choose a network and type its password with the
-buttons, or take WPS at the end of the list), linking the app, and the version with its update.
+The first time it asks the robot's PIN, if that kind of robot has one, and takes the robot that is nearest.
+Hold the right button for the settings: another robot, another PIN, the wifi (choose a network and type its
+password with the buttons, or take WPS at the end of the list), linking the app, and the version with its
+update.
 
 ## With wifi
 

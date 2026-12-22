@@ -219,7 +219,7 @@ def type_pin(m, digits):
 
 def test_the_first_time():
     with M5(lang="nl") as m:
-        m.shows("Pincode van de mestrobot:")
+        m.shows("Pincode van de ")
         type_pin(m, "4321")
         m.shows("Tijdpad aan")   # the strongest robot in reach, from now on this one
         kept = m.settings()

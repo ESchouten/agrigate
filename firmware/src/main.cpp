@@ -10,6 +10,7 @@
 //
 // Another kind of machine gets its own Commands and home screen in this same firmware, by the driver of the one
 // that was found (Robot.cpp): then nobody can install the wrong one, and an M5Stack in use gets it as an update.
+// One without a PIN needs an access code of the buttons' own for the API (PinGate.h).
 #include <M5Unified.h>
 
 #include "ApiServer.h"
@@ -86,7 +87,7 @@ void setup() {
     buttons::wait(3000);
   }
   robot::on();
-  if (config().pin.empty()) menus::pin(tx::enterPin);
+  if (robot::hasPin() && config().pin.empty()) menus::pin(tx::pinOf + " " + robot::kind().name + ":");
 }
 
 void loop() {

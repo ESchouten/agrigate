@@ -84,7 +84,7 @@ static void robots() {
   screens::busy(tx::searching);
   robot::off();
   static const bool classic = btClassicInUse();   // as Bluetooth was started
-  std::vector<BtRobot> found = bt::search(robot::bluetooth(), true);
+  std::vector<BtRobot> found = bt::search(robot::kind().bluetooth(), true);
   const Config before = config();
   std::vector<screens::Row> rows = {{tx::strongest, ""}};
   int chosen = 0;
@@ -232,21 +232,20 @@ static void update() {
 void settings() {
   for (int chosen = 0;;) {
     const Config c = config();
-    chosen = choose(tx::settingsTitle,
-                    {{tx::robotRow, c.address.empty() ? tx::strongest : nameOf(c.name, c.address)},
-                     {tx::pinRow, std::string(c.pin.size(), '*')},
-                     {tx::wifiRow, c.wifi.empty() ? tx::notSet : c.wifi},
-                     {tx::linkRow, ""},
-                     {tx::versionRow, kVersion}},
-                    chosen);
-    switch (chosen) {
-      case 0: robots(); break;
-      case 1: pin(tx::newPin); break;
-      case 2: networks(); break;
-      case 3: app(); break;
-      case 4: update(); break;
-      default: return;
-    }
+    std::vector<screens::Row> rows;
+    std::vector<void (*)()> opens;
+    const auto add = [&](const std::string& text, const std::string& value, void (*open)()) {
+      rows.push_back({text, value});
+      opens.push_back(open);
+    };
+    add(tx::robotRow, c.address.empty() ? tx::strongest : nameOf(c.name, c.address), robots);
+    if (robot::hasPin()) add(tx::pinRow, std::string(c.pin.size(), '*'), [] { pin(tx::newPin); });
+    add(tx::wifiRow, c.wifi.empty() ? tx::notSet : c.wifi, networks);
+    add(tx::linkRow, "", app);
+    add(tx::versionRow, kVersion, update);
+    chosen = choose(tx::settingsTitle, rows, chosen);
+    if (chosen < 0) return;
+    opens[chosen]();
   }
 }
 

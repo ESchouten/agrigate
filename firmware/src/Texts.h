@@ -131,7 +131,7 @@ inline constexpr Text back{"Terug", "Back"};
 // the PIN
 inline constexpr Text digit{"cijfer", "digit"};
 inline constexpr Text pinRejected{"Geweigerd. Probeer opnieuw:", "Rejected. Try again:"};
-inline constexpr Text enterPin{"Pincode van de mestrobot:", "The manure robot's PIN:"};
+inline constexpr Text pinOf{"Pincode van de", "PIN of the"};   // and what kind of robot it is
 inline constexpr Text newPin{"Nieuwe pincode:", "New PIN:"};
 
 // which robot

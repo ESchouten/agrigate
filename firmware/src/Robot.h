@@ -16,8 +16,10 @@ void on();
  *  Bluetooth or the memory: a search, an update; and before on() with other settings. */
 void off();
 
-/** What such a robot looks like in the air (BtLink.h, "how"). */
-agrigate::Json bluetooth();
+/** What kind of robot it is: its name, what it looks like in the air, */
+const agrigate::Driver& kind();
+/** and whether a PIN lets one in. */
+bool hasPin();
 
 /** Any request to the API. [then] gets the answer: now, or later on another task. */
 void ask(const std::string& method, const std::string& target, const std::string& body, std::function<void(const agrigate::Answer&)> then);
