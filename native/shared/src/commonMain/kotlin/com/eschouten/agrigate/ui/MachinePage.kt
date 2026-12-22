@@ -132,7 +132,11 @@ internal fun Shell.machinePage(s: FarmState, u: Ui, m: Machine, now: Long, first
       add(Rows(if (m.visitSince != null) tr.nowInside else tr.lastRead, listOf(animalRow(s, u, a, since?.let { if (m.visitSince != null) Fmt.lasting(it, now) else Fmt.clock(it, now) }.orEmpty())), cards = true))
     }
     if (m.can("start")) add(routes(s, u, m, ref, busy, now))
-    if (m.can("panel")) add(Rows(tr.ofRobot, listOf(Row("panel", tr.panelTitle, tr.panelSubtitle, glyph = Glyph.Dialpad, testId = "screen-panel") { open(u, Screen.OfPanel(ref)) }), cards = true))
+    val own = listOfNotNull(
+      Row("by-hand", tr.byHand, tr.byHandSubtitle, glyph = Glyph.Touch, testId = "screen-by-hand") { open(u, Screen.OfPanel(ref, byHand = true)) }.takeIf { m.can("manual") },
+      Row("panel", tr.panelTitle, tr.panelSubtitle, glyph = Glyph.Dialpad, testId = "screen-panel") { open(u, Screen.OfPanel(ref)) }.takeIf { m.can("panel") },
+    )
+    if (own.isNotEmpty()) add(Rows(tr.ofRobot, own, cards = true))
     if (first) widgetTip(s)?.let { add(it) }
     val events = s.events.filter { it.machine.id == m.id && it.kind != EventKind.Unknown }.take(12)
     if (events.isNotEmpty()) add(Rows(tr.recently, events.map { eventRow(it, now) }))

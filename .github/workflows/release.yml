@@ -31,7 +31,7 @@ permissions:
   actions: read # the ci run of this commit
 
 jobs:
-  version: # 1.6.120: agrigate.version + the build number (commit count + agrigate.buildBase)
+  version: # 2.0.280: agrigate.version + the build number (commit count + agrigate.buildBase)
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.v.outputs.build }}
@@ -96,7 +96,7 @@ jobs:
           BIN="out/agrigate-clean-m5stack-core-$VERSION.bin"
           grep -q "$VERSION" firmware/.pio/build/m5stack-core/firmware.bin || { echo "the firmware does not carry version $VERSION"; exit 1; }
           cp firmware/.pio/build/m5stack-core/firmware.bin "$BIN"
-          cp firmware/.pio/build/m5stack-core/firmware.elf "${BIN%.bin}.elf"   # reads a crash (docs/clean/API.md)
+          cp firmware/.pio/build/m5stack-core/firmware.elf "${BIN%.bin}.elf"   # reads a crash (docs/buttons.md)
           echo "# Agrigate $VERSION: one block per board" > out/update.ini
           python3 firmware/sign_release.py "$BIN" --board m5stack-core --key "$FIRMWARE_SIGNING_KEY" --version "$VERSION" --build "$BUILD" >> out/update.ini
           cat out/update.ini
@@ -243,7 +243,7 @@ jobs:
           {"name": "Agrigate buttons", "version": "$VERSION", "new_install_prompt_erase": true,
            "builds": [{"chipFamily": "ESP32", "parts": [{"path": "agrigate-clean-m5stack-core-full.bin", "offset": 0}]}]}
           JSON
-      - name: Apt repository with this release's .deb (sudo apt upgrade; README > Install), signed
+      - name: Apt repository with this release's .deb (sudo apt upgrade; docs/app.md), signed
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: |
@@ -305,4 +305,4 @@ jobs:
 
           - M5 buttons: they install this version themselves (settings, or automatically once a day / on a new wifi connection).
           - Android: install the .apk, or follow this repository with Obtainium for automatic updates.
-          - Desktop: .exe (Windows) and .pkg (macOS): install once, after that the app offers each new version itself. Not signed: on Windows, More info > Run anyway; on a Mac, right-click > Open the first time. Linux: .deb, or the apt repository (README) so that apt upgrade keeps it up to date."
+          - Desktop: .exe (Windows) and .pkg (macOS): install once, after that the app offers each new version itself. Not signed: on Windows, More info > Run anyway; on a Mac, right-click > Open the first time. Linux: .deb, or the apt repository (docs/app.md) so that apt upgrade keeps it up to date."

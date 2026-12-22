@@ -19,7 +19,7 @@ buildscript {
 }
 
 // One version for every app (the M5 too, firmware/version.py): MAJOR.MINOR from
-// gradle.properties + the build number (commit count + agrigate.buildBase): 1.6.120.
+// gradle.properties + the build number (commit count + agrigate.buildBase): 2.0.280.
 val appBuild = (providers.exec { commandLine("git", "rev-list", "--count", "HEAD"); isIgnoreExitValue = true }
   .standardOutput.asText.get().trim().toIntOrNull() ?: 0) + providers.gradleProperty("agrigate.buildBase").get().toInt()
 extra["appBuild"] = appBuild

@@ -1,7 +1,7 @@
 # The iOS app (SwiftUI) on top of the shared Kotlin module. Generate the Xcode project with
 #   brew install xcodegen && cd native/iosApp && xcodegen
 # then open Agrigate.xcodeproj. The build runs Gradle for the Shared framework and
-# set-version.sh for the version (1.6.<build>). UI tests: ./run-ui-tests.sh
+# set-version.sh for the version (2.0.<build>). UI tests: ./run-ui-tests.sh
 # The app keeps the ids it had as Agrigate Clean: it updates the one people have, with its settings and widgets.
 name: Agrigate
 options:

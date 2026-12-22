@@ -202,6 +202,21 @@ class ScenarioTest {
     assertTrue(shell.display.value.panel == null)
   }
 
+  @Test fun drive_by_hand() = scenario("setup=done") { _ ->
+    tapInList("screen-by-hand")
+    tap("panel-connect")
+    waitText("manual-left", "Off")
+    waitEnabled("panel-charger")
+    tap("hand-left")
+    waitText("manual-left", "On")
+    tapInList("panel-charger")
+    waitText("charger-left", "Here")
+    tap("panel-disconnect")
+    waitFor("panel-connect")
+    tap("back")
+    waitText("fact-planning", "On")
+  }
+
   /** The robot's display, line by line. */
   private fun ComposeUiTest.lcdText(): String =
     onAllNodes(hasAnyAncestor(hasTestTag("lcd")), useUnmergedTree = true).fetchSemanticsNodes()
@@ -333,6 +348,14 @@ class ScenarioTest {
       waitFor("panel-disconnect")
       waitUntil(timeoutMillis = WAIT) { lcdText().isNotBlank() }
       shot("08-panel", l)
+    }
+    scenario("setup=done", l) {
+      tapInList("screen-by-hand")
+      tap("panel-connect")
+      waitEnabled("panel-charger")
+      tap("hand-left")
+      waitText("manual-left", tr.on)
+      shot("08-by-hand", l)
     }
     scenario("setup=done farm=on", l) { shell ->
       waitText("fact-machines", "4")

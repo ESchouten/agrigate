@@ -4,8 +4,9 @@ Run: python3 tests/test_buttons.py [part of a test's name] [--pictures FOLDER]""
 import argparse, concurrent.futures, http.server, json, os, sys, tempfile, threading, time, traceback, urllib.error, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [os.path.join(ROOT, "firmware", "test_host"), os.path.join(ROOT, "api")]
+sys.path[:0] = [os.path.join(ROOT, *p) for p in (("firmware", "test_host"), ("api",), ("python",))]
 import build  # noqa: E402
+from agrigate import Farm  # noqa: E402
 from check import check  # noqa: E402
 from m5 import M5, Barn, until  # noqa: E402
 
@@ -323,6 +324,44 @@ def test_the_api():
             assert b"start dev" in live.readline() + live.readline()
             api(m, "POST", at + "/schedule/on")
             until(lambda: b"schedule/on: 200" in live.readline())
+
+
+def test_the_app_through_the_buttons():
+    """What scanning their QR code gives: a farm of an app that reaches the robot through them."""
+    with on_wifi() as m:
+        ready(m)
+        until(lambda: api(m, "GET", "/api")[0] == 200)
+        with Farm([{"driver": "agrigate", "address": f"127.0.0.1:{m.port}", "password": "4321"}]) as app:
+            (robot,) = app.machines()
+            assert robot["name"] == "Barn" and robot["online"] and robot["cleaning"]["nextRun"] == "21:00"
+            assert app.start(robot["id"], "A")["state"] == "working"
+            m.shows("Route A gestart")
+            assert app.stop("Barn")["cleaning"]["asks"] == "finishRoute"
+            m.press(RIGHT)   # on the device: seen
+            assert app.answer("Barn", finish=False)["cleaning"]["asks"] is None
+            app.command("Barn", "manual/on")
+            assert m.barn.robot.mode == "manual" and app.panel("Barn")["connected"]
+            app.command("Barn", "panel/startStop/down")
+            until(lambda: m.barn.robot.drive_events.count(1) > 2)
+            app.command("Barn", "panel/startStop/up")
+            until(lambda: m.barn.robot.drive_events[-1] == 7)
+            app.command("Barn", "manual/off")
+            assert m.barn.robot.mode == "home" and not m.barn.robot.planning   # as "no" left it
+
+
+def test_the_wifi_is_lost_while_apps_wait():
+    with on_wifi() as m, concurrent.futures.ThreadPoolExecutor() as phones:
+        ready(m)
+        until(lambda: api(m, "GET", "/api")[0] == 200)
+        at = "/api/machines/robot-1a2b"
+        tag = api(m, "GET", at)[1]["tag"]
+        waiting = [phones.submit(api, m, "GET", f"{at}?wait=30&tag={tag}") for _ in range(5)]
+        time.sleep(0.5)
+        os.remove(os.path.join(m.folder, "wifi"))
+        for w in waiting:
+            assert w.result(5) == (0, None)   # hung up, not left hanging
+        m.press(LEFT)
+        m.shows("Route A gestart")   # the buttons need no wifi
 
 
 def test_only_with_the_pin():

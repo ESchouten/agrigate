@@ -186,7 +186,7 @@ class Tr(val code: String) {
   val stepAnswered: String get() = t("Vraag over het tijdpad beantwoord", "Schedule question answered")
   val stepRestored: String get() = t("Alles teruggezet", "Everything put back")
   val nextCheckPin: String get() = t("Pincode controleren", "Checking PIN")
-  val nextWaitPanel: String get() = t("Synchroniseren met de robot (eerste keer ca. 1,5 min)", "Syncing with the robot (first time about 1.5 min)")
+  val nextWaitPanel: String get() = t("Wachten op de robot", "Waiting for the robot")
   fun syncing(percent: Int): String = t("Synchroniseren met de robot ($percent%)", "Syncing with the robot ($percent%)")
   val nextReadStatus: String get() = t("Status lezen", "Reading status")
   val nextPlanningOff: String get() = t("Tijdsplanning uitzetten", "Pausing schedule")
@@ -215,6 +215,17 @@ class Tr(val code: String) {
     "De knoppen staan zoals op het paneel van de robot en werken direct. Zolang je hier verbonden bent, kan geen andere app verbinden.",
     "The buttons are laid out as on the robot's panel and act at once. While you are connected here, no other app can connect.",
   )
+  val byHand: String get() = t("Handbediening", "Drive by hand")
+  val byHandSubtitle: String get() = t("Zelf rijden, ook naar de lader", "Also onto the charger")
+  val startByHand: String get() = t("Handbediening starten", "Start driving by hand")
+  val byHandInfo: String get() = t(
+    "Alleen als je de robot ziet. Hij rijdt zolang je de grote knop vasthoudt en stopt als je loslaat of de verbinding wegvalt. Het tijdpad gaat zolang uit en daarna terug zoals het stond.",
+    "Only while you can see the robot. It drives for as long as you hold the large button, and stops when you let go or the connection is lost. Its schedule is off meanwhile and then goes back to how it was.",
+  )
+  val holdToDrive: String get() = t("Houd vast om te rijden", "Hold to drive")
+  val left: String get() = t("Links", "Left")
+  val right: String get() = t("Rechts", "Right")
+  val toCharger: String get() = t("Naar de lader", "To the charger")
   val softLeft: String get() = t("Softkey links", "Soft key left")
   val softMiddle: String get() = t("Softkey midden", "Soft key middle")
   val softRight: String get() = t("Softkey rechts", "Soft key right")
@@ -416,7 +427,7 @@ class Tr(val code: String) {
   val searchedAutomatically: String get() = t("Wordt automatisch gezocht", "Found automatically")
   val noPin: String get() = t("Geen pincode", "No PIN")
   val testConnectionSub: String get() = t("Verbinden, status lezen en weer los", "Connect, read status and disconnect")
-  fun version(name: String): String = t("Versie $name", "Version $name")   // 1.6.120: the last number is the build
+  fun version(name: String): String = t("Versie $name", "Version $name")   // 2.0.280: the last number is the build
   val readRoutes: String get() = t("Routes uitlezen", "Read routes")
   val readRoutesSub: String get() = t("Lees welke deelroutes onder A t/m D zitten", "Read which sub-routes make up A to D")
   val routesRead: String get() = t("Routes gelezen", "Routes read")

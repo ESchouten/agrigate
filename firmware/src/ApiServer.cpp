@@ -19,8 +19,8 @@
 namespace server {
 
 // A request may wait for its answer for a minute, or for as long as a route start takes, and many may do so
-// at once: each is a parked request, not a task. The answers go out on the server's own task, so that a slow
-// phone never holds up the robot.
+// at once: each is a parked request, not a task. The answers go out on the server's own task, the only one that
+// touches a request, so that a slow phone never holds up the robot.
 struct Parked {
   httpd_req_t* request;   // null once it is over
 };
@@ -38,13 +38,16 @@ constexpr size_t kWaiting = 5;   // of the seven connections there can be: one s
 static std::vector<Reply> outbox;
 static Waiting listener;      // of the log
 static uint32_t heard = 0;    // up to here
+static bool stopping = false;
+static bool woken = false;    // the server's task will come and look
 static PinGate gate;
 
-static void over(const Waiting& w) {   // with the lock
-  if (!w->request) return;
-  httpd_req_async_handler_complete(w->request);
-  w->request = nullptr;
+static void over(const Waiting& w) {
+  std::unique_lock<std::mutex> lock(mutex);
+  httpd_req_t* const r = std::exchange(w->request, nullptr);
   parked.erase(std::remove(parked.begin(), parked.end(), w), parked.end());
+  lock.unlock();
+  if (r) httpd_req_async_handler_complete(r);
 }
 
 static void head(httpd_req_t* r, const char* type) {
@@ -61,44 +64,51 @@ static esp_err_t reply(httpd_req_t* r, int status, const std::string& body) {
   return httpd_resp_send(r, body.data(), body.size());
 }
 
-/** On the server's task: what there is to send. */
-static void flush(void*) {
-  for (;;) {
-    std::unique_lock<std::mutex> lock(mutex);
-    if (outbox.empty()) break;
+static void work(void*);
+
+static bool more() { return stopping ? !parked.empty() : !outbox.empty() || (listener && logged::more(heard)); }
+
+/** With the lock: has the server's task do what there is, if anything. Never twice at once: what that task is told
+ *  waits in a queue of six, and ending a request takes a place there too. Full, it would wait for itself for ever. */
+static void wake() {
+  if (httpd && !woken && more()) woken = httpd_queue_work(httpd, work, nullptr) == ESP_OK;
+}
+
+/** On the server's task: one answer, or a piece of the log. For the next one it is woken again. */
+static void work(void*) {
+  std::unique_lock<std::mutex> lock(mutex);
+  woken = false;
+  if (stopping) {
+    const Waiting w = parked.empty() ? nullptr : parked.back();
+    lock.unlock();
+    if (w) over(w);
+  } else if (!outbox.empty()) {
     const Reply out = std::move(outbox.front());
     outbox.erase(outbox.begin());
-    httpd_req_t* const r = out.to->request;
-    lock.unlock();   // stop() waits for this task before it ends the request
-    if (!r) continue;
-    reply(r, out.status, out.body);
-    lock.lock();
+    lock.unlock();
+    reply(out.to->request, out.status, out.body);
     over(out.to);
-  }
-  std::unique_lock<std::mutex> lock(mutex);
-  const Waiting to = listener;
-  lock.unlock();
-  char b[256];
-  while (to && to->request && logged::more(heard)) {
+  } else if (const Waiting to = listener) {
+    lock.unlock();
+    char b[256];
     const size_t n = logged::read(heard, b, sizeof b);
-    if (httpd_resp_send_chunk(to->request, b, n) == ESP_OK) continue;
-    lock.lock();
-    over(to);
-    if (listener == to) listener = nullptr;
-    return;
+    if (n && httpd_resp_send_chunk(to->request, b, n) != ESP_OK) over(to);
   }
+  if (!lock) lock.lock();
+  if (listener && !listener->request) listener = nullptr;
+  wake();
 }
 
 static void send(const Waiting& to, int status, const std::string& body) {
   std::lock_guard<std::mutex> lock(mutex);
-  if (!to->request || !httpd) return;
+  if (stopping || !to->request) return;
   outbox.push_back({to, status, body});
-  httpd_queue_work(httpd, flush, nullptr);   // when that is full: live() tries again
+  wake();
 }
 
 void live() {
   std::lock_guard<std::mutex> lock(mutex);
-  if (httpd && (!outbox.empty() || (listener && logged::more(heard)))) httpd_queue_work(httpd, flush, nullptr);
+  wake();
 }
 
 // ---- of the device itself
@@ -113,11 +123,12 @@ static esp_err_t sendLog(httpd_req_t* r) {
 }
 
 static void listen(const Waiting& w) {   // one at a time: a new one takes over
-  std::lock_guard<std::mutex> lock(mutex);
   if (listener) over(listener);
+  head(w->request, "text/plain; charset=utf-8");
+  std::lock_guard<std::mutex> lock(mutex);
   listener = w;
   heard = logged::first();
-  head(w->request, "text/plain; charset=utf-8");
+  wake();
 }
 
 /** The core dump as the crash left it in flash. */
@@ -164,13 +175,12 @@ static esp_err_t handle(httpd_req_t* r) {
   const auto w = std::make_shared<Parked>();
   {
     std::lock_guard<std::mutex> lock(mutex);
-    if ((method == "GET" && parked.size() >= kWaiting) || httpd_req_async_handler_begin(r, &w->request) != ESP_OK)
+    if (stopping || (method == "GET" && parked.size() >= kWaiting) || httpd_req_async_handler_begin(r, &w->request) != ESP_OK)
       return reply(r, 503, R"({"error":"closed","message":"Too many wait for an answer at once."})");
     parked.push_back(w);
   }
   if (method == "GET" && path == "/api/log/live") {
     listen(w);
-    live();
   } else if (const std::string asked = old::call(method, path); asked == "GET ") {
     const robot::Seen s = robot::seen();
     send(w, 200, old::answer({}, s.machine, s.age()).dump());
@@ -206,17 +216,23 @@ bool start() {
     httpd = nullptr;
     return false;
   }
+  stopping = woken = false;
   httpd_register_uri_handler(httpd, &all);
   return true;
 }
 
 void stop() {
   std::unique_lock<std::mutex> lock(mutex);
-  const httpd_handle_t it = std::exchange(httpd, nullptr);
-  if (!it) return;
+  if (!httpd) return;
+  stopping = true;
   outbox.clear();
-  listener = nullptr;
-  while (!parked.empty()) over(Waiting(parked.back()));
+  while (!parked.empty()) {
+    wake();
+    lock.unlock();
+    delay(5);
+    lock.lock();
+  }
+  const httpd_handle_t it = std::exchange(httpd, nullptr);
   lock.unlock();   // its task may wait for it
   httpd_stop(it);
 }

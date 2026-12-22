@@ -13,7 +13,7 @@ val coreDir = rootDir.resolve("../core")
 val secretsFile = rootDir.resolve("../drivers/secrets.h") // tools/secrets.py; optional
 
 // --- the app's version as a constant (AppVersion), the same for every app ---
-val appVersion = rootProject.extra["appVersion"] as String   // 1.6.120 (build.gradle.kts)
+val appVersion = rootProject.extra["appVersion"] as String   // 2.0.280 (build.gradle.kts)
 val appBuild = rootProject.extra["appBuild"] as Int
 val versionDir = layout.buildDirectory.dir("generated/version/kotlin")
 val generateVersion by tasks.registering {

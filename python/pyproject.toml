@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agrigate"
-version = "1.6"
+version = "2.0"
 description = "The machines and animals of a farm behind one API, whatever their make"
 requires-python = ">=3.9"
 dependencies = ["bleak>=0.22", "websockets>=13"]

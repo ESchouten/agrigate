@@ -1,6 +1,6 @@
 # PlatformIO pre-script: the firmware's version is the apps' version, MAJOR.MINOR from
 # native/gradle.properties (agrigate.version) + the build number (commit count + buildBase):
-# 1.6.120, like the apps. FW_VERSION, FW_BUILD, for main.cpp only: the number changes with every
+# 2.0.280, like the apps. FW_VERSION, FW_BUILD, for main.cpp only: the number changes with every
 # commit, so as a flag for every file nothing (LVGL, M5GFX) would stay compiled between builds.
 import os
 import re

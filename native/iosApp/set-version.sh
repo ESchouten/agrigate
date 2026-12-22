@@ -1,7 +1,7 @@
 #!/bin/sh
 # Xcode build step (project.yml): the bundle's version is the apps' version, like Gradle and
 # the M5 do it: MAJOR.MINOR from ../gradle.properties (agrigate.version) + the build number
-# (commit count + agrigate.buildBase), so 1.6.120 with build 120. Written into the built
+# (commit count + agrigate.buildBase), so 2.0.280 with build 280. Written into the built
 # Info.plist, before Xcode signs the bundle.
 set -e
 PROPS="$SRCROOT/../gradle.properties"

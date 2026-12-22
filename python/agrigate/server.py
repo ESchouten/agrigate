@@ -1,5 +1,5 @@
 """The farm service: a farm (farm.py) over HTTP, for other programs on the farm network, such as a
-camera system that wants to know which cow it sees (docs/farm/API.md). It passes the API on as it is,
+camera system that wants to know which cow it sees (docs/farm.md). It passes the API on as it is,
 and answers the addresses of before it too (v2.py).
 
     agrigate serve farm.json

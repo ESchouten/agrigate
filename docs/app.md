@@ -1,0 +1,67 @@
+# The app
+
+One app for every machine and animal of the farm, on phones, computers and in a browser, in Dutch and
+English.
+
+- **The farm at a glance**: every machine with what it is doing, what needs attention, the herd. An
+  animal has a page of its own, with where she was read last.
+- **Manure robots**: start a route with one tap, switch the schedule, stop, drive by hand, the robot's
+  own panel, a logbook, widgets on the home screen, Siri and Shortcuts.
+- **Safe**: a route's button during a route stops it; whether to finish that route is only ever
+  answered by a person; the schedule is left the way it was found; a robot that is driven by hand
+  stops when the finger or the connection is gone.
+
+What it can read and control is in the table on the [front page](../README.md#what-it-can-read-and-control).
+
+## Install
+
+Everything is in the [latest release](https://github.com/ESchouten/agrigate/releases/latest).
+
+| Device | File | How |
+|---|---|---|
+| Android | `.apk` | Open it on the phone and allow installing from your browser or files app. A newer version installs over the old one; [Obtainium](https://github.com/ImranR98/Obtainium) with this repository keeps it up to date. |
+| Windows | `.exe` | Not signed: at the blue warning choose More info > Run anyway. Installs for your user, no administrator needed. |
+| macOS | `.pkg` | Not signed: right-click > Open the first time, then allow Bluetooth. |
+| Linux | `.deb` | Add the apt repository once (below): `sudo apt upgrade` then keeps it up to date. Or just the file: `sudo apt install ./agrigate-clean_*.deb`. |
+| iPhone, iPad | none yet | Build it with Xcode ([native/README.md](../native/README.md)). |
+
+The apt repository (Debian, Ubuntu; amd64):
+
+```bash
+curl -fsSL https://eschouten.github.io/agrigate/apt/agrigate.gpg | sudo tee /usr/share/keyrings/agrigate.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/agrigate.gpg] https://eschouten.github.io/agrigate/apt stable main" | sudo tee /etc/apt/sources.list.d/agrigate.list
+sudo apt update && sudo apt install agrigate-clean
+```
+
+On Windows and macOS the app checks for a new version at start and once a day, and asks before it
+installs one; it only takes a release signed with the release key.
+
+**From Agrigate Clean**: that app updates into this one and keeps its robots, names, PINs, logbook and
+widgets. The files keep its name (`agrigate-clean-...`), so that they do.
+
+## The first machine
+
+The app asks what you want to add, finds it or asks where it is, and tries it.
+
+| | What it takes |
+|---|---|
+| A manure robot | The phone or computer near it, and the robot's PIN. The robot takes one Bluetooth connection at a time: close any other app that is connected to it. |
+| The farm's server (milking robots and animals) | Its address on the farm network and a login: see the page of its driver, on the [front page](../README.md#what-it-can-read-and-control). |
+| Another Agrigate: a computer with the app, [the farm service](farm.md) or [the buttons](buttons.md) | Its address and access code. A phone's camera takes both from the QR code it shows. |
+
+More of them, or another name, PIN or address: **Settings**.
+
+## From everywhere on the farm
+
+Bluetooth reaches a few metres. A computer or the buttons near the robot can do the talking: anything
+that adds them as *another Agrigate* sees their machines and can control them, over wifi.
+
+On a computer: **Settings > Web page and API**. It then shares its farm on the network, at a name of its
+own (`http://agrigate-clean-1a2b.local:8080`), for:
+
+- **the app** on a phone or another computer: scan the QR code;
+- **a browser**: the same address is the app itself, for a device without it;
+- **programs**: [the API](api.md).
+
+All of them need the access code. It is plain HTTP: use it on your own network only, never forward the
+port to the internet (use a VPN to reach the farm from outside).

@@ -66,7 +66,7 @@ data class Machine(
 @Serializable
 data class Cleaning(
   val schedule: Boolean? = null, val nextRun: String? = null, val route: String? = null, val activity: String? = null,
-  val batteryVolt: Double? = null, val asks: String? = null, val routes: List<Route> = emptyList(),
+  val batteryVolt: Double? = null, val asks: String? = null, val language: String? = null, val routes: List<Route> = emptyList(),
 )
 
 /** [runs]: what it consists of on the robot ("1 2 3"), once that was read. */

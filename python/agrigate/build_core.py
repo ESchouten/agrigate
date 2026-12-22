@@ -1,4 +1,4 @@
-"""Build the core and every driver with their C APIs (core/*.h) into a library next to this package.
+"""Build the core and every driver with its C API (core/agrigate.h) into a library next to this package.
 
     python -m agrigate.build_core          # needs a C++17 compiler (g++/clang++)
 """
@@ -15,8 +15,8 @@ LIBNAME = {"darwin": "libagrigate_core.dylib", "win32": "agrigate_core.dll"}.get
 
 
 def folders() -> list:
-    """The C APIs, the core, a manure robot's session and each driver."""
-    return [ROOT / "core", ROOT / "core" / "src", ROOT / "core" / "session", *sorted((ROOT / "drivers").glob("*/src"))]
+    """The C API, the core and each driver."""
+    return [ROOT / "core", ROOT / "core" / "src", *sorted((ROOT / "drivers").glob("*/src"))]
 
 
 def sources() -> list:
