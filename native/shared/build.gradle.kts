@@ -84,7 +84,9 @@ kotlin {
         runtimeOnly("org.slf4j:slf4j-nop:2.0.19")   // what the libraries say goes nowhere, also not in the app's log
       }
     }
-    jvmTest.dependencies { implementation("io.moquette:moquette-broker:0.17") }   // stands in for Home Assistant's MQTT broker
+    jvmTest.dependencies {   // stands in for Home Assistant's MQTT broker; bugsnag is not used by it, and looked for its newest version each time
+      implementation("io.moquette:moquette-broker:0.17") { exclude(group = "com.bugsnag") }
+    }
     iosMain {
       kotlin.srcDir("src/deviceMain/kotlin")
       dependencies {

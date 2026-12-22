@@ -5,6 +5,7 @@ buildscript {
   repositories {
     // Android, and Compose desktop too (its androidx artifacts live only on Google Maven).
     google { content { includeGroupByRegex("androidx\\..*|com\\.android.*|com\\.google\\.android.*|com\\.google\\.testing.*") } }
+    maven("https://maven-central.storage-download.googleapis.com/maven2/")   // Google's copy of Maven Central, which often refuses GitHub's computers (429)
     mavenCentral()
     gradlePluginPortal()
   }
