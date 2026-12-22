@@ -65,6 +65,9 @@ data class AppSettings(
 ) {
   fun connection(id: String) = connections.firstOrNull { it.id == id }
 
+  /** Begins with an access code: without one only this computer's own programs would get in. */
+  fun serve(on: Boolean) = if (on == serving) this else copy(serving = on, code = code.ifEmpty { newCode() })
+
   /** For another connection: "t4c-1a2b", never that of one that was removed. */
   fun newId(driver: String) = generateSequence { "$driver-" + Random.nextInt(0x10000).toString(16).padStart(4, '0') }.first { connection(it) == null }
 

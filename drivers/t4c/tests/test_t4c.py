@@ -59,7 +59,7 @@ def failure(server, **more):
 
 
 def test_driver_is_listed():
-    assert {"id": "t4c", "name": "T4C", "reads": ["machines", "animals", "presence"], "over": "http", "port": 6969, "address": "required", "login": "userOrKey", "machine": None, "setup": False, "bluetooth": None} in drivers()
+    assert {"id": "t4c", "name": "Lely T4C", "reads": ["machines", "animals", "presence"], "over": "http", "port": 6969, "address": "required", "login": "userOrKey", "machine": None, "setup": False, "bluetooth": None} in drivers()
 
 
 def test_only_what_is_wanted_is_read():

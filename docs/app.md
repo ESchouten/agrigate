@@ -41,13 +41,16 @@ widgets. On Windows and macOS the program itself is still called that on the dis
 
 ## The first machine
 
-The app asks what you want to add, finds it or asks where it is, and tries it.
+The app asks what you want to connect, finds it or asks where it is, and tests the connection.
 
 | | What it takes |
 |---|---|
 | A manure robot | The phone or computer near it, and the robot's PIN. The robot takes one Bluetooth connection at a time: close any other app that is connected to it. |
 | The farm's server (milking robots and animals) | Its address on the farm network and a login: see the page of its driver, on the [front page](../README.md#what-it-can-read-and-control). |
+| GEA DairyPlan C21 and the GEA VC3 selection gate | The app on [their own Windows computer](farm.md#on-windows). It finds them by itself, both in one step. |
 | Another Agrigate: [a computer with the app](farm.md) or [the buttons](buttons.md) | Its address and access code. A phone's camera takes both from the QR code it shows. |
+
+On a computer the last step asks whether to keep the app on, and whether others may connect to it.
 
 More of them, or another name, PIN or address: **Settings**.
 
@@ -63,7 +66,7 @@ own (`http://agrigate-1a2b.local:8080`), for:
 - **a browser**: the same address is the app itself, for a device without it;
 - **programs**: [the API](api.md).
 
-With **Always on** it goes on without its window: [a computer that is always on](farm.md).
+With **Always on** it stays connected without its window: [a computer that is always on](farm.md).
 
 All of them need the access code. It is plain HTTP: use it on your own network only, never forward the
 port to the internet (use a VPN to reach the farm from outside).

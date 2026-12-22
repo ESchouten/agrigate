@@ -1,24 +1,26 @@
 # A computer that is always on
 
-Leave [the app](app.md) on at one computer on the farm, and it keeps reading every machine and animal: for the
-app on a phone, a browser, and other programs, such as a camera system that wants to know which cow it sees. They
-ask it with [the API](api.md). It is also how the farm program on a computer itself is read, such as GEA's.
+Leave [the app](app.md) on at one computer on the farm, and it stays connected to every machine and animal: for
+the app on a phone, a browser, and other programs, such as a camera system that wants to know which cow it sees.
+They connect to it with [the API](api.md). It is also the way to the farm programs on a computer itself, such as
+GEA's.
 
 ## With the app
 
 <a name="on-windows"></a>
 
-1. [Install the app](app.md#install) on that computer and add the farm's machines and servers.
-2. **Settings > This computer > Always on**. It then goes on when you close the window, starts when you sign in,
-   and installs each new version by itself, without asking (on Linux with apt).
-3. **Settings > Web page and API**, for the others: their address and access code are there. Windows asks once
-   whether its firewall may let other computers in. With the access code left empty only programs on this computer
-   itself get an answer.
+1. [Install the app](app.md#install) on that computer and connect the farm's machines and servers.
+2. The last step of that asks whether to keep the app on. **Always on**: it stays connected when you close the
+   window, starts when you sign in, and installs each new version by itself, without asking (on Linux with apt).
+3. **Web page and API**, in the same step, lets the others connect. Their address and access code are in
+   **Settings**, where both can be changed later. Windows asks once whether its firewall may let other computers
+   in. With the access code left empty only programs on this computer itself can connect.
 
-- There is an icon next to the clock, where a desktop has a place for one. It is grey while something does not
-  answer. Click it, or start the app again, for the window.
-- What takes the computer itself (GEA's selection gate and DairyPlan) is only there to add on Windows. Only an
-  administrator can read it: the app then starts again and Windows asks for your permission, once.
+- There is an icon next to the clock, where a desktop has a place for one. It is grey while something is not
+  connected. Click it, or start the app again, for the window.
+- GEA's selection gate and DairyPlan are on the computer itself, so they are only there to connect on Windows, in
+  one step: the gate recognises a responder number, and DairyPlan knows which cow that is. Windows only allows it
+  for an administrator: the app then restarts and Windows asks for your permission, once.
 - What happened is in `agrigate.log` in the folder `.config\agrigate` of your own (`C:\Users\<you>`).
 
 **From Agrigate Farm**, which was a program of its own until 2.0: it installs the app by itself, and the app takes
@@ -51,7 +53,7 @@ It then answers at port 8080, with the web page as well. `farm.json` holds what 
 ```
 
 `token` is a word of your own choosing that every request has to carry; without one only the computer it
-runs on gets an answer. Whoever has it can also tell a manure robot in these settings to drive.
+runs on can connect. Whoever has it can also tell a manure robot in these settings to drive.
 
 `same` says which machines are known twice: here the robots themselves are the server's robots 101 and 102. They
 are then one machine each, with the second `id`. `agrigate show` and `GET /api/machines` tell the ids.
