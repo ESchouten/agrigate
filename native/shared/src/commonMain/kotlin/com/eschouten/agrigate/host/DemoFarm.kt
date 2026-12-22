@@ -92,7 +92,7 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
     val robot = c.robot()
     val wrong = robot.seen.value.at != null && !allowed(c)
     Source(c.id, c.name, c.driver, if (c.driver == ROBOT) "Discovery" else "Agrigate", c.address, robot.seen.value.at != null, if (wrong) "loginRejected" else null, if (wrong) tr.pinRefused else null, mapOf("machines" to Read(robot.seen.value.at)))
-  } + servers.map { Source(it.id, it.name.ifEmpty { null }, it.driver, "T4C", it.address, true, reads = mapOf("machines" to Read(ago(9.seconds)), "animals" to Read(ago(9.seconds)))) }
+  } + servers.map { Source(it.id, it.name.ifEmpty { null }, it.driver, "Lely T4C", it.address, true, reads = mapOf("machines" to Read(ago(9.seconds)), "animals" to Read(ago(9.seconds)))) }
 
   private fun events(): List<Event> = milking.flatMap { m ->
     listOfNotNull(
@@ -164,9 +164,9 @@ private fun Machine.place() = Place(id, name, kind)
 
 private val DRIVERS = listOf(
   Driver(ROBOT, "Discovery", listOf("machines"), "bluetooth", null, "optional", "pin", MachineKind.ManureRobot, Bluetooth("00:12:ff")),
-  Driver("t4c", "T4C", listOf("machines", "animals", "presence"), "http", 6969, "required", "userOrKey"),
-  Driver("fullsense", "FULLSENSE", listOf("machines", "animals", "presence"), "http", 12080, "required", "user"),
-  Driver("astronaut", "Astronaut", listOf("presence"), "udp", 6000, "required", "none", MachineKind.MilkingRobot),
+  Driver("t4c", "Lely T4C", listOf("machines", "animals", "presence"), "http", 6969, "required", "userOrKey"),
+  Driver("fullsense", "Fullwood FULLSENSE", listOf("machines", "animals", "presence"), "http", 12080, "required", "user"),
+  Driver("astronaut", "Lely Astronaut", listOf("presence"), "udp", 6000, "required", "none", MachineKind.MilkingRobot),
   Driver("vc3", "GEA VC3", listOf("presence"), "usbpcap", null, "optional", "none"),
   Driver(ANOTHER, "Agrigate", listOf("machines", "animals"), "http", 80, "required", "token"),
 )

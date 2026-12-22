@@ -46,7 +46,7 @@ class Robot(Bench):
 
 
 def test_listed():
-    assert {"id": "astronaut", "name": "Astronaut", "reads": ["presence"], "over": "udp", "port": 6000, "address": "required", "login": "none", "machine": "milkingRobot", "setup": False, "bluetooth": None} in drivers()
+    assert {"id": "astronaut", "name": "Lely Astronaut", "reads": ["presence"], "over": "udp", "port": 6000, "address": "required", "login": "none", "machine": "milkingRobot", "setup": False, "bluetooth": None} in drivers()
 
 
 def test_where_it_is_reached():
@@ -73,7 +73,7 @@ def test_goodbye():
 def test_the_robot_is_a_machine_before_it_says_anything():
     r = Robot()
     box, source = r.box(T0), r.source()
-    assert (box["id"], box["name"], box["kind"], box["identifies"], box["online"], box["animal"]) == ("astronaut", "Astronaut", "milkingRobot", True, False, None)
+    assert (box["id"], box["name"], box["kind"], box["identifies"], box["online"], box["animal"]) == ("astronaut", "Lely Astronaut", "milkingRobot", True, False, None)
     assert (source["online"], source["error"], source["message"]) == (False, "unreachable", "no message from " + ADDRESS)
 
 

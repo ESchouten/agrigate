@@ -43,8 +43,9 @@ internal fun Shell.homePage(s: FarmState, u: Ui, now: Long): Page {
       if (s.settings.connections.isEmpty() && platform != Platform.Web) Empty(Glyph.Robot, tr.nothingYet, tr.nothingYetHelp, "home-empty", Action(tr.add, "home-add", glyph = Glyph.Add) { connect(u) })
       else Empty(Glyph.Pending, tr.waiting, tr.waitingHelp, "home-waiting"),
     )
-    for ((group, machines) in s.machines.groupBy { it.group.orEmpty() }.toList().sortedBy { it.first }) {
-      add(Rows(group.ifEmpty { tr.machines }, machines.map { m -> machineRow(s, u, m, now) }, cards = true))
+    // with the others in its barn; where that is not known, before them, with the others of its kind
+    for ((title, machines) in s.machines.groupBy { m -> m.group?.ifEmpty { null } ?: tr.kinds(m.kind) }.toList().sortedBy { (_, all) -> all.first().group.orEmpty() }) {
+      add(Rows(title, machines.map { m -> machineRow(s, u, m, now) }, cards = true))
     }
     if (s.animals.isNotEmpty()) add(Rows(tr.herd, listOf(Row("animals", tr.animals, herdLine(s.animals), glyph = Glyph.Animal) { open(u, Screen.Animals) }), cards = true))
     widgetTip(s)?.let { add(it) }
@@ -66,9 +67,13 @@ private fun Shell.troubles(s: FarmState, u: Ui) = s.sources.filter { it.error !=
 private fun Shell.machineRow(s: FarmState, u: Ui, m: Machine, now: Long): Row {
   val ref = s.ref(m)
   return Row(
-    ref, m.name, if (s.busy(m)) tr.busyDots else line(m, now), glyph = glyph(m.kind), tone = tone(m), busy = s.busy(m), testId = "machine-$ref",
+    ref, title(m), if (s.busy(m)) tr.busyDots else line(m, now), glyph = glyph(m.kind), tone = tone(m), busy = s.busy(m), testId = "machine-$ref",
   ) { open(u, Screen.OfMachine(ref)) }
 }
+
+/** What it is, with the number its system has for it, when nobody gave it a name. */
+internal fun title(m: Machine) = title(m.id, m.name, m.kind)
+internal fun title(id: String, name: String, kind: MachineKind) = if (id.endsWith(".$name")) "${tr.kind(kind)} $name" else name
 
 internal fun glyph(kind: MachineKind) = when (kind) {
   MachineKind.MilkingRobot -> Glyph.Milk
@@ -139,7 +144,7 @@ internal fun Shell.machinePage(s: FarmState, u: Ui, m: Machine, now: Long, first
   }
   return Page(
     if (first) "home" else "machine", if (first) APP_NAME else tr.kind(m.kind), blocks,
-    Header(m.name, if (first || connection?.driver != ANOTHER) "" else tr.viaDevice(connection.address), pill(s, u, m, ref, busy, now), facts(m, ref, busy)),
+    Header(title(m), if (first || connection?.driver != ANOTHER) "" else tr.viaDevice(connection.address), pill(s, u, m, ref, busy, now), facts(m, ref, busy)),
     back = !first, tools = if (first) listOf(settingsTool(u)) else emptyList(),
     refresh = Refresh(u.refreshing) { read(m, ref) },
   )

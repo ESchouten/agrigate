@@ -76,7 +76,7 @@ def test_a_name_does_not_make_one_machine_of_two():
     def telegram(endpoint):
         farm.received(T0, struct.pack("<HQIHBHHBBI", 27, 0, 0, 9, 1, 1, 5, endpoint, 3, 8) + b"\x02\x60\x070245\r", 2)
         return [(m["id"], m["name"]) for m in farm.machines()]
-    robots = [("astronaut", "Astronaut"), ("astronaut-2", "Robot 1"), ("astronaut-3", "Robot 1")]
+    robots = [("astronaut", "Lely Astronaut"), ("astronaut-2", "Robot 1"), ("astronaut-3", "Robot 1")]
     assert telegram(0x87) == [*robots, ("vc3.1:4", "Gate")]
     assert telegram(0x85) == [*robots, ("vc3.1:4", "Gate 1:4"), ("vc3.1:3", "Gate 1:3")]
     status = ctypes.c_int32()   # which of the two is not for the farm to choose

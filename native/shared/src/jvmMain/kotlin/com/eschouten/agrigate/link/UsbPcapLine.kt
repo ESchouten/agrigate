@@ -17,14 +17,14 @@ import kotlinx.coroutines.withContext
 /** A capture per root hub, or a capture file played back in the place of [hub]. One that stops ends [run], which
  *  tells it; the others go on, and the next [run] starts only those that do not. */
 internal class UsbPcapLine(private val hub: String, private val program: String = installed()) : Line {
-  private val running = ConcurrentHashMap<String, Process>()
+  private val running = ConcurrentHashMap<String, AutoCloseable>()   // per hub what ends its capture
   @Volatile private var stopped = CompletableDeferred<String>()   // the first that did since run()
 
   override suspend fun run(opened: () -> Unit, received: (ByteArray) -> Unit) {
     stopped = CompletableDeferred()
     try {
       withContext(io) {
-        if (File(hub).isFile) thread(isDaemon = true, name = "usb") { File(hub).inputStream().use { packets(it, received) } }
+        if (File(hub).isFile) play(File(hub).inputStream(), received)
         else hubs().filterNot(running::containsKey).forEach { capture(it, received) }
       }
       opened()
@@ -48,19 +48,29 @@ internal class UsbPcapLine(private val hub: String, private val program: String 
   /** At most 256 bytes of a packet: a serial adapter's are small, a disk's are not. USBPcap's smallest buffer: it
    *  hands on what it has when that is full, and a cow is only a few bytes. */
   private fun capture(hub: String, received: (ByteArray) -> Unit) {
-    val own = ProcessBuilder(program, "-d", hub, "-A", "-s", "256", "-b", "4096", "-o", "-").start()
+    val process = ProcessBuilder(program, "-d", hub, "-A", "-s", "256", "-b", "4096", "-o", "-").start()
+    val own = AutoCloseable(process::destroy)
     running[hub] = own
     thread(isDaemon = true, name = "usb $hub") {
-      packets(own.inputStream) { if (running[hub] === own) received(it) }
-      val why = runCatching { own.errorStream.readBytes().decodeToString().trim().takeLast(300) }.getOrDefault("")
+      handOn(hub, own, process.inputStream, received)
+      val why = runCatching { process.errorStream.readBytes().decodeToString().trim().takeLast(300) }.getOrDefault("")
       running.remove(hub, own)
       stopped.complete(tr.usbStopped(hub, why.ifEmpty { "?" }))
     }
   }
 
+  private fun play(file: InputStream, received: (ByteArray) -> Unit) {
+    running[hub] = file
+    thread(isDaemon = true, name = "usb $hub") { file.use { handOn(hub, it, it, received) } }
+  }
+
+  private fun handOn(hub: String, own: AutoCloseable, stream: InputStream, received: (ByteArray) -> Unit) =
+    packets(stream) { synchronized(running) { if (running[hub] === own) received(it) } }
+
   override suspend fun send(data: ByteArray) {}
 
-  override fun close() = running.keys.forEach { running.remove(it)?.destroy() }
+  /** Nothing is handed on any more once this returns: what took it may be gone from then on. */
+  override fun close() = synchronized(running) { running.keys.forEach { running.remove(it)?.close() } }
 
   companion object {
     private fun installed() = File(System.getenv("ProgramW6432") ?: "C:\\Program Files", "USBPcap\\USBPcapCMD.exe").path

@@ -19,6 +19,7 @@ import com.eschouten.agrigate.texts.tr
 import com.eschouten.agrigate.ui.APP_NAME
 import com.eschouten.agrigate.ui.Linked
 import com.eschouten.agrigate.ui.Shell
+import com.eschouten.agrigate.ui.title
 import com.hivemq.client.mqtt.datatypes.MqttQos
 import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient
 import com.hivemq.client.mqtt.mqtt3.Mqtt3Client
@@ -204,7 +205,7 @@ class HomeAssistant(private val broker: Broker, private val farm: Farm, private 
       "device_class" to "problem", "entity_category" to "diagnostic", attributes = "{'sources': value_json.sources}")
   }
 
-  private fun machineDevice(m: Machine) = device("${broker.id}.${m.id}", m.name, m, topic(m.id)) {
+  private fun machineDevice(m: Machine) = device("${broker.id}.${m.id}", title(m), m, topic(m.id)) {
     val serves = m.kind == MachineKind.MilkingRobot || m.kind == MachineKind.FeedingStation
     if (m.kind != MachineKind.Gate) {
       val states = MachineState.entries.filter { it != MachineState.Unknown }.associate { word(MachineState.serializer(), it) to JsonPrimitive(tr.state(it, m.kind)) }
