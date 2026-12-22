@@ -76,7 +76,7 @@ class ThisComputerTest {
     assertEquals(1, told.readLines().count { "-d one" in it })
     assertTrue(told.readLines().count { "-d two" in it } == 2)
     val opened = CompletableDeferred<Unit>()
-    val again = async { line.run({ opened.complete(Unit) }) { heard.add(it) } }
+    val again = async { runCatching { line.run({ opened.complete(Unit) }) { heard.add(it) } } }   // two may stop again before it is called off
     opened.await()
     again.cancel()
     line.close()
