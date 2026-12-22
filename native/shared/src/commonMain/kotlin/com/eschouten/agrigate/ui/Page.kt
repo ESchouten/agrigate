@@ -5,6 +5,7 @@
 package com.eschouten.agrigate.ui
 
 const val APP_NAME = "Agrigate"
+internal const val HOME_ASSISTANT = "Home Assistant"
 
 /** A colour with a meaning. Never the colour alone: there is a word or a [Glyph] with it. */
 enum class Tone { Ok, Warn, Idle, Error, Brand, Neutral }

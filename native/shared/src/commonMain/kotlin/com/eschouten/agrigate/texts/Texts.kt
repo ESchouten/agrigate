@@ -490,6 +490,23 @@ class Tr(val code: String) {
   val onlyHere: String get() = t("Zonder toegangscode krijgt alleen deze computer antwoord.", "Without an access code only this computer gets an answer.")
   val apiPortHelp: String get() = t("Een getal van 1024 tot 65535", "A number from 1024 to 65535")
 
+  // ---- the farm in Home Assistant ----
+  val homeAssistantHelp: String get() = t(
+    "Je machines verschijnen vanzelf in Home Assistant, om te bekijken en meldingen mee te maken. Ze zijn daar alleen af te lezen, niet te bedienen.",
+    "Your machines show up in Home Assistant by themselves, to look at and to make alerts with. They can only be read there, not controlled.",
+  )
+  val homeAssistantAddressHelp: String get() = t(
+    "Het adres van de MQTT-broker, meestal dat van Home Assistant zelf.",
+    "The address of the MQTT broker, usually that of Home Assistant itself.",
+  )
+  fun homeAssistantHas(machines: Int): String = if (machines == 1) t("Verbonden, met 1 machine.", "Connected, with 1 machine.") else t("Verbonden, met $machines machines.", "Connected, with $machines machines.")
+  val brokerRefuses: String get() = t("De MQTT-broker weigert de gebruiker of het wachtwoord.", "The MQTT broker rejects the user or the password.")
+  fun brokerUnreachable(address: String): String = t("Kan de MQTT-broker op $address niet bereiken.", "Cannot reach the MQTT broker at $address.")
+  val stateTitle: String get() = t("Stand", "State")
+  val visitSince: String get() = t("Bezoek sinds", "Visit since")
+  val milkingsFailed: String get() = t("Mislukte melkingen", "Failed milkings")
+  val animalEvent: String get() = t("Dier", "Animal")
+
   // ---- the farm -----------------------------------------------------------------------
   val myFarm: String get() = t("Mijn bedrijf", "My farm")
   val machines: String get() = t("Machines", "Machines")

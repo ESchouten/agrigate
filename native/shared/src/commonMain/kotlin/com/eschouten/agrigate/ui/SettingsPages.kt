@@ -5,6 +5,7 @@ import com.eschouten.agrigate.AppVersion
 import com.eschouten.agrigate.api.Driver
 import com.eschouten.agrigate.api.Machine
 import com.eschouten.agrigate.app.AppSettings
+import com.eschouten.agrigate.app.Broker
 import com.eschouten.agrigate.app.Connection
 import com.eschouten.agrigate.app.FarmState
 import com.eschouten.agrigate.app.LogEntry
@@ -40,6 +41,7 @@ internal fun Shell.settingsPage(s: FarmState, u: Ui, now: Long): Page {
         else -> u.served.address.ifEmpty { null }?.let { tr.apiFooter(it) }.orEmpty()
       }))
       if (settings.serving) u.served.qr?.let { add(Qr(it)) }
+      add(homeAssistant(settings.homeAssistant, u.linked))
     }
     add(Rows(tr.language, listOf(Row("language", tr.language, languageName(settings.language), glyph = Glyph.Translate) {
       ask(Choices(tr.language, (listOf("") + appLanguages).map { code -> Choice(languageName(code), "language-${code.ifEmpty { "phone" }}", code == settings.language) { change { it.copy(language = code) } } }))
@@ -55,6 +57,27 @@ internal fun Shell.settingsPage(s: FarmState, u: Ui, now: Long): Page {
     )))
   }
   return Page("settings", tr.settings, blocks)
+}
+
+/** The farm in Home Assistant: switched on it needs to know where that is. */
+private fun Shell.homeAssistant(b: Broker, linked: Linked): Rows {
+  fun edit(change: (Broker) -> Broker) = change { it.copy(homeAssistant = change(it.homeAssistant)) }
+  fun on(address: String) = edit { it.copy(on = address.isNotEmpty(), address = address, id = it.id.ifEmpty { Broker.newId() }) }
+  fun askAddress() = askText(tr.address, b.address, Field.Kind.Address, "homeassistant.local", tr.homeAssistantAddressHelp, ::on)
+  return Rows(HOME_ASSISTANT, listOf(
+    Row("ha", HOME_ASSISTANT, if (b.on) tr.on else tr.off, glyph = Glyph.Server, on = b.on, flip = { on ->
+      if (!on) edit { it.copy(on = false) } else if (b.address.isEmpty()) askAddress() else on(b.address)
+    }),
+  ) + if (!b.on) emptyList() else listOf(
+    Row("ha-address", tr.address, b.address, glyph = Glyph.Computer) { askAddress() },
+    Row("ha-user", tr.user, b.user.ifEmpty { "–" }, glyph = Glyph.Badge) { askText(tr.user, b.user) { text -> edit { it.copy(user = text) } } },
+    Row("ha-password", tr.password, dots(b.password).ifEmpty { "–" }, glyph = Glyph.Lock) { askText(tr.password, b.password, Field.Kind.Password) { text -> edit { it.copy(password = text) } } },
+  ), footer = when {
+    !b.on -> tr.homeAssistantHelp
+    linked.error != null -> linked.error
+    linked.machines != null -> tr.homeAssistantHas(linked.machines)
+    else -> tr.connecting + "..."
+  })
 }
 
 private fun languageName(code: String) = when (code) {

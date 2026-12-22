@@ -11,6 +11,7 @@ Every machine and animal of a farm in one place, whatever their make: in one app
 | **The app** | The farm at a glance on Android, Windows, macOS, Linux, iPhone and in a browser; start, stop and drive a manure robot | [Install and use](docs/app.md) |
 | **The buttons for a manure robot** | Its routes on the three buttons of an M5Stack at the barn door; needs no phone or wifi | [Install and use](docs/buttons.md) |
 | **The API** | Machines, animals and what happens, for other programs: from [a computer that is always on](docs/farm.md) or the buttons, over HTTP; or in Python and C++ | [The API](docs/api.md) |
+| **Home Assistant** | The machines and what happens with the animals, there by themselves, for alerts and dashboards | [Switch it on](docs/farm.md#in-home-assistant) |
 
 ## What it can read and control
 

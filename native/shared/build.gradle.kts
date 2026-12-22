@@ -79,10 +79,12 @@ kotlin {
         device()
         implementation("io.ktor:ktor-client-cio:$ktor")
         implementation("org.jmdns:jmdns:3.6.5")   // the desktop's web API as agrigate-1a2b.local
+        implementation("com.hivemq:hivemq-mqtt-client:1.4.2")   // the farm in Home Assistant
         implementation("com.google.zxing:core:3.5.4")   // its QR code for a phone's camera
         runtimeOnly("org.slf4j:slf4j-nop:2.0.19")   // what the libraries say goes nowhere, also not in the app's log
       }
     }
+    jvmTest.dependencies { implementation("io.moquette:moquette-broker:0.17") }   // stands in for Home Assistant's MQTT broker
     iosMain {
       kotlin.srcDir("src/deviceMain/kotlin")
       dependencies {
