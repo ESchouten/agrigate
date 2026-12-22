@@ -159,7 +159,7 @@ class FakeRobot:
         with self._lock:
             try:
                 self.on(data)
-            except (BrokenPipeError, ValueError):   # client already gone (slow-mode thread)
+            except (OSError, ValueError):   # client already gone (slow-mode thread)
                 self._live = False
 
     def draw(self):

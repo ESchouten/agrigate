@@ -37,7 +37,7 @@ class FarmAppTest {
     assertEquals(Outcome("read", message = "Status bijgewerkt"), o)
     val m = app.state.value.robot
     assertEquals(true, m.cleaning?.schedule)
-    assertEquals("21:00:00", m.cleaning?.nextRun)
+    assertEquals("21:00", m.cleaning?.nextRun)
     assertEquals(13.5, m.cleaning?.batteryVolt)
     assertEquals(MachineState.Idle, m.state)
     assertTrue(app.state.value.log.isEmpty())

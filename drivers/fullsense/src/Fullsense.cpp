@@ -42,7 +42,7 @@ const char* const kAlarm[] = {
 
 template <size_t N>
 std::string name(const Json& value, const char* const (&names)[N]) {
-  if (value.type != Json::Number) return value.str();
+  if (!value.isNumber()) return value.str();
   const int i = (int)value.num(-1);
   return i >= 0 && i < (int)N ? names[i] : "";
 }
@@ -95,7 +95,7 @@ Reproduction reproduction(const std::string& r) {
 
 /** The animal's tag: "fw.tagType1" (pedometer) on a real server, another number for another kind of tag. */
 std::string responder(const Json& identifiers) {
-  for (const Json& i : identifiers.items)
+  for (const Json& i : identifiers.items())
     if (i["scheme"].str().compare(0, 10, "fw.tagType") == 0) return i["id"].str();
   return "";
 }
@@ -187,7 +187,7 @@ class Fullsense : public HttpSource {
   void readMachines() override {
     get(kRobots, [this](const Json& locations) {
       boxes_.clear();
-      for (const Json& l : locations.items) {
+      for (const Json& l : locations.items()) {
         Machine m;
         m.id = l["id"].str();
         m.name = l["description"].str();
@@ -221,7 +221,7 @@ class Fullsense : public HttpSource {
       if (page == 1)
         for (const auto& b : boxes_)
           if (b.second != kShared) found.machines[b.second].milking = Milking{0, 0, 0};
-      for (const Json& v : icar::items(answer).items) {
+      for (const Json& v : icar::items(answer).items()) {
         const auto it = boxes_.find(v["milkingBoxNumber"].str());
         const int64_t start = timeMs(v["milkingStartingDateTime"].str());
         if (it == boxes_.end() || it->second == kShared || start < from) continue;   // changed lately, milked before
@@ -323,7 +323,7 @@ class Fullsense : public HttpSource {
     const bool toldMeanwhile = telling_;   // else something may happen between this answer and the first message
     get(kRobots, [this, toldMeanwhile](const Json& locations) {
       asked_ = telling_ && toldMeanwhile;
-      for (const Json& l : locations.items) {
+      for (const Json& l : locations.items()) {
         const std::string id = l["id"].str(), milking = l["currentMilkRecordingId"].str();
         Place& p = places.at(id, Kind::MilkingRobot);
         p.name = l["description"].str();
@@ -358,7 +358,7 @@ class Fullsense : public HttpSource {
     withFarm([this](const std::string& farm) {
       get(farm + "animals", [this, farm](const Json& answer) {
         herd_ = std::make_unique<icar::Herd>(found.animals);
-        for (const Json& a : icar::items(answer).items) {
+        for (const Json& a : icar::items(answer).items()) {
           if (a["status"].str() == "Dead" || a["status"].str() == "OffFarm") continue;
           Animal x;
           x.id = a["identifier"]["id"].str();
@@ -382,7 +382,7 @@ class Fullsense : public HttpSource {
   }
 
   void readLactations(const Json& answer) {
-    for (const Json& l : icar::items(answer).items)
+    for (const Json& l : icar::items(answer).items())
       if (Animal* x = herd_->animal(l["animal"])) {
         if (l["parity"].num(0) > x->lactation.value_or(-1)) x->lactation = l["parity"].number();
         x->calvingDate = std::max(x->calvingDate, day(l["beginDate"].str()));
@@ -401,7 +401,7 @@ class Fullsense : public HttpSource {
   void setup(const std::string& user, const std::string& password) override {
     get("/api/Settings/GetRoles", [this, user, password](const Json& roles) {
       std::string role, all;
-      for (const Json& r : roles.items) {
+      for (const Json& r : roles.items()) {
         std::string lower = r.str();
         for (char& c : lower) c = (char)tolower((unsigned char)c);
         if (role.empty() && (lower.find("program") != std::string::npos || lower.find("applicat") != std::string::npos)) role = r.str();
@@ -411,7 +411,7 @@ class Fullsense : public HttpSource {
       get("/api/Settings/GetUsers", [this, user, password, role](const Json& users) {
         const std::string once = oneTimePassword();
         Json account = Json::object({{"isActive", true}, {"firstName", user}, {"lastName", ""}, {"userName", user}, {"role", role}, {"oneTimePassword", once}});
-        for (const Json& u : users.items)   // a user of that name already: it gets the new password
+        for (const Json& u : users.items())   // a user of that name already: it gets the new password
           if (u["userName"].str() == user) account.set("id", u["id"]);
         post("/api/Settings/SaveUser", account, [this, user, password, once](const Json&) {
           Json change = credentials(user, once);

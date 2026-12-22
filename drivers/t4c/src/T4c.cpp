@@ -65,7 +65,7 @@ class T4c : public HttpSource {
   void readMachines() override {
     get("/t4capi/astronaut/overviews", [this](const Json& answer) {
       if (refused(answer, "robots")) return;
-      for (const Json& o : answer["data"].items) {
+      for (const Json& o : answer["data"].items()) {
         Machine m;
         m.id = o["id"].str();
         m.name = o["name"].str();
@@ -78,7 +78,7 @@ class T4c : public HttpSource {
       for (size_t i = 0; i < found.machines.size(); i++) {
         const std::string id = found.machines[i].id;
         get("/t4capi/alarms/astronaut/" + id, [this, i](const Json& answer) {
-          for (const Json& a : answer["data"].items)
+          for (const Json& a : answer["data"].items())
             found.machines[i].alarms.push_back({timeMs(a["creationDate"].str(), true), Severity::Unknown, a["indicationId"].str(), a["description"].str()});
         }, true);
         get("/t4capi/astronaut/" + id + "/detail", [this, i](const Json& answer) {
@@ -97,7 +97,7 @@ class T4c : public HttpSource {
   void readPresence() override {
     get("/t4capi/astronaut/overviews", [this](const Json& answer) {
       if (refused(answer, "robots")) return;
-      for (const Json& o : answer["data"].items) {
+      for (const Json& o : answer["data"].items()) {
         Place& p = places.at(o["id"].str(), Kind::MilkingRobot);
         p.name = o["name"].str();
         const std::string number = o["aniUserNumber"].str(), now_ = number + " " + o["lastProcessTime"].str();
@@ -115,7 +115,7 @@ class T4c : public HttpSource {
     herd_ = std::make_unique<icar::Herd>(found.animals);
     get("/t4capi/Animals/active", [this](const Json& answer) {
       if (refused(answer, "animals")) return;
-      for (const Json& a : answer["data"].items) {
+      for (const Json& a : answer["data"].items()) {
         Animal x;
         x.id = a["id"].str();
         x.number = a["userNumber"].str();
@@ -133,7 +133,7 @@ class T4c : public HttpSource {
       }
       get("/t4capi/v2/herds", [this](const Json& answer) {
         std::string ucn;
-        for (const Json& row : answer["data"].items)
+        for (const Json& row : answer["data"].items())
           if (ucn.empty()) ucn = row["ucnNumber"].str();
         if (ucn.empty()) return fail(Fault::Unexpected, "herds: no UCN number for the events");
         readEvents("?ucnNumber=" + ucn);
@@ -144,7 +144,7 @@ class T4c : public HttpSource {
   void readStatus(const Json& statuses) {
     std::map<std::string, Animal*> byId;
     for (Animal& a : found.animals) byId[a.id] = &a;
-    for (const Json& st : statuses.items) {
+    for (const Json& st : statuses.items()) {
       const auto it = byId.find(st["animalId"].str());
       if (it == byId.end()) continue;
       Animal& x = *it->second;
@@ -163,7 +163,7 @@ class T4c : public HttpSource {
 
   void readEvents(const std::string& farm) {
     get("/t4capi/v2/sires", [this](const Json& answer) {
-      for (const Json& sire : answer["data"].items) {
+      for (const Json& sire : answer["data"].items()) {
         if (!sire["sireCode"].str().empty()) herd_->sireByCode[sire["sireCode"].str()] = sire["sireName"].str();
         if (!sire["lifeNumber"].str().empty()) herd_->sireByLife[sire["lifeNumber"].str()] = sire["sireName"].str();
       }
@@ -174,7 +174,7 @@ class T4c : public HttpSource {
       get(path + list.first + farm, [this, event](const Json& answer) { icar::read(*herd_, answer, event); }, true);
     }
     get(path + "gestations" + farm, [this](const Json& answer) {   // T4C's own list
-      for (const Json& e : answer["data"].items)
+      for (const Json& e : answer["data"].items())
         if (Animal* x = herd_->animal(e["animal"]))
           if (x->reproduction == Reproduction::Pregnant) x->expectedCalving = day(e["expectedCalvingDate"].str());
     }, true);

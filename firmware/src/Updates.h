@@ -1,0 +1,26 @@
+// The device's own updates: signed releases on GitHub (Manifest.h). Only a file whose signature is right, for
+// this board and newer than what runs, goes into the other app slot; its SHA-256 is checked on the way.
+// Anything wrong, and the version that runs stays.
+#pragma once
+#include "Manifest.h"
+
+namespace updates {
+
+enum class Is { Unknown, Ours, Newer, Forged };
+struct Latest {
+  Is is = Is::Unknown;   // it could not be read
+  Manifest release;
+};
+/** What the newest release is, compared to what runs here. Both need the wifi, and take everything else down
+ *  for it (network::Alone). */
+Latest latest();
+
+enum class Installed { Yes, No, Forged, Stopped };
+/** Yes: it runs after a restart. [quietly]: any button stops it. */
+Installed install(const Manifest& release, bool quietly);
+
+/** Installs a newer version by itself: looked for once a day, and after a start (Erik 2026-11-17). Never while
+ *  somebody is at the buttons or the robot is owed something; a press stops it, and true says so. */
+bool tick();
+
+}  // namespace updates

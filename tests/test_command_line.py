@@ -41,7 +41,7 @@ def test_drivers():
 def test_a_manure_robot():
     robot()
     end, out, _ = agrigate("show", ROBOT)
-    assert end == 0 and "discovery: ok" in out and "idle" in out and "schedule on, next run 21:00:00, battery 13.5 V" in out and Air.tries == 1
+    assert end == 0 and "discovery: ok" in out and "idle" in out and "schedule on, next run 21:00, battery 13.5 V" in out and Air.tries == 1
     end, out, _ = agrigate("start", "B", ROBOT)
     assert end == 0 and "working" in out and Air.robot.mode == "driving" and Air.robot.sel == 1
     end, out, err = agrigate("start", "A", ROBOT)

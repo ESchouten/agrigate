@@ -72,9 +72,11 @@ jobs:
           path: firmware/.pio/build
           key: pio-build-${{ hashFiles('firmware/platformio.ini') }}-${{ github.sha }}
           restore-keys: pio-build-${{ hashFiles('firmware/platformio.ini') }}-
-      - run: pip install platformio cryptography
-      - name: Firmware on a computer (editors, update manifest, syntax check)
-        run: python tests/test_firmware.py
+      - run: pip install platformio cryptography pyyaml jsonschema
+      - name: Its small parts, and the buttons as a whole next to a simulated robot
+        run: |
+          python tests/test_firmware.py
+          python tests/test_buttons.py
       - name: Build the M5Stack firmware
         working-directory: firmware
         run: pio run

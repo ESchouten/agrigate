@@ -55,7 +55,7 @@ enum class Step {
   Answered = 9,     // planning question answered: route is running
   Restored = 10,    // dry run / abort: back on home screen as before
   Syncing = 11,     // the robot sends its image set (first connection): syncPercent()
-  Manual = 11,      // HANDBEDIENING open (safety question answered with Ja)
+  Manual = 12,      // HANDBEDIENING open (safety question answered with Ja)
 };
 
 class Robot {
@@ -117,28 +117,20 @@ class Robot {
   // Answering Ja means the user has sight of the robot: only call it on a user's request.
   Result enterManual();
   bool inManual() const;
-  // Soft1 = left motor on/off, Soft2 = forward/backward, Soft3 = right motor on/off.
-  // Settings only, nothing moves. Busy if HANDBEDIENING is not on the screen.
-  // On HANDM. LADER: Soft1 / Soft3 = the charger is on the left / right.
-  Result manualKey(Key k);
+  // There its keys are the robot's own: Soft1 = left motor on/off, Soft2 = forward/backward, Soft3 =
+  // right motor on/off, and it drives while Start/Stop is held.
   // HANDM. LADER, to drive onto the charger (Briek 2026-11-20, the camera's depth is poor for
   // the charge strips): one Enter after HANDBEDIENING (enterManual() first if needed). There
   // the robot shows the charger's side (L / R, kept by the robot) and the battery's voltage
-  // and current; Start/Stop starts the approach (driveBegin()). exitManual() leaves it too.
+  // and current; Soft1 / Soft3 = its side, Start/Stop starts the approach. exitManual() leaves it too.
   Result enterCharger();
   bool inCharger() const { return screen.isCharger(); }
-  ChargerState chargerState() const { return screen.charger(); }
   // A key held as on the robot's own panel: holdBegin sends "down", driveHold keeps it held
-  // (repeat every 100 ms) and must be called in a loop, holdEnd sends "up". The robot drives
-  // while Start/Stop is held in manual control: driveBegin checks that screen (or HANDM. LADER) first.
-  // disconnect() and exitManual() also end a hold.
+  // (repeat every 100 ms) and must be called in a loop, holdEnd sends "up". disconnect() and
+  // exitManual() also end a hold.
   void holdBegin(Key k);
   void holdEnd();
-  Result driveBegin();
   void driveHold(uint32_t ms);
-  void driveEnd() { holdEnd(); }
-  bool driving() const { return held_ == (int)Key::StartStop; }
-  ManualState manualState() const { return screen.manual(); }
   bool linked() { return t_.linkUp(); }
   // Leave HANDBEDIENING or HANDM. LADER: Esc back to the home screen (via the main menu if needed) and
   // switch the planning back on if enterManual switched it off.

@@ -1,17 +1,14 @@
 #include "Json.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 namespace agrigate {
-namespace {
 
-const Json kNull;
-const std::string kEmpty;
-
-struct Parser {
+struct Json::Parser {
   const char* p;
   const char* end;
   bool ok = true;
@@ -63,64 +60,56 @@ struct Parser {
     if (p >= end || depth > 64) { ok = false; return j; }
     if (*p == '{') {
       p++;
-      j.type = Json::Object;
+      j = Json::object({});
       if (take('}')) return j;
       do {
         if (!take('"')) { ok = false; return j; }
         std::string key = string();
         if (!take(':')) { ok = false; return j; }
-        j.members.emplace_back(std::move(key), value(depth + 1));
+        j.set(std::move(key), value(depth + 1));
       } while (ok && take(','));
       if (!take('}')) ok = false;
     } else if (*p == '[') {
       p++;
-      j.type = Json::Array;
+      j = Json::array();
       if (take(']')) return j;
-      do j.items.push_back(value(depth + 1)); while (ok && take(','));
+      do j.add(value(depth + 1)); while (ok && take(','));
       if (!take(']')) ok = false;
     } else if (*p == '"') {
       p++;
-      j.type = Json::String;
-      j.text = string();
+      j = string();
     } else if (word("true") || word("false")) {
-      j.type = Json::Bool;
-      j.text = p[-2] == 'u' ? "true" : "false";
+      j = p[-2] == 'u';
     } else if (!word("null")) {
       const char* from = p;
       while (p < end && *p && (strchr("+-.eE", *p) || (*p >= '0' && *p <= '9'))) p++;
       if (p == from) { ok = false; return j; }
-      j.type = Json::Number;
-      j.text.assign(from, p);
+      j.is_ = Number{std::string(from, p)};
     }
     return j;
   }
 };
 
+namespace {
+
 void write(const Json& j, std::string& o) {
-  bool first = true;
-  switch (j.type) {
-    case Json::Null: o += "null"; break;
-    case Json::Bool:
-    case Json::Number: o += j.text; break;
-    case Json::String: o += quote(j.text); break;
-    case Json::Array:
-      o += '[';
-      for (const Json& i : j.items) {
-        if (!first) o += ',';
-        first = false;
-        write(i, o);
-      }
-      o += ']';
-      break;
-    case Json::Object:
-      o += '{';
-      for (const auto& m : j.members) {
-        if (!first) o += ',';
-        first = false;
-        o += quote(m.first) + ':';
-        write(m.second, o);
-      }
-      o += '}';
+  const char* between = "";
+  if (j.isObject()) {
+    o += '{';
+    for (const auto& [key, value] : j.members()) {
+      o += std::exchange(between, ",") + quote(key) + ':';
+      write(value, o);
+    }
+    o += '}';
+  } else if (j.isArray()) {
+    o += '[';
+    for (const Json& item : j.items()) {
+      o += std::exchange(between, ",");
+      write(item, o);
+    }
+    o += ']';
+  } else {
+    o += j.isNull() ? "null" : j.isText() ? quote(j.str()) : j.str();
   }
 }
 
@@ -135,39 +124,57 @@ Json Json::parse(const std::string& text, bool* ok) {
   return good ? j : Json();
 }
 
+const Json::Items& Json::items() const& {
+  static const Items none;
+  const Items* all = std::get_if<Items>(&is_);
+  return all ? *all : none;
+}
+
+const Json::Members& Json::members() const& {
+  static const Members none;
+  const Members* all = std::get_if<Members>(&is_);
+  return all ? *all : none;
+}
+
+static const Json kNull;
+
 const Json& Json::operator[](const char* key) const {
-  for (const auto& m : members) if (m.first == key) return m.second;
+  for (const auto& [name, value] : members()) if (name == key) return value;
   // servers differ in case for the same field (T4C's description says "data", a real T4C answers
   // "Data"): a key not found as written is looked up again ignoring ASCII case
-  for (const auto& m : members) {
-    const char* k = key;
-    size_t i = 0;
-    for (; i < m.first.size() && k[i]; i++)
-      if (tolower((unsigned char)m.first[i]) != tolower((unsigned char)k[i])) break;
-    if (i == m.first.size() && !k[i]) return m.second;
-  }
+  const auto same = [](char a, char b) { return tolower((unsigned char)a) == tolower((unsigned char)b); };
+  for (const auto& [name, value] : members())
+    if (name.size() == strlen(key) && std::equal(name.begin(), name.end(), key, same)) return value;
   return kNull;
 }
 
-const Json& Json::at(size_t index) const { return index < items.size() ? items[index] : kNull; }
+const Json& Json::at(size_t index) const { return index < items().size() ? items()[index] : kNull; }
 
-const std::string& Json::str() const { return type == String || type == Number || type == Bool ? text : kEmpty; }
+const std::string& Json::str() const {
+  static const std::string yes = "true", no = "false", none;
+  if (const bool* b = std::get_if<bool>(&is_)) return *b ? yes : no;
+  if (const Number* n = std::get_if<Number>(&is_)) return n->text;
+  const std::string* text = std::get_if<std::string>(&is_);
+  return text ? *text : none;
+}
 
 std::optional<double> Json::number() const {
-  if (type != Number) return std::nullopt;
-  return strtod(text.c_str(), nullptr);
+  if (!isNumber()) return std::nullopt;
+  return strtod(str().c_str(), nullptr);
 }
 
-Json::Json(double n) : type(Number) {
+Json::Json(double n) {
   char b[32];
   snprintf(b, sizeof b, "%.10g", n);
-  text = b;
+  is_ = Number{b};
 }
 
-Json Json::object(std::initializer_list<std::pair<const char*, Json>> members) {
+Json Json::object(std::initializer_list<Member> members) {
   Json j;
-  j.type = Object;
-  for (const auto& m : members) j.members.emplace_back(m.first, m.second);
+  Members all;
+  all.reserve(members.size() + 1);   // a tag may follow
+  for (const Member& m : members) all.emplace_back(m.key, std::move(m.value));
+  j.is_ = std::move(all);
   return j;
 }
 
@@ -208,13 +215,13 @@ void digest(const Json& j, uint64_t& h) {
     for (unsigned char c : text) h = (h ^ c) * 1099511628211u;
     h = (h ^ 0x100) * 1099511628211u;
   };
-  h = (h ^ (uint64_t)j.type) * 1099511628211u;
-  mix(j.text);
-  for (const Json& item : j.items) digest(item, h);
-  for (const auto& m : j.members)
-    if (m.first != "updated") {
-      mix(m.first);
-      digest(m.second, h);
+  mix(j.isObject() ? "{" : j.isArray() ? "[" : j.isText() ? "\"" : "");
+  mix(j.str());
+  for (const Json& item : j.items()) digest(item, h);
+  for (const auto& [key, value] : j.members())
+    if (key != "updated") {
+      mix(key);
+      digest(value, h);
     }
 }
 

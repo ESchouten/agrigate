@@ -26,6 +26,8 @@ info:
     for all of them in one request, `GET /api?tag={tag}&wait=30`: its `tags` say which to get again.
 
     An answer that is not 200 is `{"error", "message"}`: a word for a program and a text for people.
+    Any request can get 401 (no token, or a wrong one) and 503 (`closed`: it is stopping, or a small
+    device has no room for one more that waits; ask again in a while).
 
     In Python this API is `agrigate.Farm`, in C and C++ `agrigate_call` (core/agrigate.h): the
     same paths and answers without a network.
@@ -158,6 +160,21 @@ paths:
     post:
       summary: Whether it runs its routes by itself, on its own times
       operationId: schedule
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      responses: *command
+  /api/machines/{machine}/manual/{to}:
+    parameters:
+      - { $ref: "#/components/parameters/Machine" }
+      - { name: to, in: path, required: true, schema: { type: string, enum: ["on", "charger", "off"] } }
+    post:
+      summary: Drive it by hand
+      operationId: manual
+      description: |
+        `on`: to the robot's own screen for it, with its safety question answered with yes, so only for
+        a person who can see the robot. Then keep asking for the `panel`: its `manual` says how the
+        motors stand, `soft1` and `soft3` switch the left and the right one, `soft2` the direction, and it
+        drives while `startStop` is held. `charger`: the same, to put it on its charger. `off`, or 5
+        seconds after the panel was last asked for: back to its routes, with the schedule as it was.
       parameters: [{ $ref: "#/components/parameters/WaitDone" }]
       responses: *command
   /api/machines/{machine}/cancel:
@@ -363,7 +380,7 @@ components:
             properties:
               done:
                 type: [string, "null"]
-                enum: [read, started, checked, stopped, continued, ended, scheduleOn, scheduleOff, cancelling, pressed, down, up, null]
+                enum: [read, started, checked, stopped, continued, ended, scheduleOn, scheduleOff, manualOn, manualOff, charger, cancelling, pressed, down, up, null]
                 description: "What was done; `null`: it is under way"
               machine: { allOf: [{ $ref: "#/components/schemas/Machine" }, { $ref: "#/components/schemas/Tagged" }], description: As it is then }
     Refused: { description: It did not go, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -378,7 +395,7 @@ components:
               sources: { type: array, items: { $ref: "#/components/schemas/Source" } }
               tag: { $ref: "#/components/schemas/Tag" }
   schemas:
-    Time: { type: [string, "null"], format: date-time }
+    Time: { type: [string, "null"], format: date-time, description: "`null` also from a device whose clock was never set" }
     Day: { type: [string, "null"], format: date }
     Text: { type: [string, "null"] }
     Count: { type: [number, "null"] }
@@ -470,7 +487,7 @@ components:
           description: |
             What it can be told to do; empty: it can only be read. `start`: its routes' `start`, `check` and
             `button`; `routes`: `routes/read`; the others by their own path.
-          items: { type: string, enum: [refresh, start, stop, schedule, answer, routes, panel] }
+          items: { type: string, enum: [refresh, start, stop, schedule, answer, routes, panel, manual] }
         running:
           description: The command it carries out now
           oneOf:
@@ -492,12 +509,13 @@ components:
 
     Cleaning:
       type: object
-      required: [schedule, nextRun, route, activity, batteryVolt, asks, routes]
+      required: [schedule, nextRun, route, activity, language, batteryVolt, asks, routes]
       properties:
         schedule: { $ref: "#/components/schemas/YesNo", description: "Whether it runs its routes by itself, on its own times. Stays `true` while a route runs after which it comes back on" }
-        nextRun: { $ref: "#/components/schemas/Text", description: "When, as the robot shows it (`21:00:00`)" }
+        nextRun: { $ref: "#/components/schemas/Text", description: "When, on the robot's own clock (`21:00`)" }
         route: { $ref: "#/components/schemas/Text", description: "The one that runs now, as the robot shows it" }
         activity: { $ref: "#/components/schemas/Text", description: "What it is doing, in its own words" }
+        language: { $ref: "#/components/schemas/Text", description: "Of its display, and so of `activity` (`nl`)" }
         batteryVolt: { $ref: "#/components/schemas/Count" }
         asks: { type: [string, "null"], enum: [finishRoute, null], description: "What it asks a person (`answer`)" }
         routes:

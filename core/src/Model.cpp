@@ -72,7 +72,7 @@ Json json(const Milking& m) { return Json::object({{"kg", m.kg}, {"count", m.cou
 
 Json json(const Cleaning& c) {
   return Json::object({{"schedule", c.schedule ? Json(*c.schedule) : Json()}, {"nextRun", known(c.nextRun)}, {"route", known(c.route)},
-                       {"activity", known(c.activity)}, {"batteryVolt", c.batteryVolt}, {"asks", c.finishRoute ? Json("finishRoute") : Json()},
+                       {"activity", known(c.activity)}, {"language", known(c.language)}, {"batteryVolt", c.batteryVolt}, {"asks", c.finishRoute ? Json("finishRoute") : Json()},
                        {"routes", list(c.routes, [](const Route& r) { return Json::object({{"id", r.id}, {"name", known(r.name)}, {"runs", known(r.runs)}}); })}});
 }
 
@@ -125,7 +125,7 @@ Machine machine(const Json& j) {
   m.stateRaw = j["stateRaw"].str();
   m.stateSince = timeMs(j["stateSince"].str());
   m.lastVisit = timeMs(j["lastVisit"].str());
-  for (const Json& a : j["alarms"].items) m.alarms.push_back(alarm(a));
+  for (const Json& a : j["alarms"].items()) m.alarms.push_back(alarm(a));
   if (const Json& k = j["milking"]; !k.isNull()) m.milking = Milking{k["kg"].number(), k["count"].number(), k["failed"].number()};
   if (const Json& k = j["cleaning"]; !k.isNull()) {
     Cleaning& c = m.cleaning.emplace();
@@ -133,15 +133,16 @@ Machine machine(const Json& j) {
     c.nextRun = k["nextRun"].str();
     c.route = k["route"].str();
     c.activity = k["activity"].str();
+    c.language = k["language"].str();
     c.batteryVolt = k["batteryVolt"].number();
     c.finishRoute = k["asks"].str() == "finishRoute";
-    for (const Json& r : k["routes"].items) c.routes.push_back({r["id"].str(), r["name"].str(), r["runs"].str()});
+    for (const Json& r : k["routes"].items()) c.routes.push_back({r["id"].str(), r["name"].str(), r["runs"].str()});
   }
-  for (const Json& word : j["can"].items) m.can.push_back(word.str());
+  for (const Json& word : j["can"].items()) m.can.push_back(word.str());
   if (const Json& k = j["running"]; !k.isNull()) {
     Running& r = m.running.emplace();
     r.what = k["what"].str();
-    for (const Json& step : k["steps"].items) r.steps.push_back(step.str());
+    for (const Json& step : k["steps"].items()) r.steps.push_back(step.str());
     r.progress = k["progress"].number();
     r.cancellable = k["cancellable"].isTrue();
   }
@@ -156,15 +157,15 @@ Animal animal(const Json& j) {
   for (const auto& f : kFigures) a.*f.second = j[f.first].number();
   read(kProduction, j["production"], a.production);
   read(kReproduction, j["reproduction"], a.reproduction);
-  for (const Json& e : j["inseminations"].items) {
+  for (const Json& e : j["inseminations"].items()) {
     a.inseminations.push_back({e["date"].str(), e["sireName"].str(), e["sireCode"].str(), e["sireLifeNumber"].str()});
     read(kInsemination, e["type"], a.inseminations.back().type);
   }
-  for (const Json& e : j["pregnancyChecks"].items) {
+  for (const Json& e : j["pregnancyChecks"].items()) {
     a.pregnancyChecks.push_back({e["date"].str()});
     read(kCheck, e["result"], a.pregnancyChecks.back().result);
   }
-  for (const Json& e : j["heats"].items) {
+  for (const Json& e : j["heats"].items()) {
     a.heats.push_back({e["date"].str()});
     read(kHeat, e["method"], a.heats.back().method);
   }

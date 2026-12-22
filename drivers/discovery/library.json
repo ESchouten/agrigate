@@ -1,7 +1,7 @@
 {
-  "name": "CleanDriver",
-  "description": "Lely Discovery driver: protocol, screens and the safety rules behind the robot API",
+  "name": "Discovery",
+  "description": "The driver of the Lely Discovery",
   "frameworks": "*",
   "platforms": "*",
-  "build": { "srcDir": "src", "includeDir": "src", "srcFilter": ["+<*>", "-<Discovery.cpp>"] }
+  "build": { "srcDir": "src", "includeDir": "src" }
 }

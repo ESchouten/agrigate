@@ -37,6 +37,7 @@ struct Route {
 struct Cleaning {
   std::optional<bool> schedule;   // whether it runs its routes by itself, on its own times
   std::string nextRun, route, activity;   // [route]: the one that runs now
+  std::string language;       // of its display, and so of those: "nl"
   std::optional<double> batteryVolt;
   bool finishRoute = false;   // it asks whether to finish the route that was stopped
   std::vector<Route> routes;

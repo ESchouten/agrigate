@@ -3,12 +3,14 @@
 // record, and what happens anywhere is one row of events. Safe to use from any thread.
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
-#include <deque>
 #include <functional>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,10 +33,16 @@ class Farm {
   std::string next(int source, int64_t now, int waitMs);
   /** Hands a source what came in from the host. */
   void with(int source, const std::function<void(Source&)>& what);
+  /** For a host that shows what a source knows in its own way. */
+  void look(int source, const std::function<void(const Source&)>& at);
   void stop();
 
   // ---- the consumer's
+  /** Takes as long as "wait" in [target] says, or a command needs. */
   Answer call(const std::string& method, const std::string& target, const std::string& body);
+  /** The same for who cannot wait here: [then] gets the answer, now, or later on a host's thread (in next()). */
+  void ask(const std::string& method, const std::string& target, const std::string& body, std::function<void(const Answer&)> then);
+  ~Farm();
 
  private:
   /** One machine, with what each source has of it: its state, the animal it has, or both. */
@@ -78,26 +86,39 @@ class Farm {
   /** What a source told becomes the farm's events. */
   void collect(Source& source);
 
+  /** A request, whose answer may have to wait for something. */
+  struct Question {
+    /** Its answer, none as long as there is something to wait for; [late]: as it is now, whatever that is. */
+    std::function<std::optional<Answer>(bool late)> answer;
+    std::chrono::steady_clock::time_point until;
+  };
+  Question question(const std::string& method, const std::string& target, const std::string& body);
+  static Question at(Answer now) { return {[now](bool) { return now; }, {}}; }
+  std::optional<Answer> answer(const Question& q) const { return q.answer(stopping_ || std::chrono::steady_clock::now() >= q.until); }
+  /** What [look] gives, once that says something else than [tag]. */
+  static Question changed(int64_t waitMs, const std::string& tag, std::function<Answer()> look);
   /** What answers here, and the tag of everything it has. */
   Json about();
   /** The things themselves, as they are now: what a GET without side effects gives. */
   Answer read(const std::string& what, const std::string& key) const;
-  Answer events(int64_t after, int64_t waitMs, std::unique_lock<std::mutex>& lock);
-  Answer setUp(Source& s, const Json& body, std::unique_lock<std::mutex>& lock);
+  Answer events(int64_t after) const;
+  Question setUp(Source& s, const Json& body);
   /** [what] of a machine: a command, or (GET) something it shows only while it is asked for. [waitMs] -1:
    *  as long as it takes. */
-  Answer command(const std::string& machine, const std::string& method, const std::string& what, const std::string& tag, int64_t waitMs,
-                 std::unique_lock<std::mutex>& lock);
-  /** Waits until [done], at most [waitMs]; false when it took longer or the farm stops. */
-  bool wait(std::unique_lock<std::mutex>& lock, int64_t waitMs, const std::function<bool()>& done);
+  Question command(const std::string& machine, const std::string& method, const std::string& what, const std::string& tag, int64_t waitMs);
+  /** Something changed that a question may wait for. */
+  void tell();
 
   std::string name_, version_;
   std::string herdKey_;   // what the herd's tag was made of
   Json herdTag_;
   std::mutex mu_;
-  std::condition_variable news_;   // for who waits: a host for a task, a consumer for an event
+  std::condition_variable news_;   // for who waits: a host for a task, a consumer for an answer
+  std::vector<std::pair<Question, std::function<void(const Answer&)>>> asked_;   // of ask(), without an answer yet
+  bool told_ = false;              // and those were not looked at since
   std::vector<std::unique_ptr<Source>> sources_;   // after what a source with a thread of its own wakes
-  std::deque<Told> events_;
+  std::list<Told> events_;
+  size_t keep_ = 1000;   // events, the last ones
   int64_t seq_ = 0, now_ = 0;
   bool stopping_ = false;
 };

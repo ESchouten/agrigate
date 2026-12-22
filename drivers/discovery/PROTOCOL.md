@@ -3,8 +3,9 @@
 The driver is `src/` (C++17). `DiscoveryRobot` is the robot: a conversation in steps that waits for
 what the display shows. Around it is the source of the farm (`Discovery.cpp`), which connects when
 there is something to say, hands it the commands of the API (`api/openapi.yaml`) one by one and lets
-the robot go. The buttons use `DiscoveryRobot` directly. Tested against the simulated robot (`tests/fake_robot.py`) with
-`tests/test_core.py` (the robot alone) and `tests/test_discovery.py` (as a source of the farm).
+the robot go. Tested against the simulated robot (`tests/fake_robot.py`) with `tests/test_core.py` (the
+robot alone), `tests/test_discovery.py` (as a source of the farm) and `../../tests/test_buttons.py` (from the
+M5Stack's buttons).
 Everything below was checked on a real Discovery (November 2026), unless stated otherwise.
 
 ## 1. The robot (`DiscoveryRobot.h`)
@@ -19,15 +20,15 @@ Everything below was checked on a real Discovery (November 2026), unless stated 
 | `answer/yes`, `answer/no` | `answerStop(finish)` | the user's answer to "finish the route?" after a stop |
 | `schedule/on`, `schedule/off` | `setPlanning(on)` | schedule (time planning) on/off |
 | `panel/enter`, `panel/enter/down` … | `press(Key::Enter)`, `holdBegin` · `driveHold` · `holdEnd` | one panel key, tapped or held |
-| (the buttons) | `enterManual()` / `manualKey(Soft1..3)` / `driveBegin()` · `driveHold(ms)` · `driveEnd()` / `exitManual()` | manual driving, see below; `enterManual()` on "finish the route?" answers Nee first (the user chose to drive the robot back by hand) |
-| (the buttons) | `enterCharger()` | onto the charger, see below; `manualKey(Soft1 / Soft3)` = its side, `driveBegin()` = Start |
+| `manual/on`, `manual/off` | `enterManual()`, `exitManual()` | manual driving, with the panel's keys: see below; `enterManual()` on "finish the route?" answers Nee first (the user chose to drive the robot back by hand) |
+| `manual/charger` | `enterCharger()` | onto the charger, see below |
 | `routes/read` | `readRoutes(out)` | what routes A–D consist of (only reads) |
 | (when it is let go) | `finish()` | leave the robot as it was found: back to the home screen from a safe menu, schedule as at connect (unless `setPlanning` changed it on purpose) |
-| (after every command) | `owedPlanning()` / `setOwedPlanning(v)` | if the link drops before `finish()` could run, the host keeps what the robot is still "owed" (schedule 1/0, -1 = nothing) and hands it to the next connection; `connect()` then first puts the robot back. While the robot drives or shows another screen the value stays owed. In the source's `memory`, with the image set's version, at most 6 hours old; buttons: in RTC memory (survives a restart, not a power cut), 6 hours |
+| (after every command) | `owedPlanning()` / `setOwedPlanning(v)` | if the link drops before `finish()` could run, the host keeps what the robot is still "owed" (schedule 1/0, -1 = nothing) and hands it to the next connection; `connect()` then first puts the robot back. While the robot drives or shows another screen the value stays owed. In the source's `memory`, kept before the key that makes it so is sent, and at most 6 hours old. After a lost link the driver connects again at once to pay it |
 
 What a command did so far, in the machine's `running.steps`: `linked`, `loggedIn`, `syncing` (the first
 connection takes the robot's images, about 75 s, with `progress`), `ready`, `scheduleOff`,
-`scheduleOn`, `menu`, `selected`, `startPressed`, `answered`, `restored`.
+`scheduleOn`, `menu`, `selected`, `startPressed`, `answered`, `restored`, `manual`.
 
 Safety rules (the same in every implementation):
 
@@ -83,10 +84,10 @@ otherwise).
 
 ### Onto the charger (charger approach, NOT yet seen at the robot)
 From the robot maker's manual: the menu after manual driving, for a robot 1.5–3 m in front of
-its charger, pointing at it. `enterCharger()`: manual driving (above), then **Enter**.
+its charger, pointing at it. `manual/charger`: manual driving (above), then **Enter**.
 1. The screen: title, battery voltage and current (`12.9 V`, `0.0 A`), **Soft1** = charger on
    the left, **Soft3** = on the right (inverted box = the chosen side; the robot keeps it).
-2. **Start/Stop** starts the approach, held like the manual drive key (`driveBegin()`). The
+2. **Start/Stop** starts the approach, held like the manual drive key. The
    manual says the robot then drives onto the charger and stops by itself.
 3. Back: Esc until the home screen (`exitManual()`), schedule back as it was. `finish()` only
    leaves this screen when the session went there itself: a robot found there at connect may be

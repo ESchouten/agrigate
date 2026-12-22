@@ -1,12 +1,11 @@
-// All words on the M5 screen, in Dutch and English. The M5 follows the robot's own
-// language (Screen::language(), seen at every connect, kept in flash): a robot set to
-// English gives an English M5. Other robot languages: English.
+// All words on the screen, in Dutch and English. It follows the robot's own display: a robot set to
+// English gives English buttons, and one in another language too.
 // To add a language: one more Texts below, and pick it in textsFor().
 #pragma once
 #include <cstring>
 
 struct Texts {
-  const char* code;   // "nl" / "en", for the core (Robot::lang)
+  const char* code;
   // home
   // holdWord: the small caption on every hold key (a key that fills up while its button is held)
   const char *holdWord, *holdPlanning, *holdManual, *holdPin, *route;
@@ -15,7 +14,7 @@ struct Texts {
       *planningOffForNow, *openingRouteMenu, *finishing, *safetyYes, *choosingRoute, *pressingStart,
       *answeringQuestion, *stepOf, *of, *pleaseWait;
   // status rows
-  const char *planning, *on, *off, *nextRide, *routeRow, *action, *robotBattery;
+  const char *planning, *on, *off, *nextRide, *robotBattery;
   // result
   const char *pressAnyButton, *started, *planningIs, *planningOnWord, *planningOffWord, *manualDone,
       *robotStatus, *checkPlanning, *routeStopped;
@@ -44,26 +43,28 @@ struct Texts {
       *routeCancelled, *questionLeftOpen;
   // home screen: the robot as last seen, read every 15 minutes (printf formats: %d)
   const char *notReadYet, *readEvery, *justNow, *minAgo, *hourAgo;
-  // settings > wifi: where apps and other tools reach the M5's web API (Api.h)
-  const char *apiRow, *apiOffline, *linkApp;
+  // settings > wifi: where apps and other tools reach its API (ApiServer.h)
+  const char *apiRow, *apiOffline, *apiNoRoom, *linkApp;
   // any button during an action cancels it, until Start is pressed on the robot
   const char *pressToCancel, *cancelling, *cancelled, *putBack;
+  // what went wrong
+  const char *noLink, *noLinkWhy, *robotBusy, *unexpected, *unsure, *pinRefused;
 };
 
-static const Texts kNl = {
+inline const Texts kNl = {
     "nl",
     "HOUD VAST", "Tijdpad", "Handbed.", "Instellen", "Route",
     "Verbinden", "Pincode controleren", "Synchroniseren met robot", "Status lezen", "Tijdpad omzetten",
     "Tijdpad tijdelijk uitzetten", "Routemenu openen", "Afronden", "Veiligheidsvraag: Ja", "Route kiezen",
-    "Start indrukken", "Vraag over het tijdpad beantwoorden", "Stap", "van", "Even geduld...",
-    "Tijdpad", "Aan", "Uit", "Volgende rit", "Route", "Actie", "Accu robot",
+    "Start indrukken", "Tijdpadvraag beantwoorden", "Stap", "van", "Even geduld...",
+    "Tijdpad", "Aan", "Uit", "Volgende rit", "Accu robot",
     "Druk op een knop om verder te gaan", "gestart", "Tijdpad staat", "aan", "uit", "Handbediening klaar",
     "Status van de robot", "Kijk even bij de robot en controleer het tijdpad.", "Route gestopt",
     "Handbediening", "Links", "Richting", "Rechts", "Vooruit", "Achteruit", "Rijdt",
     "Loslaten om te stoppen", "Klaar", "Rijden", "Motor L", "Motor R",
     "Naar de lader", "Lader", "Lader hier", "Start",
     "Pincode", "Annuleren", "Cijfer -", "Cijfer +", "Volgende",
-    "Pincode geweigerd. Probeer opnieuw:", "Vul de pincode van de robot in:", "Nieuwe pincode:",
+    "Geweigerd. Probeer opnieuw:", "Vul de pincode van de robot in:", "Nieuwe pincode:",
     "Instellingen", "Robot", "Update", "Robot", "automatisch (sterkste)", "Wifi", "niet ingesteld",
     "Robots zoeken...", "Geen robot gevonden. Is een andere app nog verbonden?", "Volgende", "Kiezen", "Terug",
     "Automatisch: de sterkste", "Robot opgeslagen",
@@ -81,17 +82,19 @@ static const Texts kNl = {
     "De vraag staat nog op de robot. Beantwoord hem daar, of druk weer op een routeknop.",
     "Nog niet gelezen", "Leest de robot elke 15 min", "zojuist",
     "%d min geleden", "%d uur geleden",
-    "Web-API", "zodra de wifi verbonden is", "App koppelen",
+    "API", "zodra de wifi verbonden is", "past niet naast deze robot", "App koppelen",
     "Knop = annuleren", "Annuleren...", "Geannuleerd", "De robot staat weer zoals hij was.",
+    "Geen verbinding met de robot", "Hij is buiten bereik, of een ander apparaat is met hem verbonden.", "De robot is bezig",
+    "Het ging anders dan verwacht", "Gestart, maar niet bevestigd", "Pincode geweigerd",
 };
 
-static const Texts kEn = {
+inline const Texts kEn = {
     "en",
     "HOLD", "Schedule", "Manual", "Settings", "Route",
     "Connecting", "Checking PIN", "Syncing with robot", "Reading status", "Switching schedule",
     "Pausing schedule", "Opening route menu", "Finishing", "Safety question: Yes", "Choosing route",
     "Pressing Start", "Answering the schedule question", "Step", "of", "Please wait...",
-    "Schedule", "On", "Off", "Next run", "Route", "Action", "Robot battery",
+    "Schedule", "On", "Off", "Next run", "Robot battery",
     "Press a button to continue", "started", "Schedule is", "on", "off", "Manual control done",
     "Robot status", "Please check the robot and its schedule.", "Route stopped",
     "Manual control", "Left", "Direction", "Right", "Forward", "Backward", "Driving",
@@ -116,8 +119,10 @@ static const Texts kEn = {
     "The question is still on the robot. Answer it there, or press a route button again.",
     "Not read yet", "Reads the robot every 15 min", "just now",
     "%d min ago", "%d h ago",
-    "Web API", "once Wi-Fi is connected", "Link the app",
+    "API", "once Wi-Fi is connected", "no room next to this robot", "Link the app",
     "Button = cancel", "Cancelling...", "Cancelled", "The robot is back as it was.",
+    "No connection to the robot", "It is out of reach, or another device is connected to it.", "The robot is busy",
+    "Something went differently", "Started, but not confirmed", "PIN rejected",
 };
 
 // "nl" -> Dutch, anything else -> English.

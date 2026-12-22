@@ -1,10 +1,10 @@
-// Host test for the M5's log (Log.h): what a reader gets back, also after the log wrapped.
+// Host test for the M5's log (LogRing.h): what a reader gets back, also after the log wrapped.
 #include <cassert>
 #include <cstdio>
 #include <cstring>
 #include <string>
 
-#include "../src/Log.h"
+#include "../src/LogRing.h"
 
 static std::string readAll(const LogRing& r, uint32_t& pos) {
   std::string s;

@@ -41,7 +41,7 @@ void Places::identified(Place& p, const Sighting& a, int64_t now) {
   p.animal = a;
   p.since = now;
   p.recent.push_back({now, a});
-  while (p.recent.size() > kRecentKept) p.recent.pop_front();
+  if (p.recent.size() > kRecentKept) p.recent.erase(p.recent.begin());
   told.push_back({Event::Identified, now, p.id, a});
 }
 

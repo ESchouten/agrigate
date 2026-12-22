@@ -234,7 +234,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
       state = when (s.screen) { "" -> MachineState.Unknown; "driving" -> MachineState.Working; "abort" -> MachineState.Assistance; else -> MachineState.Idle },
       can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "panel"), running = running.value, sources = listOf(KnownBy(c.id, machineId(c))),
       cleaning = Cleaning(
-        s.schedule, if (s.at == null) null else "21:00:00", if (s.screen == "driving") "1" else null, if (s.screen == "driving") "WANDVOLG_DST" else null,
+        s.schedule, if (s.at == null) null else "21:00", if (s.screen == "driving") "1" else null, if (s.screen == "driving") "WANDVOLG_DST" else null,
         if (s.at == null) null else 13.5, if (s.screen == "abort") "finishRoute" else null,
         RUNS.mapIndexed { i, runs -> ("ABCD"[i].toString()).let { Route(it, c.routes[it], if (s.runs) runs.filter(Char::isDigit).toList().joinToString(" ") else null) } },
       ),

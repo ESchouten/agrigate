@@ -1,44 +1,22 @@
-// The M5's log, no hardware code (tested on a PC): the last few KB of what it prints, for
-// GET /api/log and /api/log/live (docs/clean/API.md). main.cpp keeps it in memory a restart does not
-// wipe (RTC), so after a crash the log still shows what led up to it.
+// The log: over USB, and for GET /api/log and /api/log/live (ApiServer.cpp). The device's own lines and
+// ESP-IDF's (Bluetooth, wifi) go into 4 KB that a crash or restart keeps; a power cut does not.
 #pragma once
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 
-struct LogRing {
-  static constexpr uint32_t kSize = 4096, kMagic = 0x4c4f4731;
-  uint32_t magic, end;   // end: bytes written since the log was cleared; byte i is at buf[i % kSize]
-  char buf[kSize];
+/** A line of the device's own: with the milliseconds since the start before it, as ESP-IDF's have. */
+void say(const char* format, ...) __attribute__((format(printf, 1, 2)));
 
-  // Clears it unless it holds a log already (after a restart; power off leaves noise).
-  void begin() {
-    if (magic != kMagic) {
-      magic = kMagic;
-      end = 0;
-    }
-  }
+/** The memory margin: Bluetooth, wifi and the screen share little. */
+void sayMemory(const char* where);
 
-  void add(const char* s, size_t n) {
-    for (size_t i = 0; i < n; i++) buf[(end + i) % kSize] = s[i];
-    end += uint32_t(n);
-  }
-
-  // Where the oldest whole line starts.
-  uint32_t firstLine() const {
-    if (end <= kSize) return 0;
-    for (uint32_t p = end - kSize; p != end; p++)
-      if (buf[p % kSize] == '\n') return p + 1;
-    return end - kSize;
-  }
-
-  // Copies up to max bytes from pos into out and moves pos past them. A pos the log has
-  // already written over moves up to the oldest byte still kept.
-  size_t read(uint32_t& pos, char* out, size_t max) const {
-    if (end - pos > kSize) pos = end - kSize;
-    size_t n = std::min<size_t>(end - pos, max);
-    for (size_t i = 0; i < n; i++) out[i] = buf[(pos + i) % kSize];
-    pos += uint32_t(n);
-    return n;
-  }
-};
+namespace logged {
+/** First of all: into the log go the version, why it restarted, and after a crash where. */
+void start(const char* version);
+/** Where the oldest whole line starts. */
+uint32_t first();
+/** Whether there is more after [at]. */
+bool more(uint32_t at);
+/** Copies up to [max] bytes from [at] on into [out], and moves [at] past them. */
+size_t read(uint32_t& at, char* out, size_t max);
+}  // namespace logged

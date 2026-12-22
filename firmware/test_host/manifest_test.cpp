@@ -1,5 +1,5 @@
 // Host test for the update manifest (update.ini): one block per board, what is signed, newer-only.
-// The same text as firmware/sign_release.py writes; test_cpp.py checks both agree.
+// The same text as firmware/sign_release.py writes; test_firmware.py checks that both agree.
 #include <cassert>
 #include <cstdio>
 #include <iostream>
