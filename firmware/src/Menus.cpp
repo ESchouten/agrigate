@@ -77,7 +77,7 @@ bool pin(const std::string& why) {
 
 /** Without a name the end of its address, as it stands on the robot. */
 static std::string nameOf(const std::string& name, const std::string& address) {
-  return !name.empty() || address.size() < 5 ? name : tx::robotRow + " " + address.substr(address.size() - 5);
+  return !name.empty() || address.size() < 5 ? name : tx::unnamed + " " + address.substr(address.size() - 5);
 }
 
 static void robots() {

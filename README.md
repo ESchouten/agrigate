@@ -9,7 +9,7 @@ Every machine and animal of a farm in one place, whatever their make: in one app
 | | What | |
 |---|---|---|
 | **The app** | The farm at a glance on Android, Windows, macOS, Linux, iPhone and in a browser; start, stop and drive a manure robot | [Install and use](docs/app.md) |
-| **The buttons** | A manure robot's routes on the three buttons of an M5Stack at the barn door; needs no phone or wifi | [Install and use](docs/buttons.md) |
+| **The buttons for a manure robot** | Its routes on the three buttons of an M5Stack at the barn door; needs no phone or wifi | [Install and use](docs/buttons.md) |
 | **The API** | Machines, animals and what happens, for other programs: from [a computer that is always on](docs/farm.md) or the buttons, over HTTP; or in Python and C++ | [The API](docs/api.md) |
 
 ## What it can read and control
@@ -42,7 +42,7 @@ everything about one make; the program around the core only carries the bytes.
 | `core/` | The core: `agrigate.h` (a farm: its API and the host's side) on `src/`, and `jni/`, its way into Kotlin |
 | `drivers/` | One folder per robot type or server software: everything specific to it |
 | `native/` | The app: shared Kotlin, Compose for Android, desktop and web, SwiftUI for iOS ([README](native/README.md)) |
-| `firmware/` | The buttons (PlatformIO) |
+| `firmware/` | The manure robot's buttons (PlatformIO) |
 | `python/` | The Python library, the command line `agrigate` and the farm service, for a computer without a screen |
 | `docs/` | The guides, and `install/`, the buttons' browser installer |
 | `tools/` | Build secrets, and the last version of Agrigate Farm, which the app replaced |

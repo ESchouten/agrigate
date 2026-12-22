@@ -219,7 +219,7 @@ def type_pin(m, digits):
 
 def test_the_first_time():
     with M5(lang="nl") as m:
-        m.shows("Pincode van de robot:")
+        m.shows("Pincode van de mestrobot:")
         type_pin(m, "4321")
         m.shows("Tijdpad aan")   # the strongest robot in reach, from now on this one
         kept = m.settings()
@@ -248,7 +248,7 @@ def test_which_robot():
     with M5(**READY) as m:
         ready(m)
         m.hold(RIGHT)
-        choose(m, "Instellingen", "Robot Barn", "Pincode ****", "Wifi niet ingesteld")
+        choose(m, "Instellingen", "Mestrobot Barn", "Pincode ****", "Wifi niet ingesteld")
         choose(m, "De sterkste", "Barn", "Robot 80:02", down=1)   # from the one it has
         m.shows("Robot opgeslagen")
         assert m.settings()["addr"] == "00:12:ff:a0:80:02" and "seen" not in m.settings()["memory"]
