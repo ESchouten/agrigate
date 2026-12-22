@@ -234,7 +234,7 @@ private fun Shell.detailsPage(s: FarmState, c: Connecting): Page {
     if (rights) add(Note(Glyph.Lock, tr.administratorHelp(APP_NAME), testId = "connect-administrator"))
     if (c.busy) add(if (near) underway(c.seen) else Underway(tr.connecting + "...", 0.5f, emptyList()))
     c.outcome?.let { o ->
-      add(if (o.ok) Note(Glyph.Check, c.said.ifEmpty { tr.ready }, Tone.Ok, tr.connectedWith(c.draft.device?.name.orEmpty()), "connect-result")
+      add(if (o.ok) Note(Glyph.Check, c.said.ifEmpty { tr.ready }, Tone.Ok, tr.connectedWith(connectedTo(driver, c.draft)), "connect-result")
       else Note(if (o.problem == Problem.LoginRejected) Glyph.Lock else Glyph.Error, when {
         o.problem == Problem.LoginRejected && near -> tr.pinRejectedHelp(tr.btPinHelp)
         o.problem == Problem.NotFound && near -> "${o.message} ${tr.btReachHelp}"
@@ -253,6 +253,10 @@ private fun Shell.detailsPage(s: FarmState, c: Connecting): Page {
     ),
   )
 }
+
+/** What the test reached: the robot's own name, the name given here, or else what the driver is. */
+private fun connectedTo(d: Driver, c: Connection) =
+  c.device?.name?.ifEmpty { null } ?: c.name.ifEmpty { if (d.over == "bluetooth") "" else if (d.id == ANOTHER) APP_NAME else d.name }
 
 internal fun addressHint(d: Driver) = if (d.id == ANOTHER) "agrigate-clean-1a2b.local" else if (d.address == "optional") "" else "192.168.1.10"
 internal fun addressHelp(d: Driver) = when {
