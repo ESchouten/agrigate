@@ -126,10 +126,10 @@ fun main(args: Array<String>) {
     }
     if (alwaysOn && isTraySupported) {
       val well = state.sources.count { it.error == null }
-      val answering = tr.answering(well, state.sources.size)
-      Tray(if (well == state.sources.size) icon else Grey(icon), tooltip = "$APP_NAME: $answering", onAction = { showing.value = true }) {
+      val connected = tr.connected(well, state.sources.size)
+      Tray(if (well == state.sources.size) icon else Grey(icon), tooltip = "$APP_NAME: $connected", onAction = { showing.value = true }) {
         Item(tr.open(APP_NAME)) { showing.value = true }
-        Item(answering, enabled = false) {}
+        Item(connected, enabled = false) {}
         Separator()
         Item(tr.quit) { quitting = true }
       }

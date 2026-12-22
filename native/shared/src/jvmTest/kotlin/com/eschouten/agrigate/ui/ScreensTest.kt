@@ -4,13 +4,14 @@ package com.eschouten.agrigate.ui
 import com.eschouten.agrigate.app.ANOTHER
 import com.eschouten.agrigate.app.AppSettings
 import com.eschouten.agrigate.app.AppStart
-import com.eschouten.agrigate.app.Connection
 import com.eschouten.agrigate.app.FarmApp
 import com.eschouten.agrigate.app.MemoryStore
 import com.eschouten.agrigate.app.ROBOT
 import com.eschouten.agrigate.host.Computer
 import com.eschouten.agrigate.host.DeviceHost
 import com.eschouten.agrigate.host.Platform
+import com.eschouten.agrigate.link.UsbPcapLine
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -295,51 +296,86 @@ class ScreensTest {
     page("settings") { blocks.filterIsInstance<Rows>().any { "Only programs on this computer" in it.footer } }
   }
 
-  /** The parlour's own computer: what only an administrator reads there is saved first, the app then starts again with those rights. */
-  @Test fun aSourceOnThisComputer() = runBlocking {
-    val own = object : Computer {
-      override var administrator = false
-      override fun reaches(over: String) = over == "file" || over == "usbpcap"
-      override fun read(address: String, file: String) = error("no administrator")
-      override fun usb(hub: String) = error("no administrator")
-    }
-    val store = MemoryStore().also { AppSettings(language = "en").save(it) }
-    shell = Shell(FarmApp(DeviceHost(Platform.Desktop, computer = own), store))
+  /** The parlour's own computer, with a gate that is played back and a herd's file that is not there. */
+  private class Parlour(override var administrator: Boolean) : Computer {
+    override fun reaches(over: String) = over == "file" || over == "usbpcap"
+    override fun read(address: String, file: String) = error("no $file in '$address'")
+    override fun usb(hub: String) = UsbPcapLine(File("../../drivers/vc3/tests/autoselect.pcap").path)   // tests run in native/shared
+  }
+
+  private fun parlour(administrator: Boolean, test: suspend (Parlour) -> Unit) = runBlocking {
+    val own = Parlour(administrator)
+    shell = Shell(FarmApp(DeviceHost(Platform.Desktop, computer = own), MemoryStore().also { AppSettings(language = "en").save(it) }))
     shell.front(true).join()
     until { welcome != null }.welcome!!.start.tap()
-    page("connect-kind") { has("connect-kind-vc3") && has("connect-kind-dairyplan") }.row("connect-kind-vc3").press()
-    val details = page("connect-details") { note("connect-administrator") != null }
-    assertTrue(details.row("row-find-itself").on == true && details.blocks.none { it is Field })   // found by itself: no address to fill in
-    details.row("row-find-itself").flip!!(false)
-    page("connect-details") { blocks.any { it is Field && it.id == "address" } }.row("row-find-itself").flip!!(true)
-    page("connect-details") { blocks.none { it is Field } }
-    assertEquals(listOf("connect-restart"), details.buttons.map { it.testId })
-    assertFalse(shell.app.state.value.needsAdministrator(shell.app.host))
-    details.press("connect-restart")
+    page("connect-kind") { has("connect-kind-here") && has("connect-kind-t4c") }.row("connect-kind-here").press()
+    test(own)
+  }
+
+  /** What only an administrator reads is saved first, with what the computer does from then on; the app then restarts with those rights. */
+  @Test fun thisComputerAsAnAdministrator() = parlour(administrator = false) { own ->
+    val here = page("connect-here") { note("connect-administrator") != null }
+    assertTrue(here.row("here-dairyplan").on == true && here.row("here-vc3").on == true && here.blocks.none { it is Field })
+    assertEquals(listOf("connect-restart"), here.buttons.map { it.testId })
+    here.press("connect-restart")
+    val background = page("connect-background")
+    assertTrue(background.row("row-always-on").on == true && background.row("row-api").on == true)
+    assertFalse(shell.app.state.value.needsAdministrator(shell.app.host))   // nothing is saved yet
+    background.press("connect-restart")
     withTimeout(10_000) { shell.app.state.first { it.needsAdministrator(shell.app.host) } }
     own.administrator = true
     assertFalse(shell.app.state.value.needsAdministrator(shell.app.host))
+    val settings = shell.app.state.value.settings
+    assertEquals(listOf("dairyplan", "vc3"), settings.connections.map { it.driver })
+    assertTrue(settings.alwaysOn && settings.serving && settings.code.length == 6)
   }
 
-  /** The gate alone tells only responders: the home page says that the herd program of the same make says which cow;
-   *  and that a computer reads only while its window is open, until it is always on. */
-  @Test fun aGateWithoutItsHerd() = runBlocking {
-    val own = object : Computer {
-      override val administrator = true
-      override fun reaches(over: String) = over == "file" || over == "usbpcap"
-      override fun read(address: String, file: String) = error("not here")
-      override fun usb(hub: String) = error("not here")
-    }
-    val store = MemoryStore().also { AppSettings(listOf(Connection("gate", "vc3")), onboarded = true, language = "en").save(it) }
-    shell = Shell(FarmApp(DeviceHost(Platform.Desktop, computer = own), store))
-    shell.front(true).join()
-    val home = page("home") { note("home-herd-tip") != null && note("home-always-on-tip") != null }
-    home.press("home-always-on")
-    page("home") { note("home-always-on-tip") == null }.press("home-herd-add")
-    page("connect-details")
-    assertEquals("dairyplan", shell.ui.value.connect!!.draft.driver)
+  /** Each program has an outcome of its own; the one that does not work can be pointed out, or left out and added later. */
+  @Test fun thisComputersOwnPrograms() = parlour(administrator = true) {
+    page("connect-here").press("connect-test")
+    val tried = page("connect-here") { row("here-dairyplan").tone == Tone.Error && row("here-vc3").tone == Tone.Ok && buttons.all { it.enabled } }
+    assertEquals("no DairyPln\\DpDairy.dat in ''", tried.row("here-dairyplan").subtitle)
+    tried.row("row-found").flip!!(false)
+    page("connect-here") { row("row-found").on == false }.type("field-address-dairyplan", "D:\\Stal ")
+    page("connect-here") { row("here-dairyplan").tone == null }.press("connect-test")
+    assertEquals("no DairyPln\\DpDairy.dat in 'D:\\Stal'", page("connect-here") { row("here-dairyplan").tone == Tone.Error && buttons.all { it.enabled } }.row("here-dairyplan").subtitle)
+    page("connect-here").row("here-dairyplan").flip!!(false)
+    page("connect-here") { has("here-vc3") && buttons.first().testId == "connect-done" }.press("connect-done")
+    assertTrue(shell.back())
+    page("connect-here") { row("here-dairyplan").on == false }.press("connect-done")
+    page("connect-background").row("row-api").flip!!(false)
+    page("connect-background") { row("row-api").on == false }.press("connect-done")
+    page("home").press("home-settings")
     val settings = shell.app.state.value.settings
-    assertTrue(settings.alwaysOn && settings.serving && settings.code.isNotEmpty())
+    assertEquals(listOf("vc3"), settings.connections.map { it.driver })
+    assertTrue(settings.alwaysOn && !settings.serving)
+
+    page("settings").row("row-add").press()   // the herd is still to be had, the gate no more
+    page("connect-kind") { has("connect-kind-here") }.row("connect-kind-here").press()
+    page("connect-here") { has("here-dairyplan") && !has("here-vc3") }
+    repeat(2) { shell.back() }
+
+    page("settings").row("row-connection-${settings.connections.single().id}").press()
+    page("connection") { row("row-found").on == true }.row("row-found").flip!!(false)
+    dialog<TextDialog>().saved("\\\\.\\USBPcap1")
+    page("connection") { row("row-found").let { it.on == false && it.subtitle == "\\\\.\\USBPcap1" } }.row("row-found").flip!!(true)
+    page("connection") { row("row-found").on == true }
+  }
+
+  /** Anything on the network can be read by another computer as well: this one goes on only when that is said. */
+  @Test fun aServerOnAComputer() = start("setup=no", Platform.Desktop) {
+    until { welcome != null }.welcome!!.start.tap()
+    page("connect-kind") { has("connect-kind-t4c") && !has("connect-kind-here") }.row("connect-kind-t4c").press()
+    page("connect-details").type("field-address", "10.4.1.1")
+    page("connect-details") { buttons.all { it.enabled } }.press("connect-test")
+    val works = page("connect-details") { note("connect-result")?.tone == Tone.Ok }
+    assertEquals("Connected to Lely T4C", works.note("connect-result")!!.title)
+    works.press("connect-done")
+    val background = page("connect-background")
+    assertTrue(background.row("row-always-on").on == false && background.row("row-api").on == false)
+    background.press("connect-done")
+    page("home")
+    assertFalse(shell.app.state.value.settings.run { alwaysOn || serving })
   }
 
   @Test fun whatIsReadOfAServer() = start("setup=done farm=on") {

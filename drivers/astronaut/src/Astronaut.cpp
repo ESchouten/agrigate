@@ -102,6 +102,6 @@ class Astronaut : public LineSource {
 
 }  // namespace
 
-extern const Driver astronaut{"astronaut", "Astronaut", {Presence}, "udp", 6000, "none", false, make<Astronaut>};
+extern const Driver astronaut{"astronaut", "Lely Astronaut", {Presence}, "udp", 6000, "none", false, make<Astronaut>};
 
 }  // namespace agrigate

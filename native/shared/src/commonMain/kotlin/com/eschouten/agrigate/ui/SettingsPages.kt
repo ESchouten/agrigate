@@ -31,7 +31,7 @@ internal fun Shell.settingsPage(s: FarmState, u: Ui, now: Long): Page {
         Row("always-on", tr.alwaysOn, tr.alwaysOnHelp, glyph = Glyph.Computer, on = settings.alwaysOn, flip = { on -> change { it.copy(alwaysOn = on) } }),
       )))
       add(Rows(tr.webApi, listOf(
-        Row("api", tr.webApi, if (settings.serving) tr.on else tr.off, glyph = Glyph.Phone, on = settings.serving, flip = { on -> serve(on) }),
+        Row("api", tr.webApi, if (settings.serving) tr.on else tr.off, glyph = Glyph.Phone, on = settings.serving, flip = { on -> change { it.serve(on) } }),
         Row("api-port", tr.apiPort, "${settings.port}", glyph = Glyph.Dialpad) { askPort(s) }, Row("api-code", tr.accessCode, settings.code.ifEmpty { tr.noCode }, glyph = Glyph.Lock) { askCode(s) },
       ), footer = when {
         !settings.serving -> tr.apiHelp
@@ -72,8 +72,6 @@ private fun Shell.where(s: FarmState, c: Connection): String = when {
   else -> listOfNotNull(c.device?.name?.ifEmpty { null }, c.address.takeIf { platform != Platform.Ios }).joinToString(" · ").ifEmpty { tr.bluetooth }
 }
 
-internal fun Shell.serve(on: Boolean) = change { it.copy(serving = on, code = it.code.ifEmpty { AppSettings.newCode() }) }
-
 private fun Shell.askText(title: String, value: String, kind: Field.Kind = Field.Kind.Text, hint: String = "", help: String = "", saved: (String) -> Unit) =
   ask(TextDialog(title, Field("dialog", title, value, kind, hint, help), tr.save, tr.cancel) { saved(it.trim()) })
 
@@ -103,15 +101,17 @@ internal fun Shell.connectionPage(s: FarmState, u: Ui, c: Connection): Page {
   val machine = s.machines.filter { m -> m.sources.any { it.source == c.id } }.singleOrNull()
   val busy = s.machines.any { m -> s.busy(m) && m.sources.any { it.source == c.id } }
   val name = c.name.ifEmpty { driver.name }
+  fun askAddress() = askText(tr.address, c.address, Field.Kind.Address, addressHint(driver), addressHelp(driver)) { text -> edit(c.id) { it.copy(address = text) } }
   val blocks = buildList {
     source?.message?.let { add(Note(if (source.error == "loginRejected") Glyph.Lock else Glyph.Error, it, Tone.Error, testId = "connection-error")) }
     add(Rows(kindOf(driver).second, listOfNotNull(
       Row("name", tr.name, name, glyph = Glyph.Badge) { askText(tr.name, c.name, hint = tr.exampleBarn) { text -> edit(c.id) { it.copy(name = text) } } },
       if (near) Row("device", tr.bluetooth, where(s, c), glyph = Glyph.Bluetooth, enabled = !busy) { chooseDevice(u, c) }
-      else Row("address", tr.address, where(s, c), glyph = Glyph.Server) { askText(tr.address, c.address, Field.Kind.Address, addressHint(driver), addressHelp(driver)) { text -> edit(c.id) { it.copy(address = text) } } },
+      else if (driver.here) Row("found", tr.findItself, c.address.ifEmpty { tr.findItselfHelp }, glyph = Glyph.Computer, on = c.address.isEmpty(), flip = { on -> if (on) edit(c.id) { it.copy(address = "") } else askAddress() })
+      else Row("address", tr.address, where(s, c), glyph = Glyph.Server) { askAddress() },
       if (driver.login.startsWith("user")) Row("user", tr.user, c.user.ifEmpty { "–" }, glyph = Glyph.Phone) { askText(tr.user, c.user) { text -> edit(c.id) { it.copy(user = text) } } } else null,
       if (driver.login != "none") Row("password", passwordLabel(driver), dots(c.password).ifEmpty { if (near) tr.noPin else tr.noCode }, glyph = Glyph.Lock) { askPassword(c) } else null,
-      Row("test", tr.testConnection, if (near) tr.testConnectionSub else tr.readAgain, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { if (machine?.can("refresh") == true) tell(c.id, "refresh") else refresh(loud = true) },
+      Row("test", tr.testConnection, if (near) tr.testConnectionSub else tr.refreshAll, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { if (machine?.can("refresh") == true) tell(c.id, "refresh") else refresh(loud = true) },
     )))
     machine?.cleaning?.let { add(routes(s, c, machine, busy)) }
     if (driver.reads.size > 1) add(reads(c, driver))
@@ -128,12 +128,12 @@ internal fun Shell.connectionPage(s: FarmState, u: Ui, c: Connection): Page {
 /** What is read of it, everything or some: where two know the same, one of them is enough. */
 private fun Shell.reads(c: Connection, driver: Driver): Rows {
   val read = c.read.ifEmpty { driver.reads.toSet() }
-  return Rows(tr.readFromIt, driver.reads.map { what ->
+  return Rows(tr.dataTitle, driver.reads.map { what ->
     Row("read-$what", tr.reads(what), on = what in read, flip = { on ->
       val next = if (on) read + what else read - what
       if (next.isNotEmpty()) edit(c.id) { it.copy(read = if (next.size == driver.reads.size) emptySet() else next) }
     })
-  }, footer = tr.readFromItHelp)
+  }, footer = tr.dataHelp)
 }
 
 private fun Shell.routes(s: FarmState, c: Connection, m: Machine, busy: Boolean): Rows {

@@ -108,7 +108,7 @@ def read(server):
 
 
 def test_driver_is_listed():
-    assert {"id": "fullsense", "name": "FULLSENSE", "reads": ["machines", "animals", "presence"], "over": "http", "port": 12080, "address": "required", "login": "user", "setup": True, "bluetooth": None} in drivers()
+    assert {"id": "fullsense", "name": "Fullwood FULLSENSE", "reads": ["machines", "animals", "presence"], "over": "http", "port": 12080, "address": "required", "login": "user", "setup": True, "bluetooth": None} in drivers()
     assert [d["id"] for d in drivers() if d["setup"]] == ["fullsense"]
 
 

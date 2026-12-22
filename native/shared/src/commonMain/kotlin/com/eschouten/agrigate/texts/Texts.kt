@@ -106,22 +106,22 @@ class Tr(val code: String) {
   val thisComputer: String get() = t("Deze computer", "This computer")
   val alwaysOn: String get() = t("Altijd aan", "Always on")
   val alwaysOnHelp: String get() = t(
-    "Blijft lezen als je het venster sluit, start mee met de computer en werkt zichzelf bij.",
-    "Goes on reading when you close the window, starts with the computer and updates by itself.",
+    "Blijft verbonden als je het venster sluit, start zodra je je aanmeldt op de computer en werkt zichzelf bij.",
+    "Stays connected when you close the window, starts when you sign in to the computer and updates itself.",
   )
   fun open(app: String): String = t("$app openen", "Open $app")
   val quit: String get() = t("Afsluiten", "Quit")
-  fun answering(well: Int, all: Int): String = t("$well van $all verbindingen antwoorden", "$well of $all connections answer")
+  fun connected(well: Int, all: Int): String = t("$well van $all verbonden", "$well of $all connected")
   fun fileNotFound(name: String, address: String): String =
     if (address.isNotEmpty()) t("$name staat niet in $address", "There is no $name in $address")
-    else t("$name is niet gevonden op deze computer. Geef de map ervan op als adres.", "No $name was found on this computer. Give its folder as the address.")
+    else t("$name is niet gevonden op deze computer. Vul zelf de map ervan in.", "No $name was found on this computer. Enter its folder yourself.")
   fun noSnapshot(file: String, why: String): String = t("Kan $file niet kopiëren: daar is een beheerder voor nodig ($why)", "Cannot copy $file: that takes an administrator ($why)")
   fun usbNotInstalled(program: String): String = t("USBPcap is niet geïnstalleerd ($program)", "USBPcap is not installed ($program)")
   val usbNoHubs: String get() = t("USBPcap vindt geen USB-poorten", "USBPcap finds no USB root hub")
   fun usbStopped(hub: String, why: String): String = t("USBPcap is gestopt op $hub: $why", "USBPcap stopped at $hub: $why")
   // its updates
   fun updateAvailable(version: String): String = t("Versie $version is er", "Version $version is out")
-  val updateBody: String get() = t("Nu installeren? De app sluit en start daarna vanzelf opnieuw.", "Install it now? The app closes and then starts again by itself.")
+  val updateBody: String get() = t("Nu installeren? De app sluit en start daarna vanzelf opnieuw.", "Install it now? The app closes and then restarts by itself.")
   val updateInstall: String get() = t("Installeren", "Install")
   fun updateInstalling(version: String): String = t("Versie $version installeren…", "Installing version $version…")
   fun updateFailed(why: String): String = t("Bijwerken lukte niet: $why", "The update did not go through: $why")
@@ -143,7 +143,7 @@ class Tr(val code: String) {
   val statusUpdated: String get() = t("Status bijgewerkt", "Status updated")
   val nothingInReach: String get() = t("Geen robot in de buurt gevonden", "No robot found nearby")
   val connectionDropped: String get() = t("De verbinding viel weg", "The connection dropped")
-  val notOnThisDevice: String get() = t("Dat kan dit apparaat niet lezen", "This device cannot read that")
+  val notOnThisDevice: String get() = t("Dit apparaat ondersteunt deze verbinding niet", "This device does not support this connection")
   val noConnection: String get() = t("Geen verbinding met de robot.", "No connection with the robot.")
   /** [detail]: what the system said of it, or what went wrong in each try. */
   fun noConnection(detail: String?): String =
@@ -171,8 +171,8 @@ class Tr(val code: String) {
   val widgetTileDescription: String get() = t("Eén route als tegel: tik om te starten.", "One route as a tile: tap to start.")
   fun widgetFailedTitle(title: String): String = t("$title niet gestart", "$title not started")
   val widgetTimedOut: String get() = t(
-    "De robot gaf niet op tijd antwoord. Kijk in de app of de route loopt.",
-    "The robot did not answer in time. Check in the app whether the route runs.",
+    "De robot reageerde niet op tijd. Kijk in de app of de route loopt.",
+    "The robot did not respond in time. Check in the app whether the route runs.",
   )
   val widgetFailuresChannel: String get() = t("Mislukte widget-starts", "Failed widget starts")
   // ---- connecting over Bluetooth ----------------------------------------------------
@@ -386,8 +386,8 @@ class Tr(val code: String) {
   // ---- onboarding ---------------------------------------------------------------------
   val welcomeTitle: String get() = t("Je stal in\nje broekzak.", "Your barn in\nyour pocket.")
   fun welcomeLead(app: String): String = t(
-    "$app praat met de machines in je stal: start de mestrobot, zie wat de melkrobots doen en zoek elke koe op.",
-    "$app talks to the machines in your barn: start the manure robot, see what the milking robots do and look up every cow.",
+    "$app verbindt je met de machines in je stal: start de mestrobot, zie wat de melkrobots doen en zoek elke koe op.",
+    "$app connects you to the machines in your barn: start the manure robot, see what the milking robots do and look up every cow.",
   )
   val featureTapTitle: String get() = t("Eén tik per route", "One tap per route")
   val featureTapBody: String get() =
@@ -445,7 +445,7 @@ class Tr(val code: String) {
   val languagePhone: String get() = t("Zoals de telefoon", "As the phone")
   val searchedAutomatically: String get() = t("Wordt automatisch gezocht", "Found automatically")
   val noPin: String get() = t("Geen pincode", "No PIN")
-  val testConnectionSub: String get() = t("Verbinden, status lezen en weer los", "Connect, read status and disconnect")
+  val testConnectionSub: String get() = t("Verbinden, status lezen en weer verbreken", "Connect, read status and disconnect")
   fun version(name: String): String = t("Versie $name", "Version $name")   // 2.0.280: the last number is the build
   val readRoutes: String get() = t("Routes uitlezen", "Read routes")
   val readRoutesSub: String get() = t("Lees welke deelroutes onder A t/m D zitten", "Read which sub-routes make up A to D")
@@ -462,10 +462,10 @@ class Tr(val code: String) {
 
   // ---- the web page and the API of a computer ----
   val connection: String get() = t("Verbinding", "Connection")
-  fun viaDevice(address: String): String = t("Via $address", "Through $address")
+  fun viaDevice(address: String): String = "Via $address"
   fun deviceUnreachable(address: String): String = t(
-    "Kan $address niet bereiken. Staat het apparaat aan en zit je op hetzelfde netwerk?",
-    "Cannot reach $address. Is the device on, and are you on the same network?",
+    "Kan niet verbinden met $address. Staat het apparaat aan en zit je op hetzelfde netwerk?",
+    "Cannot connect to $address. Is the device on, and are you on the same network?",
   )
   val tooManyTries: String get() = t(
     "Te vaak een verkeerde toegangscode. Probeer het over een minuut opnieuw.",
@@ -474,8 +474,8 @@ class Tr(val code: String) {
   val webApi: String get() = t("Webpagina en API", "Web page and API")
   val apiPort: String get() = t("Poort", "Port")
   val apiHelp: String get() = t(
-    "Deel deze computer met je telefoon en een browser: die bereiken je machines dan via hem.",
-    "Share this computer with your phone and a browser: they then reach your machines through it.",
+    "Laat je telefoon, een browser en andere programma's met deze computer verbinden.",
+    "Let your phone, a browser and other programs connect to this computer.",
   )
   fun apiFooter(address: String): String = t(
     "Open $address in een browser, of scan de code met de app. Alleen voor je eigen netwerk, zet de poort nooit open naar internet.",
@@ -483,10 +483,10 @@ class Tr(val code: String) {
   )
   fun apiFailed(detail: String): String = t("Dit kon niet starten: $detail", "This could not start: $detail")
   fun apiHere(address: String): String = t(
-    "Alleen programma's op deze computer krijgen antwoord, op $address. Stel een toegangscode in voor je telefoon en andere computers.",
-    "Only programs on this computer get an answer, at $address. Set an access code for your phone and other computers.",
+    "Alleen programma's op deze computer kunnen verbinden, met $address. Stel een toegangscode in om ook je telefoon en andere computers te laten verbinden.",
+    "Only programs on this computer can connect, to $address. Set an access code to let your phone and other computers connect too.",
   )
-  val onlyHere: String get() = t("Zonder toegangscode krijgt alleen deze computer antwoord.", "Without an access code only this computer gets an answer.")
+  val onlyHere: String get() = t("Zonder toegangscode kan alleen deze computer zelf verbinden.", "Without an access code only this computer itself can connect.")
   val apiPortHelp: String get() = t("Een getal van 1024 tot 65535", "A number from 1024 to 65535")
 
   // ---- the farm -----------------------------------------------------------------------
@@ -498,12 +498,12 @@ class Tr(val code: String) {
   val nothingYet: String get() = t("Nog geen machines", "No machines yet")
   val nothingYetHelp: String get() = t("Voeg een robot of de server van je bedrijf toe.", "Add a robot or your farm's server.")
   val waiting: String get() = t("Even geduld", "One moment")
-  val waitingHelp: String get() = t("De machines komen hier zodra ze antwoorden.", "The machines show up here as soon as they answer.")
+  val waitingHelp: String get() = t("Je machines verschijnen hier zodra ze verbonden zijn.", "Your machines show up here once they are connected.")
   val recently: String get() = t("Kort geleden", "Recently")
   val nowInside: String get() = t("Nu binnen", "Inside now")
   val lastRead: String get() = t("Laatst gezien dier", "Last animal seen")
   val ofRobot: String get() = t("De robot zelf", "The robot itself")
-  val kindTitle: String get() = t("Soort", "Kind")
+  val kindTitle: String get() = t("Soort", "Type")
   val group: String get() = t("Groep", "Group")
   val lastVisit: String get() = t("Laatste bezoek", "Last visit")
   val milkings: String get() = t("Melkingen", "Milkings")
@@ -517,6 +517,15 @@ class Tr(val code: String) {
     MachineKind.FeedingStation -> t("Voerstation", "Feeding station")
     MachineKind.Gate -> t("Selectiepoort", "Selection gate")
     MachineKind.Unknown -> t("Machine", "Machine")
+  }
+
+  fun kinds(of: MachineKind): String = when (of) {
+    MachineKind.MilkingRobot -> t("Melkrobots", "Milking robots")
+    MachineKind.ManureRobot -> t("Mestrobots", "Manure robots")
+    MachineKind.FeedingRobot -> t("Voerrobots", "Feeding robots")
+    MachineKind.FeedingStation -> t("Voerstations", "Feeding stations")
+    MachineKind.Gate -> t("Selectiepoorten", "Selection gates")
+    MachineKind.Unknown -> machines
   }
 
   fun state(of: MachineState, kind: MachineKind): String = when (of) {
@@ -540,7 +549,7 @@ class Tr(val code: String) {
     EventKind.VisitStarted -> t("Naar binnen", "Went in")
     EventKind.VisitEnded -> t("Naar buiten", "Went out")
     EventKind.Refused -> t("Geweigerd", "Refused")
-    EventKind.State -> t("Nieuwe stand", "New state")
+    EventKind.State -> t("Status gewijzigd", "Status changed")
     EventKind.Alarm -> "Alarm"
     EventKind.Unknown -> ""
   }
@@ -603,39 +612,54 @@ class Tr(val code: String) {
   val addHelp: String get() = t("Een robot, een server of een andere Agrigate", "A robot, a server or another Agrigate")
   val whatConnect: String get() = t("Wat wil je verbinden?", "What do you want to connect?")
   val whatConnectHelp: String get() = t("Je kunt er later meer toevoegen, bij Instellingen.", "You can add more later, in Settings.")
+  val groupManure: String get() = t("Mest", "Manure")
+  val groupMilking: String get() = t("Melken en veestapel", "Milking and herd")
+  val groupElsewhere: String get() = t("Al ingesteld op een ander apparaat", "Already set up on another device")
   val kindBluetooth: String get() = t("Mestrobot, via Bluetooth", "Manure robot, over Bluetooth")
-  val kindServer: String get() = t("De server van je bedrijf: melkrobots en dieren", "Your farm's server: milking robots and animals")
-  val kindLive: String get() = t("Melkrobot: welke koe er nu staat", "Milking robot: which cow is in it now")
+  val kindServer: String get() = t("De server van je bedrijf: melkrobots en veestapel", "Your farm's server: milking robots and herd")
+  val kindLive: String get() = t("Melkrobot: welke koe er nu in staat", "Milking robot: which cow is in it now")
   val kindHere: String get() = t("Op de computer van de melkstal zelf", "On the milking parlour's own computer")
-  val kindAnother: String get() = t("Knoppen of een computer die je machines al bereikt", "Buttons or a computer that already reaches your machines")
+  val kindAnother: String get() = t("Knoppen of een computer die al met je machines verbonden is", "Buttons or a computer already connected to your machines")
   val anotherAgrigate: String get() = t("Een andere Agrigate", "Another Agrigate")
   val address: String get() = t("Adres", "Address")
   val serverAddressHelp: String get() = t("Het adres van de server op je bedrijfsnetwerk.", "The server's address on your farm's network.")
   val robotAddressHelp: String get() = t("Het adres van de robot op je bedrijfsnetwerk.", "The robot's address on your farm's network.")
-  val findsItselfHelp: String get() = t("Leeg laten: wordt vanzelf gevonden.", "Leave empty: it is found by itself.")
-  val herdTipTitle: String get() = t("Welke koe is het?", "Which cow is it?")
-  fun herdTip(source: String, herd: String?): String = t(
-    "$source geeft alleen het respondernummer. Voeg ${herd ?: "je veestapelprogramma"} toe om nummer en naam van de koe te zien.",
-    "$source only gives the responder number. Add ${herd ?: "your herd program"} to see the cow's number and name.",
+  val fileAddressHelp: String get() = t("De map waar het bestand in staat, of het bestand zelf.", "The folder the file is in, or the file itself.")
+  val usbAddressHelp: String get() = t("De USB-hub waar de adapter aan zit, zoals \\\\.\\USBPcap1.", "The USB hub the adapter is on, such as \\\\.\\USBPcap1.")
+  val findItself: String get() = t("Automatisch zoeken", "Find automatically")
+  val findItselfHelp: String get() = t("Zet uit om de locatie zelf in te vullen.", "Switch off to enter the location yourself.")
+  // the programs of this computer itself, connected together
+  fun hereLead(app: String): String = t("$app verbindt hiermee op de computer waar je nu op werkt.", "$app connects to these on the computer you are using now.")
+  fun hereTitle(animals: Boolean): String = if (animals) herd else kind(MachineKind.Gate)
+  fun hereReads(program: String, animals: Boolean): String =
+    if (animals) t("$program: nummer en naam van elke koe", "$program: every cow's number and name")
+    else t("$program: welke koe erdoorheen gaat", "$program: which cow goes through")
+  val hereTogether: String get() = t(
+    "De poort herkent alleen het respondernummer, de veestapel weet welke koe dat is. Laat ze dus allebei aan.",
+    "The gate only recognises the responder number, the herd knows which cow that is. So keep both on.",
   )
-  fun addThis(name: String): String = t("$name toevoegen", "Add $name")
-  val alwaysOnTipTitle: String get() = t("Blijven lezen", "Keep reading")
-  fun alwaysOnTip(app: String): String = t(
-    "Zet Altijd aan en de API aan: $app start dan mee met de computer, leest door als het venster dicht is en andere programma's kunnen het vragen.",
-    "Turn on Always on and the API: $app then starts with the computer, reads on when the window is closed, and other programs can ask it.",
+  fun hereConnected(animals: Int): String = t("Verbonden, ${herdOf(animals)} gevonden", "Connected, found ${herdOf(animals)}")
+  fun hereConnected(gate: Boolean): String =
+    if (gate) t("Verbonden", "Connected") else t("Verbonden, de poort verschijnt zodra er een koe langskomt", "Connected, the gate shows up once a cow passes")
+  // what a computer does when the window is closed
+  fun backgroundTitle(app: String): String = t("$app altijd aan laten?", "Keep $app on?")
+  fun backgroundLead(app: String): String = t(
+    "Je machines zijn alleen verbonden zolang $app draait. Je past dit later aan bij Instellingen.",
+    "Your machines are only connected while $app runs. You can change this later in Settings.",
   )
-  val turnOnBoth: String get() = t("Allebei aanzetten", "Turn both on")
-  val findItself: String get() = t("Vanzelf vinden", "Find automatically")
-  val findItselfHelp: String get() = t("Zet uit om zelf op te geven waar het staat.", "Turn off to say yourself where it is.")
+  val shareHelp: String get() = t(
+    "Je telefoon en andere programma's, zoals een camera, kunnen verbinden. Adres en code staan bij Instellingen.",
+    "Your phone and other programs, such as a camera, can connect. The address and code are in Settings.",
+  )
   fun administratorHelp(app: String): String = t(
-    "Dit kan alleen een beheerder van deze computer lezen. $app start daarom opnieuw, en Windows vraagt dan om je toestemming.",
-    "Only an administrator of this computer can read this. $app therefore starts again, and Windows asks for your permission.",
+    "Windows staat dit alleen een beheerder toe. $app start daarom opnieuw, en Windows vraagt dan om je toestemming.",
+    "Windows only allows this for an administrator. $app therefore restarts, and Windows asks for your permission.",
   )
-  val saveAndRestart: String get() = t("Opslaan en opnieuw starten", "Save and start again")
-  val readFromIt: String get() = t("Wat er gelezen wordt", "What is read")
-  val readFromItHelp: String get() = t(
-    "Weet een andere verbinding hetzelfde, zet het dan bij één van de twee uit.",
-    "When another connection knows the same, switch it off for one of the two.",
+  val saveAndRestart: String get() = t("Opslaan en opnieuw starten", "Save and restart")
+  val dataTitle: String get() = t("Gegevens van deze verbinding", "Data from this connection")
+  val dataHelp: String get() = t(
+    "Geeft een andere verbinding dezelfde gegevens, zet ze dan bij één van de twee uit.",
+    "If another connection gives the same data, switch it off for one of the two.",
   )
   fun reads(what: String): String = when (what) {
     "machines" -> machines
@@ -647,7 +671,7 @@ class Tr(val code: String) {
     "Het adres van de knoppen of de computer. Bij de meeste kun je ook de QR-code scannen.",
     "The address of the buttons or the computer. Most of them also show a QR code to scan.",
   )
-  val user: String get() = t("Gebruiker", "User")
+  val user: String get() = t("Gebruikersnaam", "User name")
   val userOrKeyHelp: String get() = t("Leeg laten als je een licentiesleutel gebruikt.", "Leave empty when you use a licence key.")
   val password: String get() = t("Wachtwoord", "Password")
   val passwordOrKey: String get() = t("Wachtwoord of licentiesleutel", "Password or licence key")
@@ -661,7 +685,7 @@ class Tr(val code: String) {
     "The access code is in the Settings of the app on the computer, under Web page and API.",
   )
   val codeWrong: String get() = t("Toegangscode klopt niet", "Wrong access code")
-  val ownCodeHelp: String get() = t("Leeg laten: alleen programma's op deze computer krijgen antwoord.", "Leave empty: only programs on this computer get an answer.")
+  val ownCodeHelp: String get() = t("Leeg laten: alleen programma's op deze computer kunnen verbinden.", "Leave empty: only programs on this computer can connect.")
   val changeCode: String get() = t("Toegangscode wijzigen", "Change access code")
   val noCode: String get() = t("Niet ingesteld", "Not set")
   fun added(name: String): String = t("$name is toegevoegd", "$name was added")
@@ -669,7 +693,7 @@ class Tr(val code: String) {
     (if (machines == 1) "1 machine" else "$machines machines") + " en ${herdOf(animals)} gevonden.",
     "Found " + (if (machines == 1) "1 machine" else "$machines machines") + " and ${herdOf(animals)}.",
   )
-  val readAgain: String get() = t("Alles opnieuw lezen", "Read everything again")
+  val refreshAll: String get() = t("Alles verversen", "Refresh everything")
   fun removeQ(name: String): String = t("$name verwijderen?", "Remove $name?")
   val removeBody: String get() = t(
     "De verbinding verdwijnt uit de app en uit je widgets. Op de machine zelf verandert niets.",
