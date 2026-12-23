@@ -470,7 +470,7 @@ Result Robot::exitManual() {
     }
     // from the charger's screen to that of driving by hand, to the route menu, and home
     tap(Key::Back, [charger = screen.isCharger(), manual = screen.isManual()](const Screen& s) {
-      return charger ? !s.isCharger() : manual ? !s.isManual() : s.isHome() || s.isMainMenu();
+      return s.isHome() || s.isMainMenu() || ((charger || manual) && s.isRouteMenu()) || (charger && s.isManual());
     });
   }
   if (!screen.isHome()) return fail(Result::Unexpected, "Het beginscherm kwam niet.", "The home screen did not come.");
