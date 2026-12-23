@@ -39,7 +39,7 @@ as written). An error comes as HTTP 200 with `ServerEror.Code` other than 200: t
 The server says only which cow a robot dealt with last, not when she leaves or what the robot
 did. A new number or time is `identified`, at the time of the read: `LastProcessTime` is the farm's
 own time without a zone. What a robot had at the first read is only noted, as it may be hours
-old. Read it every few seconds (the core asks every 10 s). Not checked yet: whether
+old. Read it every few seconds (the core asks every 5 s). Not checked yet: whether
 "processed" is the moment the cow is identified or the end of her visit, how soon the server
 has it, and what `VisitResult` (1, 2, ...) means:
 
