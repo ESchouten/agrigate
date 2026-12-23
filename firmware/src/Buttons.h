@@ -37,3 +37,5 @@ bool inUse();
 /** Good, wrong, or only that it was heard. */
 enum class Tone { Heard, Good, Wrong, Asks };
 void beep(Tone t);
+/** Before the first one. */
+void beginBeeps();

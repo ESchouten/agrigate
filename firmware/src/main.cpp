@@ -69,6 +69,7 @@ static void language() {
 
 void setup() {
   M5.begin(M5.config());
+  beginBeeps();
   ui::begin();
   Serial.begin(115200);
   logged::start(kVersion);
