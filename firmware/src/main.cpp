@@ -87,6 +87,7 @@ void setup() {
     screens::notice(tx::updatedTo + " " + to);
     buttons::wait(3000);
   }
+  beep(Tone::Good);   // measuring only
   robot::on();
   if (robot::hasPin() && config().pin.empty()) menus::pin(tx::pinOf + " " + robot::kind().name + ":");
 }
@@ -101,6 +102,8 @@ void loop() {
     shown.clear();
     for (int i = 0; i < 3; i++) since[i] = buttons::at(i).isPressed() ? millis() : 0;
   }
+  static uint32_t told = 0;   // measuring only: every minute
+  if (millis() - told > 60000) told = millis(), sayMemory("now");
   language();
   bool down = false;
   for (int i = 0; i < 3; i++) {

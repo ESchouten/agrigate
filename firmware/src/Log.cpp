@@ -54,6 +54,8 @@ void sayMemory(const char* where) {
   say("memory, %s: %u free, %u in one piece, once down to %u; the least stack left, of %s: %u", where,
       (unsigned)heapFree(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
       least ? least->pcTaskName : "?", least ? (unsigned)least->usStackHighWaterMark : 0);
+  for (const TaskStatus_t& t : tasks)
+    say("stack, %s: %u of %u left", t.pcTaskName, (unsigned)t.usStackHighWaterMark, (unsigned)heap_caps_get_allocated_size(t.pxStackBase));
 }
 
 namespace logged {
