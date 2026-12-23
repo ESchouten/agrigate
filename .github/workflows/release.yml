@@ -311,6 +311,8 @@ jobs:
             --title "Agrigate $VERSION" \
             --notes "Agrigate $VERSION.
 
+          New in 2.0: one app for all machines on the farm, on phone and computer. Agrigate Clean becomes it with this update. A phone that reaches the robot through the buttons or a computer needs this version too, and programs of your own need the API's new addresses (docs/api.md).
+
           - M5 buttons for a manure robot: they install this version themselves (settings, or automatically once a day / on a new wifi connection).
           - Android: install the .apk, or follow this repository with Obtainium for automatic updates.
           - Desktop: .exe (Windows) and .pkg (macOS): install once, after that the app offers each new version itself. Not signed: on Windows, More info > Run anyway; on a Mac, right-click > Open the first time. Linux: .deb, or the apt repository (docs/app.md) so that apt upgrade keeps it up to date."
