@@ -163,9 +163,12 @@ static std::string body(httpd_req_t* r) {
   return all;
 }
 
-/** With the lock: for one more who only looks. What the robot needs goes before that: 16 KB for a connection with
- *  it, 5 KB more for what it does then. The same news may go to everybody who waits at once, 1.5 KB each. */
-static bool room() { return parked.size() < kWaiting && heapFree() >= (robot::connected() ? 5 : 21) * 1024 + (parked.size() + 1) * 1536 + 8 * 1024; }
+/** With the lock: for one more who only looks, or who [waits] too. What the robot needs goes before that: 16 KB for a
+ *  connection with it, 5 KB more for what it does then. All who wait may get the same news at once, 1.5 KB each.
+ *  An app that may not wait looks now and then instead, so that is answered for longer. */
+static bool room(bool waits) {
+  return (!waits || parked.size() < kWaiting) && heapFree() >= (robot::connected() ? 5 : 21) * 1024 + (parked.size() + waits) * 1536 + 8 * 1024;
+}
 
 static esp_err_t handle(httpd_req_t* r) {
   const std::string method = r->method == HTTP_GET ? "GET" : r->method == HTTP_POST ? "POST" : "?", target = r->uri, path = target.substr(0, target.find('?'));
@@ -178,7 +181,7 @@ static esp_err_t handle(httpd_req_t* r) {
   const auto w = std::make_shared<Parked>();
   {
     std::lock_guard<std::mutex> lock(mutex);
-    if (stopping || (method == "GET" && !room()) || httpd_req_async_handler_begin(r, &w->request) != ESP_OK)
+    if (stopping || (method == "GET" && !room(target.find("wait=") != std::string::npos)) || httpd_req_async_handler_begin(r, &w->request) != ESP_OK)
       return reply(r, 503, R"({"error":"closed","message":"Too many ask for something at once."})");
     parked.push_back(w);
   }

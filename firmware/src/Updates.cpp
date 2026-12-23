@@ -167,7 +167,9 @@ Installed install(const Manifest& m, bool quietly) {
 
 bool tick() {
   static std::optional<uint32_t> last;
-  if ((last && millis() - *last < kEveryMs) || !network::up() || buttons::inUse() || robot::owes() || robot::seen().machine.running) return false;
+  if ((last && millis() - *last < kEveryMs) || !network::up() || buttons::inUse() || robot::owes()) return false;
+  // no app reaches the device for half a minute then: not while the robot may have to be stopped
+  if (const agrigate::Machine m = robot::seen().machine; m.running || m.state == agrigate::State::Working) return false;
   last = millis();
   quiet = true;
   pressed = false;

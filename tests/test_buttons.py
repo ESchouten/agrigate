@@ -343,6 +343,7 @@ def test_the_api():
             time.sleep(0.5)
             assert not any(w.done() for w in waiting)
             assert api(m, "GET", at + "?wait=30&tag=" + tag)[0] == 503   # there is always a line free for a command
+            assert api(m, "GET", at)[0] == 200   # and for who does not wait
             started = phones.submit(api, m, "POST", at + "/routes/A/start")
             m.shows("Route A", "Annuleren")   # on the device too
             assert all(w.result()[1]["running"]["what"] == "routes/A/start" for w in waiting)

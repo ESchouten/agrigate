@@ -39,7 +39,7 @@ update.
 It works without. With it the buttons
 
 - update themselves: once a day they look for a new release, and take only one that is signed with the
-  release key;
+  release key. The API is away for half a minute then, so they do not look while the robot drives;
 - answer [the API](api.md) at `http://agrigate-1a2b.local`, so that the app and other programs
   reach the robot from the whole network. The access code is the robot's PIN. **Settings > Link the app**
   shows the name, and a QR code that adds the buttons to the app.
