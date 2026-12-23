@@ -8,7 +8,7 @@
 namespace agrigate {
 namespace {
 
-constexpr int64_t kPresenceMs = 10000;   // which animal is where is about now
+constexpr int64_t kPresenceMs = 5000;    // which animal is where is about now
 constexpr int64_t kHourMs = 3600000;     // a file is read whole, on Windows from a snapshot of its drive
 constexpr int64_t kSoonMs = 60000;       // a read that did not go well while the source answers: again after this
 

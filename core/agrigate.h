@@ -81,7 +81,7 @@ typedef struct agrigate_farm agrigate_farm;
  *   {"name": the farm's, "version": the program's (both for GET /api, may be left out),
  *    "language": of what is said to people, "en" (the default) or "nl",
  *    "refreshSeconds": how often a source is asked again for what it does not tell by itself
- *        (default 300, at least 30; which animal is where: every 10 s; a robot over Bluetooth: at most
+ *        (default 300, at least 30; which animal is where: every 5 s; a robot over Bluetooth: at most
  *        every 15 minutes); 0: only when it is asked for ("refresh" in the API),
  *    "keepEvents": how many of the last events are kept (default 1000),
  *    "sources": [{"driver", "address", "user", "password",      see GET /api/drivers
