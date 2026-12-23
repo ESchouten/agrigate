@@ -386,9 +386,10 @@ Json Farm::about() {
   std::string key = std::to_string(seq_);   // what an animal's record and place follow from: the herd is too long to go through at every call
   for (const auto& s : sources_)
     key += "," + std::to_string(s->report(Animals).updated) + "," + std::to_string(s->report(Machines).updated) + (s->online() ? "+" : "-");
-  if (std::exchange(herdKey_, key) != key) herdTag_ = read("animals", "").body["tag"];
+  const auto tag = [this](const char* what) { return Json(read(what, "").body["tag"]); };   // one answer in memory at a time
+  if (std::exchange(herdKey_, key) != key) herdTag_ = tag("animals");
   return tagged(Json::object({{"service", "agrigate"}, {"api", kApi}, {"name", known(name_)}, {"version", known(version_)}, {"lastEvent", seq_},
-                              {"tags", Json::object({{"machines", read("machines", "").body["tag"]}, {"animals", herdTag_}, {"sources", read("sources", "").body["tag"]}})}}));
+                              {"tags", Json::object({{"machines", tag("machines")}, {"animals", herdTag_}, {"sources", tag("sources")}})}}));
 }
 
 Answer Farm::read(const std::string& what, const std::string& key) const {

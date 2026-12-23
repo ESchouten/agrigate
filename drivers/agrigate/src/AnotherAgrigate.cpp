@@ -62,7 +62,7 @@ class AnotherAgrigate : public HttpSource {
   }
 
   void take(const Json& answer) {
-    tag_ = answer["tag"].str();
+    machinesTag_ = answer["tag"].str();
     machines.clear();
     std::vector<Place> here;
     alone_ = answer["machines"].items().size() == 1;
@@ -91,40 +91,37 @@ class AnotherAgrigate : public HttpSource {
     return m;
   }
 
-  // ---- what changes there, as it does: two requests that wait for it
+  // ---- what changes there, as it does. One request waits for it: buttons on a wall have room for few
   void tick() override {
-    if (!online() || !followed_) return;
-    listen(changes_, "/api/machines?tag=" + escape(tag_), [this, told = told_](const Json& answer) {
-      if (answer["tag"].str() == tag_) return false;
-      if (told != told_) return true;   // from before a command's answer, maybe: asked again at once
-      take(answer);
-      return true;
-    });
-    listen(events_, "/api/events?after=" + last_, [this](const Json& answer) {
-      for (const Json& e : answer["events"].items()) tell(e);
-      last_ = answer["last"].str();
-      return !answer["events"].items().empty();
+    if (!online() || !followed_ || asked_ || !due(next_)) return;
+    ask("/api?tag=" + escape(tag_) + "&wait=" + std::to_string(kSeconds), kSeconds * 1000 + kAnswerMs, [this, asked = now](const Json& about) {
+      const bool news = about["tag"].str() != tag_;
+      next_ = news ? now : asked + kPauseMs;   // one that does not wait is not asked again all the time
+      tag_ = about["tag"].str();
+      if (about["lastEvent"].str() != last_) ask("/api/events?after=" + last_, kAnswerMs, [this](const Json& answer) {
+        for (const Json& e : answer["events"].items()) tell(e);
+        last_ = answer["last"].str();
+      });
+      if (about["tags"]["machines"].str() != machinesTag_) ask("/api/machines", kAnswerMs, [this, told = told_](const Json& answer) {
+        if (told == told_) take(answer);
+        else tag_.clear();   // from before a command's answer, maybe: asked again at once
+      });
     });
   }
 
-  struct Listening {
-    bool asked = false;
-    int64_t at = 0;   // the next time
-  };
-  /** [news]: takes an answer, and says whether it was news. */
-  void listen(Listening& l, const std::string& path, const std::function<bool(const Json&)>& news) {
-    if (l.asked || !due(l.at)) return;
-    l.asked = true;
-    // one that does not wait is not asked again all the time
-    aside(request("GET", path + "&wait=" + std::to_string(kSeconds), "", kSeconds * 1000 + kAnswerMs), [this, &l, news, asked = now](int status, const std::string& body) {
-      l.asked = false;
+  /** The next wait starts when all of these are done. What did not come is new still by then. */
+  void ask(const std::string& path, int timeoutMs, const std::function<void(const Json&)>& then) {
+    asked_++;
+    aside(request("GET", path, "", timeoutMs), [this, then](int status, const std::string& body) {
+      asked_--;
       bool json = false;
       const Json answer = status == 200 ? Json::parse(body, &json) : Json();
       if (json) {
-        l.at = news(answer) ? now : asked + kPauseMs;
+        then(answer);
         return told(Machines);
       }
-      l.at = now + kLongerMs;
+      tag_.clear();
+      next_ = now + kLongerMs;
       again(Machines);   // that says what is wrong
     });
   }
@@ -171,10 +168,11 @@ class AnotherAgrigate : public HttpSource {
 
   bool followed_ = false;   // from event last_ on
   bool alone_ = false;      // there is one machine there
-  std::string last_, tag_;
+  std::string last_, tag_, machinesTag_;   // the last event, and the tags of everything and of the machines
   bool renew_ = false;
   uint32_t told_ = 0;       // commands that were answered, but for the panel's keys
-  Listening changes_, events_;
+  int asked_ = 0;
+  int64_t next_ = 0;        // when the next one that waits may go
   std::deque<std::shared_ptr<Command>> keys_;
 };
 
