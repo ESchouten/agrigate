@@ -268,6 +268,11 @@ for cmd in ("charger", "charger-leave"):
          lambda r, e: r.pressed[1:6] == ["enter", "enter", "soft1", "enter", "soft3"] and r.charger_side == "R"
          and r.drive_events[0] == 0 and r.drive_events[-1] == 7 and r.mode == "home" and r.schedule and "RESULT ok" in e
          and "CHARGER start left=1 right=0 volt=13.5 amp=0.1" in e and "CHARGER R left=0 right=1" in e)
+# Back home a screen at a time, the next Esc as soon as the robot takes it: it never waits 4 s for a screen that does
+# not come. Half drawn, the screen of driving by hand looks like a question.
+for cmd in ("manual", "charger"):
+    case(f"slow robot: {cmd}, and back home without a wait", {"schedule": True, "slow": True}, (cmd,),
+         lambda r, e: r.mode == "home" and r.schedule and not r.ignored and r.took < 10 and "RESULT ok" in e)
 case("charger while driving a route: nothing pressed", {"mode": "driving"}, ("charger",), lambda r, e: r.pressed == [] and "RESULT busy" in e)
 case("next session pays back: HANDM. LADER -> home, schedule on", {"schedule": False, "mode": "charger"}, ("connect",), owed=1,
      ok=lambda r, e: r.mode == "home" and r.schedule and "OWED -1" in e)
