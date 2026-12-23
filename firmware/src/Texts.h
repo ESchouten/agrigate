@@ -94,7 +94,7 @@ inline constexpr Text pinRefusedWhy{"Kies een andere bij Instellen, Pincode.", "
 // driving by hand, and onto the charger
 inline constexpr Text manual{"Handbediening", "Manual control"};
 inline constexpr Text motorFirst{"Zet eerst een motor aan", "Switch a motor on first"};
-inline constexpr Text holdToDrive{"Houd de middelste knop vast om te rijden", "Hold the middle button to drive"};
+inline constexpr Text holdToDrive{"Houd midden vast om te rijden", "Hold the middle one to drive"};
 inline constexpr Text drivesForward{"Rijdt vooruit", "Drives forward"};
 inline constexpr Text drivesBackward{"Rijdt achteruit", "Drives back"};
 inline constexpr Text letGo{"Loslaten om te stoppen", "Let go to stop"};

@@ -30,7 +30,7 @@ void home(const robot::Seen& robot, const Note& note);
 std::string homeText(const robot::Seen& robot, const Note& note);
 
 /** Any button cancels it, when it can be. */
-void progress(const std::string& title, const std::string& now, int done, int total, bool cancellable, bool drives = false);
+void progress(const std::string& title, const std::string& now, int done, int total, bool cancellable);
 /** It went wrong: what, and what to do about it. Any button closes it. */
 void failed(const std::string& what, const std::string& why);
 /** "Finish the route?": left yes, right no, middle later. */

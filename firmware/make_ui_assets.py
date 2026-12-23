@@ -25,7 +25,7 @@ ICONS = {
 }
 SYMBOLS = ",".join("0x%X" % c for c in ICONS.values())
 
-# name: (weight, px, characters, icons); weight None = icons only
+# name: (weight, px, characters, icons)
 ALL, ASCII = "0x20-0x7E,0xC0-0xFF", "0x20-0x7E"
 FIGURES = "0x20,0x2D-0x2E,0x30-0x3A,0x41-0x5A,0x61-0x7A"   # and letters
 HUGE = "0x2D,0x30-0x3A," + ",".join("0x%X" % ord(c) for c in sorted(set("RijdtDriving")))   # a time, and that it drives
@@ -36,7 +36,6 @@ FONTS = {
     "ui_font_big": (700, 44, FIGURES, False),
     "ui_font_huge": (700, 62, HUGE, False),
     "ui_font_small": (600, 13, ASCII, False),
-    "ui_font_icon": (None, 40, None, True),
 }
 
 
@@ -54,9 +53,8 @@ def awesome():
 def fonts():
     conv = os.path.join(NM, ".bin", "lv_font_conv")
     for name, (weight, px, characters, symbols) in FONTS.items():
-        cmd = [conv, "--bpp", "4", "--size", str(px), "--no-compress", "--format", "lvgl"]
-        if weight:
-            cmd += ["--font", INTER.format(weight), "-r", characters]
+        cmd = [conv, "--bpp", "4", "--size", str(px), "--no-compress", "--format", "lvgl",
+               "--font", INTER.format(weight), "-r", characters]
         if symbols:
             cmd += ["--font", awesome(), "-r", SYMBOLS]
         path = os.path.join(OUT, name + ".c")
