@@ -6,7 +6,8 @@
 #include <cstdint>
 
 namespace buttons {
-extern m5::Button_Class* const all[3];   // left, middle, right
+/** Left, middle, right. */
+inline m5::Button_Class& at(int i) { return M5.getButton(i); }
 
 /** Reads them, a few times a second or more; a press makes the screen bright. */
 void read();

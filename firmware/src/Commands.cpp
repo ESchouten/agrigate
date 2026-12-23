@@ -301,10 +301,10 @@ static Outcome drive() {
     buttons::read();
     const uint32_t now = millis();
     for (int i = 0; i < 3; i++)
-      if (buttons::all[i]->wasPressed()) since[i] = used = now;
+      if (buttons::at(i).wasPressed()) since[i] = used = now;
     // It drives for as long as it is told so again and again (every key is let go after a second without),
     // and for two minutes at most.
-    const bool held = since[1] && buttons::all[1]->isPressed() && now - since[1] >= screens::kDriveAfterMs && now - since[1] < kIdleMs;
+    const bool held = since[1] && buttons::at(1).isPressed() && now - since[1] >= screens::kDriveAfterMs && now - since[1] < kIdleMs;
     if (held && now - told >= 300) {
       Asked("POST", "panel/startStop/down");
       told = now;
@@ -334,7 +334,7 @@ static Outcome drive() {
       used = millis();
     }
     for (int i = 0; i < 3; i++) {
-      if (!since[i] || !buttons::all[i]->wasReleased()) continue;
+      if (!since[i] || !buttons::at(i).wasReleased()) continue;
       since[i] = 0;
       if (!charger || i != 1) Asked("POST", "panel/soft" + std::to_string(i + 1));
     }

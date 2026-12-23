@@ -77,7 +77,9 @@ struct Speaker_ {
 struct Device {
   Screen_ Display;
   Speaker_ Speaker;
-  m5::Button_Class BtnA, BtnB, BtnC;
+  m5::Button_Class buttons[3];
+  m5::Button_Class &BtnA = buttons[0], &BtnB = buttons[1], &BtnC = buttons[2];   // as in M5Unified: nowhere until M5 is made
+  m5::Button_Class& getButton(size_t i) { return buttons[i]; }
   int config() { return 0; }
   void begin(int) {}
   void update();
