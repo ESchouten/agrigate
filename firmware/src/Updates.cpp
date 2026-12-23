@@ -152,6 +152,7 @@ Installed install(const Manifest& m, bool quietly) {
     shown = done / 32768;
     return done < m.size;
   }, 2048);
+  sayMemory("downloaded");
   uint8_t hash[32];
   mbedtls_sha256_finish(&sum, hash);
   mbedtls_sha256_free(&sum);
