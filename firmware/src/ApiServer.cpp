@@ -34,7 +34,6 @@ static std::mutex mutex;
 static httpd_handle_t httpd = nullptr;
 static std::vector<Waiting> parked;
 constexpr size_t kWaiting = 5;   // of the seven connections there can be: one stays free for a command, a stop too
-constexpr size_t kLine = 14 * 1024, kAnswer = 10 * 1024;   // of memory: a connection with the robot, and an answer
 static std::vector<Reply> outbox;
 static Waiting listener;      // of the log
 static uint32_t heard = 0;    // up to here
@@ -164,8 +163,9 @@ static std::string body(httpd_req_t* r) {
   return all;
 }
 
-/** For who only looks: what the robot needs goes before them. */
-static bool room() { return heapFree() >= kAnswer + (robot::connected() ? 0 : kLine); }
+/** With the lock: for one more who only looks. What the robot needs goes before that: 16 KB for a connection with
+ *  it, 5 KB more for what it does then. The same news may go to everybody who waits at once, 1.5 KB each. */
+static bool room() { return parked.size() < kWaiting && heapFree() >= (robot::connected() ? 5 : 21) * 1024 + (parked.size() + 1) * 1536 + 8 * 1024; }
 
 static esp_err_t handle(httpd_req_t* r) {
   const std::string method = r->method == HTTP_GET ? "GET" : r->method == HTTP_POST ? "POST" : "?", target = r->uri, path = target.substr(0, target.find('?'));
@@ -178,7 +178,7 @@ static esp_err_t handle(httpd_req_t* r) {
   const auto w = std::make_shared<Parked>();
   {
     std::lock_guard<std::mutex> lock(mutex);
-    if (stopping || (method == "GET" && (parked.size() >= kWaiting || !room())) || httpd_req_async_handler_begin(r, &w->request) != ESP_OK)
+    if (stopping || (method == "GET" && !room()) || httpd_req_async_handler_begin(r, &w->request) != ESP_OK)
       return reply(r, 503, R"({"error":"closed","message":"Too many ask for something at once."})");
     parked.push_back(w);
   }
@@ -196,7 +196,7 @@ bool running() { return httpd; }
 
 bool start() {
   httpd_config_t how = HTTPD_DEFAULT_CONFIG();
-  how.stack_size = 8192;   // a route started by an app takes 5.7 KB
+  how.stack_size = 7168;   // a route started by an app takes 5.3 KB
   how.task_priority = 1;
   how.core_id = 0;
   how.lru_purge_enable = true;
