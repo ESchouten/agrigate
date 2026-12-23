@@ -9,10 +9,10 @@ no app, no account. One robot per M5Stack; [which robots](../README.md#what-it-c
 | Middle | Route B | Drive by hand |
 | Right | Route C | Settings |
 
-- The light along the top of the screen says how the robot is: white when all is well, green while it drives,
-  amber when somebody has to do something (the schedule is off, the robot asks something), red when something
-  went wrong. Under it stands when the next run is, and how long that takes, by the robot's own clock. It is as
-  the robot was last seen; it is read every 15 minutes and after every command.
+- The top of the screen says how the robot is: red when all is well, soft green while it drives, soft orange when
+  somebody has to do something (the schedule is off, the robot asks something), soft red when something went
+  wrong. It also says when the next run is, and how long that takes, by the robot's own clock. It is as the robot
+  was last seen; it is read every 15 minutes and after every command.
 - **While it drives, any button is a safety stop**, at once. The robot then asks whether to finish the route:
   Yes, Later or No. That is never answered by itself.
 - Any button cancels what is under way, until the robot starts the route. It is then put back as it was.

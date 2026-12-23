@@ -26,10 +26,11 @@ struct Hold {
 /** A screen, and what still moves on it once it is there. */
 struct Drawn {
   std::string name;
+  Mood mood = Mood::Calm;
   lv_obj_t* screen = nullptr;
   lv_obj_t* key[3] = {};   // above each button, for its presses
   Hold hold[3];
-  lv_obj_t* share = nullptr;   // the lit part of the light, and how far it goes
+  lv_obj_t* share = nullptr;   // the bar of what is done, and how wide that is
   int width = 0;
 };
 static Drawn building, shown;   // building.screen: null when none is
@@ -37,20 +38,73 @@ static bool armed[3];           // a press is shown only once the button was up
 
 static Drawn& now() { return building.screen ? building : shown; }
 static lv_obj_t* parent() { return now().screen ? now().screen : lv_screen_active(); }
-static lv_color_t col(Color c) { return lv_color_hex(c & 0xFFFFFF); }
+
+// ---- the head -----------------------------------------------------------------------------
+static constexpr Color kDeepRed = 0x9B0C24, kDarkRed = 0xA8200D;
+struct Head {
+  Color ground, title, words, less, bad;
+};
+static constexpr Head kHeads[] = {
+  {kRed, kWhite, kWhite, 0xF8DFE3, 0xFFE04D},
+  {0xD3EFDB, kGreen, kInk, kGrey, kDarkRed},
+  {0xFFE6BD, 0xB04A00, kInk, kGrey, kDarkRed},
+  {0xFCE1DC, kDarkRed, kInk, kGrey, kDarkRed},
+};
+
+/** The red one gets deeper to below: a strip of it, that is laid side by side. The display has few tones: a fine
+ *  pattern hides the steps between them. */
+struct Strip {
+  static constexpr int kWide = 4, kHigh = 190;
+  uint16_t px[kHigh][kWide] = {};
+  constexpr Strip() {
+    constexpr int kPattern[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    for (int y = 0; y < kHigh; y++)
+      for (int x = 0; x < kWide; x++) {
+        const auto level = [&](int bit, int most) {   // in sixteenths of a tone
+          const int top = kRed >> bit & 255, low = kDeepRed >> bit & 255;
+          return ((top * (kHigh - 1 - y) + low * y) * most / 255 * 16 / (kHigh - 1) + kPattern[y % 4][x % 4]) / 16;
+        };
+        px[y][x] = (uint16_t)(level(16, 31) << 11 | level(8, 63) << 5 | level(0, 31));
+      }
+  }
+};
+
+static const lv_image_dsc_t* red() {
+  static constexpr Strip strip;
+  static lv_image_dsc_t image = {};
+  image.header.magic = LV_IMAGE_HEADER_MAGIC;
+  image.header.cf = LV_COLOR_FORMAT_RGB565;
+  image.header.w = Strip::kWide;
+  image.header.h = Strip::kHigh;
+  image.header.stride = 2 * Strip::kWide;
+  image.data_size = sizeof strip.px;
+  image.data = (const uint8_t*)strip.px;
+  return &image;
+}
+
+static lv_color_t col(Color c) {
+  const Head& h = kHeads[(int)now().mood];
+  return lv_color_hex(c == kTitleOn ? h.title : c == kWordsOn ? h.words : c == kLessOn ? h.less : c == kBadOn ? h.bad : c);
+}
 
 static std::string trim(const std::string& s) {
   const size_t a = s.find_first_not_of(' ');
   return a == std::string::npos ? "" : s.substr(a, s.find_last_not_of(' ') - a + 1);
 }
 
-Screen::Screen(const std::string& name) {
+Screen::Screen(const std::string& name, int head, Mood mood) {
   building = Drawn();
   building.name = name;
+  building.mood = mood;
   building.screen = lv_obj_create(nullptr);
   lv_obj_remove_flag(building.screen, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_style_bg_color(building.screen, col(kBg), 0);
   lv_obj_set_style_bg_opa(building.screen, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(building.screen, col(kGround), 0);
+  if (!head) return;
+  lv_obj_t* const o = box(0, 0, kW, head, 0, kHeads[(int)mood].ground);
+  if (mood != Mood::Calm) return;
+  lv_obj_set_style_bg_image_src(o, red(), 0);
+  lv_obj_set_style_bg_image_tiled(o, true, 0);
 }
 
 Screen::~Screen() {
@@ -121,13 +175,7 @@ int wrap(const std::string& s, int x, int y, int w, Font f, Color c, int maxY) {
 }
 
 // ---- shapes -------------------------------------------------------------------------------
-static void fade(lv_obj_t* o, Color top, Color low, lv_style_selector_t when = 0) {
-  lv_obj_set_style_bg_color(o, col(top), when);
-  lv_obj_set_style_bg_grad_color(o, col(low), when);
-  lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_VER, when);
-}
-
-lv_obj_t* box(int x, int y, int w, int h, int r, Color fill, Color border, Color low) {
+lv_obj_t* box(int x, int y, int w, int h, int r, Color fill) {
   Lock l;
   lv_obj_t* o = lv_obj_create(parent());
   lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
@@ -135,89 +183,23 @@ lv_obj_t* box(int x, int y, int w, int h, int r, Color fill, Color border, Color
   lv_obj_set_pos(o, x, y);
   lv_obj_set_size(o, w, h);
   lv_obj_set_style_radius(o, r, 0);
-  if (fill != kNone) {
-    lv_obj_set_style_bg_color(o, col(fill), 0);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-    if (low != kNone) fade(o, fill, low);
-  }
-  if (border != kNone) {
-    lv_obj_set_style_border_color(o, col(border), 0);
-    lv_obj_set_style_border_width(o, 1, 0);
-  }
+  if (fill == kNone) return o;
+  lv_obj_set_style_bg_color(o, col(fill), 0);
+  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
   return o;
 }
 
-static constexpr Color kTile = 0x292C31, kTileLow = 0x181818, kKey = 0xFFFFFF, kKeyLow = 0xCDD2D9;
-
-void tile(int x, int y, int w, int h, int r, bool chosen) {
-  if (chosen) box(x, y, w, h, r, kKey, kNone, kKeyLow);
-  else box(x, y, w, h, r, kTile, kLine, kTileLow);
+static lv_obj_t* lined(lv_obj_t* o) {
+  lv_obj_set_style_border_color(o, col(kLine), 0);
+  lv_obj_set_style_border_width(o, 1, 0);
+  return o;
 }
 
-// ---- the light ----------------------------------------------------------------------------
-static constexpr int kThick = 6;   // how high it is
+lv_obj_t* card(int x, int y, int w, int h, int r) { return lined(box(x, y, w, h, r, kWhite)); }
+void tile(int x, int y, int w, int h, int r, bool chosen) { chosen ? box(x, y, w, h, r, kRed) : card(x, y, w, h, r); }
 
-/** [share] (of 255) of [b] in [a]. */
-static constexpr Color mix(Color a, Color b, int share) {
-  Color c = 0;
-  for (int bit = 0; bit < 24; bit += 8) c |= ((a >> bit & 255) * (255 - share) + (b >> bit & 255) * share) / 255 << bit;
-  return c;
-}
-
-/** Where it shines, under it: a strip that is laid side by side. The screen has few dark tones: a fine pattern hides the
- *  steps between them. */
-struct Shine {
-  static constexpr int kWide = 32, kHigh = 72;
-  uint16_t px[kHigh][kWide] = {};
-  constexpr explicit Shine(Color c) {
-    constexpr int kPattern[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-    for (int y = 0; y < kHigh; y++) {
-      const int left = kHigh - y;
-      const Color now = mix(kBg, c, 105 * left * left / (kHigh * kHigh));
-      for (int x = 0; x < kWide; x++) {
-        const auto level = [&](int bit, int most) { return ((int)(now >> bit & 255) * most * 16 / 255 + kPattern[y % 4][x % 4]) / 16; };
-        px[y][x] = (uint16_t)(level(16, 31) << 11 | level(8, 63) << 5 | level(0, 31));
-      }
-    }
-  }
-};
-
-static lv_image_dsc_t imageOf(const Shine& strip) {
-  lv_image_dsc_t i = {};
-  i.header.magic = LV_IMAGE_HEADER_MAGIC;
-  i.header.cf = LV_COLOR_FORMAT_RGB565;
-  i.header.w = Shine::kWide;
-  i.header.h = Shine::kHigh;
-  i.header.stride = 2 * Shine::kWide;
-  i.data_size = sizeof strip.px;
-  i.data = (const uint8_t*)strip.px;
-  return i;
-}
-
-static void shine(Color c) {
-  static constexpr Shine white(kWhite), green(kGreen), amber(kAmber), red(kRed);
-  static const lv_image_dsc_t images[] = {imageOf(white), imageOf(green), imageOf(amber), imageOf(red)};
-  lv_obj_t* const o = lv_image_create(parent());
-  lv_image_set_src(o, &images[c == kGreen ? 1 : c == kAmber ? 2 : c == kRed ? 3 : 0]);
-  lv_image_set_inner_align(o, LV_IMAGE_ALIGN_TILE);
-  lv_obj_set_pos(o, 0, kThick);
-  lv_obj_set_size(o, kW, Shine::kHigh);
-}
-
-void light(Color c) {
-  Lock l;
-  if (c != kNone) shine(c);
-  box(0, 0, kW, kThick, 0, c == kNone ? kSoft : c);
-}
-
-void light(Color left, Color right) {
-  static constexpr int kGap = 6;
-  Lock l;
-  light(left == kNone ? right : left);
-  box((kW - kGap) / 2, 0, kGap, kThick, 0, kBg);
-  if (left == kNone) box(0, 0, (kW - kGap) / 2, kThick, 0, kSoft);
-  if (right == kNone) box((kW + kGap) / 2, 0, (kW - kGap) / 2, kThick, 0, kSoft);
-}
+// ---- on the head: what goes on ------------------------------------------------------------
+static constexpr int kThick = 6;   // how high the light along the top is
 
 static void slide(lv_obj_t* o, lv_anim_exec_xcb_t what, int from, int to, uint32_t ms, uint32_t times, lv_anim_path_cb_t path) {
   lv_anim_t a;
@@ -246,25 +228,37 @@ static void spot() {
   slide(o, [](void* o, int32_t x) { lv_obj_set_x((lv_obj_t*)o, x); }, animate ? -2 * kHalf : kW / 2, kW, 1700, animate ? LV_ANIM_REPEAT_INFINITE : 1, lv_anim_path_ease_in_out);
 }
 
-void moving(Color c) {
+static lv_obj_t* glass(int x, int y, int w, int h, int r) {
+  lv_obj_t* const o = box(x, y, w, h, r, kWhite);
+  lv_obj_set_style_bg_opa(o, 60, 0);
+  return o;
+}
+
+void moving() {
   Lock l;
-  light(c);
-  box(0, 0, kW, kThick, 0, mix(kBg, c, 130));   // so that the spot stands out
+  if (now().mood == Mood::Calm) glass(0, 0, kW, kThick, 0);
+  else box(0, 0, kW, kThick, 0, kTitleOn);
   spot();
 }
 
-void share(Color c, int done, int total) {
+void share(int done, int total) {
   Lock l;
+  static constexpr int kHigh = 10, kLong = kW - 2 * kMargin;
   Drawn& d = now();
-  const int from = shown.share && shown.name == d.name ? shown.width : 0, to = kW * std::min(done, total) / std::max(total, 1);
+  const int from = shown.share && shown.name == d.name ? shown.width : kHigh, to = std::max(kHigh, kLong * std::min(done, total) / std::max(total, 1));
   if (!d.share) {
-    if (building.screen) light(c);   // the shown one has it, under its words
-    box(0, 0, kW, kThick, 0, kSoft);
-    d.share = box(0, 0, 0, kThick, 0, c);
-    spot();
+    glass(kMargin, kBarY, kLong, kHigh, kHigh / 2);
+    d.share = box(kMargin, kBarY, kHigh, kHigh, kHigh / 2, kWhite);
   }
   d.width = to;
   slide(d.share, [](void* o, int32_t w) { lv_obj_set_width((lv_obj_t*)o, w); }, animate ? std::min(from, to) : to, to, 350, 1, lv_anim_path_ease_out);
+}
+
+void pill(const std::string& s, int x, int y, Color c) {
+  Lock l;
+  box(x, y, textW(s, kBold) + 34, 26, 13, kWhite);
+  dot(x + 14, y + 13, 5, c);
+  text(s, x + 24, y + 2, kBold, kInk);
 }
 
 void dot(int cx, int cy, int r, Color c) { box(cx - r, cy - r, 2 * r, 2 * r, LV_RADIUS_CIRCLE, c); }
@@ -275,10 +269,10 @@ void bars(int x, int y, int rssi, Color on, Color off) {
 
 void qr(const std::string& data, int x, int y, int size, int margin) {
   Lock l;
-  box(x - margin, y - margin, size + 2 * margin, size + 2 * margin, 4, kWhite);
+  card(x - margin, y - margin, size + 2 * margin, size + 2 * margin, 8);
   lv_obj_t* q = lv_qrcode_create(parent());
   lv_qrcode_set_size(q, size);
-  lv_qrcode_set_dark_color(q, col(kInk));
+  lv_qrcode_set_dark_color(q, lv_color_black());
   lv_qrcode_set_light_color(q, col(kWhite));
   lv_qrcode_update(q, data.c_str(), (uint32_t)data.size());
   lv_obj_set_pos(q, x, y);
@@ -289,24 +283,26 @@ static constexpr int kRound = 15;   // of a key's corners
 
 /** A key: its face, that goes down when it is pressed, on the edge it stands on. */
 struct Face {
-  Color top, low, edge, ink;
+  Color top, edge, words;
 };
 
 void key(int i, int last, int y, Look look, const std::string& what, Font font, const std::string& under) {
   Lock l;
-  static const Face faces[] = {{kKey, kKeyLow, 0x858C96, kInk}, {kTile, kTileLow, kTileLow, kWhite}, {0x1FA455, 0x0E6E37, 0x063C1C, kWhite}, {0xEA2541, 0xAE0B25, 0x5E0714, kWhite}};
+  static constexpr Color kEdgeOfWhite = 0xD3CCCA;
+  static const Face faces[] = {{kRed, kDeepRed, kWhite}, {kWhite, kEdgeOfWhite, kInk}, {0xECE8E6, kEdgeOfWhite, kInk}, {kWhite, kEdgeOfWhite, kGreen}, {kWhite, kEdgeOfWhite, kRed}};
   const Face& f = faces[(int)look];
   static constexpr int kEdge = 3;
   const int w = kKeyX[last] + kKeyW - kKeyX[i], h = kKeyEnd - y - kEdge;
-  if (look != Look::Plain) box(kKeyX[i], y + kEdge, w, h, kRound, f.edge);
-  lv_obj_t* o = box(kKeyX[i], y, w, look == Look::Plain ? h + kEdge : h, kRound, f.top, look == Look::Plain ? kLine : kNone, f.low);
-  fade(o, f.low, f.low, LV_STATE_PRESSED);
-  if (look != Look::Plain) lv_obj_set_style_translate_y(o, 2, LV_STATE_PRESSED);
-  const int gap = font == kBig ? 4 : 0;   // the others have some of their own
+  box(kKeyX[i], y + kEdge, w, h, kRound, f.edge);
+  lv_obj_t* o = box(kKeyX[i], y, w, h, kRound, f.top);
+  if (f.top == kWhite) lined(o);
+  lv_obj_set_style_bg_color(o, col(f.edge), LV_STATE_PRESSED);
+  lv_obj_set_style_translate_y(o, 2, LV_STATE_PRESSED);
+  const int gap = font == kBig ? 4 : font == kTitle ? -5 : 0;   // the smaller ones have some of their own
   int top = (h - fontH(font) - (under.empty() ? 0 : gap + fontH(kSmall))) / 2;
   const auto line = [&](const std::string& s, Font font) {
     if (textW(s, font) > w - 4) noRoom(s);
-    lv_obj_align(label(o, s, font, f.ink), LV_ALIGN_TOP_MID, 0, top);
+    lv_obj_align(label(o, s, font, f.words), LV_ALIGN_TOP_MID, 0, top);
     top += fontH(font) + gap;
   };
   line(what, font);
@@ -317,12 +313,12 @@ void key(int i, int last, int y, Look look, const std::string& what, Font font, 
 void holdKey(int i, int y, int end, const std::string& caption, const std::string& word, uint32_t ms) {
   Lock l;
   const int x = kKeyX[i], cx = x + kKeyW / 2;
-  box(x, y, kKeyW, kKeyEnd - y, kRound, kTile, kLine, kTileLow);   // the key for a tap comes over the lower part of it
-  lv_obj_t* fill = box(x + 1, y + 1, 0, end - y - 1 + kRound, kRound - 1, 0x6B7480);
+  card(x, y, kKeyW, kKeyEnd - y, kRound);   // the key for a tap comes over the lower part of it
+  lv_obj_t* fill = box(x, y, 0, std::min(end + kRound, kKeyEnd) - y, kRound, 0xFFCCD2);
   lv_obj_add_flag(fill, LV_OBJ_FLAG_HIDDEN);
   const int top = y + 1 + (end - y - fontH(kSmall) - fontH(kBold)) / 2;
-  centred(caption, cx, top, kSmall, kMuted);
-  centred(word, cx, top + fontH(kSmall), kBold, kWhite);
+  centred(caption, cx, top, kSmall, kGrey);
+  centred(word, cx, top + fontH(kSmall), kBold, kInk);
   now().hold[i] = {fill, 0, ms};
 }
 
@@ -337,8 +333,7 @@ static void showPresses() {
     if (!down[i]) since[i].reset();
     else if (!since[i]) since[i] = millis();
     Hold& h = shown.hold[i];
-    const int full = kKeyW - 2;
-    const int w = !h.fill || !since[i] ? 0 : (int)(std::min(millis() - *since[i], h.ms) * full / h.ms);
+    const int w = !h.fill || !since[i] ? 0 : (int)(std::min(millis() - *since[i], h.ms) * kKeyW / h.ms);
     if (!h.fill || w == h.w) continue;
     h.w = w;
     lv_obj_set_width(h.fill, w);
@@ -381,7 +376,7 @@ void begin() {
   lv_display_t* d = lv_display_create(kW, kH);
   lv_display_set_flush_cb(d, flush);
   lv_display_set_buffers(d, drawBuf, nullptr, sizeof drawBuf, LV_DISPLAY_RENDER_MODE_PARTIAL);
-  lv_obj_set_style_bg_color(lv_screen_active(), col(kBg), 0);
+  lv_obj_set_style_bg_color(lv_screen_active(), col(kRed), 0);
   lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
   // On core 0, at a low priority: the robot's own logic (core 1) is never held up by drawing. A key press is
   // "down, 80 ms, up" and the robot's answer has to be read in time; drawn on the same core and before it, a

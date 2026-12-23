@@ -133,7 +133,7 @@ def test_driving_by_hand():
         robot = m.barn.robot
         ready(m)
         m.hold(MIDDLE)
-        m.shows("Handbediening", "Zet eerst een motor aan", "Vooruit richting", "Rijden")
+        m.shows("Handbediening", "Zet eerst een motor aan", "Vooruit", "Rijden")
         assert robot.mode == "manual"
         m.press(LEFT)
         until(lambda: robot.left)

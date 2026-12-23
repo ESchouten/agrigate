@@ -78,7 +78,7 @@ static void drawProgress(const Running& now, bool cancellable, bool cancelling) 
   else if (now.progress) text = tx::syncing + " " + std::to_string((int)*now.progress) + "%";
   else if (now.done < now.steps.size()) text = inWords(now.steps[now.done], now.what);
   const bool stops = now.what == "stop";
-  screens::progress(stops ? tx::stopping : titleOf(now.what), text, (int)now.done, (int)now.steps.size(), cancellable, stops);
+  screens::progress(stops ? tx::stopping : titleOf(now.what), text, (int)now.done, (int)now.steps.size(), cancellable);
 }
 
 /** Shows how [what] goes until [over]. */

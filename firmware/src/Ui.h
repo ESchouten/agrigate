@@ -1,10 +1,12 @@
 // The buttons' screens, drawn with LVGL: 2 inches, looked at from an arm's length or more, with gloves on.
 //
-//   - The light along the top says how the robot is, in one colour that can be seen from far away: white when all
-//     is well, green while it drives, amber when somebody has to do something, red when it went wrong. Under it, as
-//     large as fits, the one thing that matters.
-//   - The keys below it stand right above the three buttons, as wide as the buttons they go with. White
-//     starts something, green drives on, red stops. What holding a button does stands above its key, and
+// They look like the app: a red head with white words on it, and white cards and red keys on a light ground.
+//
+//   - The head has, as large as fits, the one thing that matters. It is red as long as nothing is the matter,
+//     soft green while the robot drives and when something worked, soft orange when somebody has to do something, and
+//     soft red when something went wrong.
+//   - The keys below it stand right above the three buttons, as wide as the buttons they go with. Red is what a
+//     button is for, or what is on; the rest is white. What holding a button does stands above its key, and
 //     fills up while it is held.
 //
 // A draw function (Screens.cpp) keeps a simple shape: it starts with `ui::Screen s(name);` and places
@@ -27,23 +29,24 @@ LV_FONT_DECLARE(ui_font_bold)
 LV_FONT_DECLARE(ui_font_title)
 LV_FONT_DECLARE(ui_font_big)
 LV_FONT_DECLARE(ui_font_huge)
-LV_FONT_DECLARE(ui_font_icon)
 LV_FONT_DECLARE(ui_font_small)
 }
 
 namespace ui {
 // ---- the colours (0xRRGGBB) and fonts -----------------------------------------------------
 using Color = uint32_t;
-const Color kBg = 0x080808, kLine = 0x3E444D, kSoft = 0x23272D;
-const Color kWhite = 0xFFFFFF, kInk = 0x0B0D10, kMuted = 0xA9AFB8;   // words: on the background, on a white key, less important
-const Color kGreen = 0x2ED573, kAmber = 0xFFB020, kRed = 0xFF4D61;
-const Color kNone = 0xFF000000;   // no fill / no border
+const Color kRed = 0xC8102E, kGreen = 0x1B7F3B, kWhite = 0xFFFFFF;
+const Color kGround = 0xF6F4F3, kLine = 0xE4DFDE, kInk = 0x1C1B1B, kGrey = 0x5E5857;   // and the words on it
+const Color kTitleOn = 0x01000000, kWordsOn = 0x02000000, kLessOn = 0x03000000, kBadOn = 0x04000000;   // on the head, in its own colours
+const Color kNone = 0xFF000000;   // no fill
+
+enum class Mood { Calm, Good, Asks, Wrong };   // the head: red, soft green, soft orange, soft red
 
 using Font = const lv_font_t*;
-// body, bold and title also hold the icons (Icons.h); kIcon is icons only, large; kBig and kHuge (a time, "Rijdt")
-// are for the one thing that matters most; kSmall (no icons) is for what is read from nearby
+// body, bold and title also hold the icons (Icons.h); kBig and kHuge (a time, "Rijdt") are for the one thing that
+// matters most; kSmall is for what is read from nearby
 const Font kBody = &ui_font_body, kBold = &ui_font_bold, kTitle = &ui_font_title, kBig = &ui_font_big, kHuge = &ui_font_huge,
-                  kIcon = &ui_font_icon, kSmall = &ui_font_small;
+           kSmall = &ui_font_small;
 
 // A hold action fires once its button is down this long (Buttons.cpp).
 const uint32_t kHoldMs = 1500;
@@ -66,7 +69,8 @@ void refresh();
 // ---- a screen
 struct Screen {
   Lock lock;
-  explicit Screen(const std::string& name);
+  /** With a head of [head] pixels high; 0: without. */
+  explicit Screen(const std::string& name, int head = 0, Mood mood = Mood::Calm);
   ~Screen();
   Screen(const Screen&) = delete;
   Screen& operator=(const Screen&) = delete;
@@ -85,29 +89,30 @@ std::string fit(std::string s, Font f, int w);
 /** Inside width [w], wrapped at spaces and at '\n', above [maxY]; the y below the last line. */
 int wrap(const std::string& s, int x, int y, int w, Font f, Color c, int maxY);
 
-// ---- the light along the top (kNone: off)
-void light(Color c);
-/** Its left and its right half, each on its own. */
-void light(Color left, Color right);
-/** Something goes on: a bright spot goes along it. */
-void moving(Color c);
-/** How far something is, as the part that is lit. On a screen being built with the same name as the shown one it
- *  goes on from where that one was; drawn on the shown screen, it moves the light already there. */
-void share(Color c, int done, int total);
+// ---- on the head
+/** Something goes on: a bright spot goes along the top. */
+void moving();
+/** How far something is: a bar at [kBarY]. One that is built with the name of the shown one goes on from where that
+ *  was; drawn on the shown screen, it goes on there. */
+void share(int done, int total);
+const int kBarY = 138;
+/** A white label with a dot in [c] before its words. */
+void pill(const std::string& s, int x, int y, Color c);
 
 // ---- shapes
-/** A rounded box: fill and/or border (kNone = without); with [low] the fill goes over into that at the bottom. */
-lv_obj_t* box(int x, int y, int w, int h, int r, Color fill, Color border = kNone, Color low = kNone);
-/** A box for a digit, a letter or a row: white with dark words when it is [chosen]. */
+lv_obj_t* box(int x, int y, int w, int h, int r, Color fill);   // rounded
+/** A white box with a thin line around it. */
+lv_obj_t* card(int x, int y, int w, int h, int r);
+/** A card for a digit, a letter or a row: red, with white words, when it is [chosen]. */
 void tile(int x, int y, int w, int h, int r, bool chosen);
 void dot(int cx, int cy, int r, Color c);
 /** How strong a signal is, as a phone shows it. */
 void bars(int x, int y, int rssi, Color on, Color off);
-/** A QR code, [size] px square, dark on a white square with a quiet zone of [margin]. */
+/** A QR code, [size] px square, dark on a white card with a quiet zone of [margin]. */
 void qr(const std::string& data, int x, int y, int size, int margin = 6);
 
 // ---- the three buttons
-enum class Look { Start, Plain, Go, Stop };   // white, dark, green, red
+enum class Look { Main, Plain, Off, Yes, No };   // red, white, grey, white with a green and with a red word
 /** What a tap does: a key above button [i], or above all of [i] to [last], from [y] down to them. [label]
  *  may start with an icon; with [under], in small, what comes of it. */
 void key(int i, int last, int y, Look look, const std::string& label, Font font, const std::string& under = "");
