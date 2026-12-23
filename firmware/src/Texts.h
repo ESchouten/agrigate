@@ -1,11 +1,11 @@
-// All words on the screen, in Dutch and English. It follows the robot's own display: a robot set to Dutch gives
-// Dutch buttons, one in any other language English ones.
+// All words on the screen, in Dutch and English: as was chosen in the settings, else as the robot's own display. A
+// robot set to Dutch gives Dutch buttons, one in any other language English ones.
 #pragma once
 #include <string>
 
 namespace tx {
 
-/** The language of the screen: Dutch, else English. */
+/** The language of the screen (Config): Dutch, else English. */
 inline bool dutch = true;
 
 /** A text in both, that is the one of now wherever it is used. */
@@ -122,6 +122,8 @@ inline constexpr Text robotRow{"Mestrobot", "Manure robot"};
 inline constexpr Text pinRow{"Pincode", "PIN"};
 inline constexpr Text wifiRow{"Wifi", "Wi-Fi"};
 inline constexpr Text linkRow{"App koppelen", "Link the app"};
+inline constexpr Text languageRow{"Taal", "Language"};
+inline constexpr Text asTheRobot{"Als de robot", "As the robot"};
 inline constexpr Text versionRow{"Versie", "Version"};
 inline constexpr Text notSet{"niet ingesteld", "not set"};
 inline constexpr Text next{"Volgende", "Next"};
@@ -162,7 +164,7 @@ inline constexpr Text checkingUpdate{"Kijken of er een update is...", "Checking 
 inline constexpr Text upToDate{"Je hebt de nieuwste versie.", "You have the latest version."};
 inline constexpr Text newVersion{"Nieuwe versie", "New version"};
 inline constexpr Text versionNow{"Nu:", "Now:"};
-inline constexpr Text install{"Installeren", "Install"};
+inline constexpr Text install{"Updaten", "Update"};
 inline constexpr Text downloading{"Downloaden...", "Downloading..."};
 inline constexpr Text noUpdateInfo{"Geen antwoord\nDe updates zijn nu niet te bereiken. Probeer het later nog eens.", "No answer\nThe updates cannot be reached right now. Please try again later."};
 inline constexpr Text updateFailed{"Update mislukt\nDe huidige versie blijft staan.", "Update failed\nThe current version stays."};

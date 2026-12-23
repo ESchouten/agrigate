@@ -96,8 +96,8 @@ void moving();
  *  was; drawn on the shown screen, it goes on there. */
 void share(int done, int total);
 const int kBarY = 138;
-/** A white label with a dot in [c] before its words. */
-void pill(const std::string& s, int x, int y, Color c);
+/** A white label with a dot in [c] before its words; it ends at [right]. */
+void pill(const std::string& s, int right, int y, Color c);
 
 // ---- shapes
 lv_obj_t* box(int x, int y, int w, int h, int r, Color fill);   // rounded

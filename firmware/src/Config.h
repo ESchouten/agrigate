@@ -12,9 +12,12 @@ struct Config {
   std::string address, name;   // of the robot, as Bluetooth has them; no address yet: the strongest in reach
   bool classic = false;        // it has no Bluetooth LE
   std::string wifi, wifiPassword;
-  std::string language = "nl";   // of the screen: the robot's
+  std::string language, robotLanguage = "nl";   // "nl", "en"...: the one chosen for the screen, if any, and the robot's
   std::string memory;          // what lasts of what the core gave to keep of the robot (core/agrigate.h, "keep")
   std::string updated;         // the version it just updated to, until that was shown
+
+  /** The screen speaks Dutch, else English. */
+  bool dutch() const { return (language.empty() ? robotLanguage : language) == "nl"; }
 };
 
 /** As it is now. */

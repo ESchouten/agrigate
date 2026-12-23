@@ -15,6 +15,8 @@ void on();
 /** Lets go of the robot, as it was found, and of Bluetooth's line. It takes until that is done. For who needs
  *  Bluetooth or the memory: a search, an update; and before on() with other settings. */
 void off();
+/** The words of the screen, and what it says about itself, in the language of now (Config::dutch). */
+void speak();
 
 /** What kind of robot it is: its name, what it looks like in the air, */
 const agrigate::Driver& kind();

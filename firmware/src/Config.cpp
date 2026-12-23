@@ -10,7 +10,7 @@ static std::mutex mutex;
 
 static const struct { const char* key; std::string Config::*text; } kTexts[] = {
     {"pin", &Config::pin}, {"addr", &Config::address}, {"name", &Config::name}, {"wssid", &Config::wifi}, {"wpass", &Config::wifiPassword},
-    {"lang", &Config::language}, {"memory", &Config::memory}, {"updated", &Config::updated}};
+    {"lang", &Config::robotLanguage}, {"speaks", &Config::language}, {"memory", &Config::memory}, {"updated", &Config::updated}};
 
 static Config& kept() {
   static Config c = [] {

@@ -54,15 +54,15 @@ static constexpr Head kHeads[] = {
 /** The red one gets deeper to below: a strip of it, that is laid side by side. The display has few tones: a fine
  *  pattern hides the steps between them. */
 struct Strip {
-  static constexpr int kWide = 4, kHigh = 190;
-  uint16_t px[kHigh][kWide] = {};
+  static constexpr int kWide = 4;
+  uint16_t px[kH][kWide] = {};
   constexpr Strip() {
     constexpr int kPattern[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-    for (int y = 0; y < kHigh; y++)
+    for (int y = 0; y < kH; y++)
       for (int x = 0; x < kWide; x++) {
         const auto level = [&](int bit, int most) {   // in sixteenths of a tone
           const int top = kRed >> bit & 255, low = kDeepRed >> bit & 255;
-          return ((top * (kHigh - 1 - y) + low * y) * most / 255 * 16 / (kHigh - 1) + kPattern[y % 4][x % 4]) / 16;
+          return ((top * (kH - 1 - y) + low * y) * most / 255 * 16 / (kH - 1) + kPattern[y % 4][x % 4]) / 16;
         };
         px[y][x] = (uint16_t)(level(16, 31) << 11 | level(8, 63) << 5 | level(0, 31));
       }
@@ -75,7 +75,7 @@ static const lv_image_dsc_t* red() {
   image.header.magic = LV_IMAGE_HEADER_MAGIC;
   image.header.cf = LV_COLOR_FORMAT_RGB565;
   image.header.w = Strip::kWide;
-  image.header.h = Strip::kHigh;
+  image.header.h = kH;
   image.header.stride = 2 * Strip::kWide;
   image.data_size = sizeof strip.px;
   image.data = (const uint8_t*)strip.px;
@@ -254,9 +254,10 @@ void share(int done, int total) {
   slide(d.share, [](void* o, int32_t w) { lv_obj_set_width((lv_obj_t*)o, w); }, animate ? std::min(from, to) : to, to, 350, 1, lv_anim_path_ease_out);
 }
 
-void pill(const std::string& s, int x, int y, Color c) {
+void pill(const std::string& s, int right, int y, Color c) {
   Lock l;
-  box(x, y, textW(s, kBold) + 34, 26, 13, kWhite);
+  const int w = textW(s, kBold) + 34, x = right - w;
+  box(x, y, w, 26, 13, kWhite);
   dot(x + 14, y + 13, 5, c);
   text(s, x + 24, y + 2, kBold, kInk);
 }

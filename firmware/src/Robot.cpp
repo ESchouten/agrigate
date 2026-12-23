@@ -14,6 +14,7 @@
 #include "Json.h"
 #include "Log.h"
 #include "Moment.h"
+#include "Texts.h"
 #include "WifiLink.h"
 
 using agrigate::Json;
@@ -174,7 +175,7 @@ void on() {
   sources.add(std::move(source));
   std::string error;
   std::shared_ptr<agrigate::Farm> opened =
-      agrigate::Farm::open(Json::object({{"name", network::name()}, {"version", kVersion}, {"language", c.language}, {"keepEvents", 10}, {"sources", sources}}).dump(), error);
+      agrigate::Farm::open(Json::object({{"name", network::name()}, {"version", kVersion}, {"language", c.dutch() ? "nl" : "en"}, {"keepEvents", 10}, {"sources", sources}}).dump(), error);
   if (!opened) return say("robot: %s", error.c_str());
   {
     std::lock_guard<std::mutex> lock(mutex);
@@ -193,6 +194,12 @@ void off() {
   farm = nullptr;
 }
 
+void speak() {
+  const bool dutch = config().dutch();
+  if (std::exchange(tx::dutch, dutch) == dutch) return;
+  off();
+  on();
+}
 
 // ---- asking
 

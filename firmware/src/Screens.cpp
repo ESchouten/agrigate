@@ -18,6 +18,7 @@ static constexpr int kHold = 124;    // under all words, what holding the button
 static constexpr int kTap = 173;     // and what a tap does
 static constexpr int kLow = 192;     // that alone, where the words need the room
 static constexpr int kHead = 148;    // how high the head is: the cards stand half on it
+static const char* const kName = "Agrigate";
 static constexpr int kStaleMs = 30 * 60000;   // a route seen this long ago may well be over
 
 /** "13,5 V" */
@@ -36,6 +37,12 @@ static void message(const std::string& s) { words(s, kTitleY, textW(s, kTitle) <
 static void hold(int i, const std::string& word, uint32_t ms = kHoldMs, int end = kTap) { holdKey(i, kHold, end, tx::holdWord, word, ms); }
 /** A key above all three buttons: whichever is pressed. */
 static void anyKey(Look look, const std::string& label, int y = kTap) { key(0, 2, y, look, label, kTitle); }
+
+void start(const std::string& version) {
+  Screen s("start", kH);
+  centred(kName, kW / 2, (kH - fontH(kBig)) / 2, kBig, kTitleOn);
+  centred(version, kW / 2, 212, kSmall, kLessOn);
+}
 
 // ---- the robot
 
@@ -68,34 +75,38 @@ std::string homeText(const robot::Seen& s, const Note& note) {
   return (tx::dutch ? "nl" : "en") + std::to_string((int)about(s)) + (d.schedule ? *d.schedule ? "+" : "-" : "?") + d.nextRun + "|" + until(s.wait()) + "|" + battery(s) + "|" + ago(s) + "|" + note.text;
 }
 
-/** How long ago it was read, and its battery: small, at the top right. */
-static void small(const std::string& ago, bool old, const std::string& battery) {
-  before(battery, kRight, kSmallY, kSmall, kLessOn);
-  if (!ago.empty()) before(ago, kRight - (battery.empty() ? 0 : textW(battery, kSmall) + 12), kSmallY, kSmall, old ? kBadOn : kLessOn);
+/** How long ago it was read, and its battery: small, at the right; the x where they begin. */
+static int small(const std::string& ago, bool old, const std::string& battery, int y = kSmallY) {
+  before(battery, kRight, y, kSmall, kLessOn);
+  const int end = kRight - (battery.empty() ? 0 : textW(battery, kSmall) + 12);
+  if (!ago.empty()) before(ago, end, y, kSmall, old ? kBadOn : kLessOn);
+  return end - textW(ago, kSmall);
 }
 
 void home(const robot::Seen& s, const Note& note) {
   const Driving d = s.machine.driving.value_or(Driving());
   const bool drives = about(s) == Home::Drives, asks = about(s) == Home::Asks, off = d.schedule && !*d.schedule;
+  const bool rests = !drives && !asks && d.schedule && !off;
   Screen screen("home", drives ? 140 : kHead, drives ? Mood::Good : asks || off ? Mood::Asks : Mood::Calm);
   if (drives) moving();
-  small(ago(s), s.age() >= 60 * 60000, battery(s));   // it is read every 15 minutes
+  text(kName, kMargin, 10, kBold, kWordsOn);
+  const int end = small(ago(s), s.age() >= 60 * 60000, battery(s), rests ? 103 : kSmallY);   // it is read every 15 minutes
   if (drives) {
-    text(tx::drives, kMargin - 3, 34, kHuge, kTitleOn);
+    text(tx::drives, kMargin - 3, 40, kHuge, kTitleOn);
   } else if (off && !asks) {
-    text(tx::scheduleOff, kMargin - 2, 34, kBig, kTitleOn);
-    text(tx::drivesNotByItself, kMargin, 76, kBody, kLessOn);
-  } else if (asks || !d.schedule) {
+    text(tx::scheduleOff, kMargin - 2, 38, kBig, kTitleOn);
+    text(tx::drivesNotByItself, kMargin, 77, kBody, kLessOn);
+  } else if (!rests) {
     words(asks ? tx::waitsForYou : tx::readEvery, words(asks ? tx::finishRoute : tx::notReadYet, kTitleY, kTitle), kBody, kLessOn);
   } else {
     const std::string time = d.nextRun.empty() ? "--:--" : d.nextRun, in = until(s.wait());
     const int x = kMargin - 3, next = x + textW(time, kHuge) + 16;
-    pill(tx::scheduleOn, 8, 8, kGreen);
+    pill(tx::scheduleOn, kW - 8, 8, kGreen);
     text(time, x, 43, kHuge, kTitleOn);
     text(tx::nextRun, next, in.empty() ? 57 : 46, kBody, kLessOn);
     if (!in.empty()) text(in, next, 69, kBold, kWordsOn);
   }
-  if (!note.text.empty()) text(fit(note.text, kBold, kRight - kMargin), kMargin, drives ? 112 : 99, kBold, note.good ? kWordsOn : kBadOn);
+  if (!note.text.empty()) text(fit(note.text, kBold, (rests ? end - 12 : kRight) - kMargin), kMargin, drives ? 112 : 99, kBold, note.good ? kWordsOn : kBadOn);
 
   if (drives) return key(0, 2, 148, Look::Main, "STOP", kBig, tx::anyButton);
   hold(0, tx::schedule);
@@ -162,7 +173,7 @@ void charger(const Json& c, bool drives) {
 // ---- settings
 
 void list(const std::string& title, const std::vector<Row>& rows, int chosen) {
-  static constexpr int kRow = 29, kFit = 5;
+  static constexpr int kRow = 25, kFit = 6;
   Screen s("list " + title);
   text(title, 14, 6, kBold, kInk);
   if ((int)rows.size() > kFit) before(std::to_string(chosen + 1) + "/" + std::to_string(rows.size()), kRight, 6, kBody, kGrey);
@@ -173,14 +184,14 @@ void list(const std::string& title, const std::vector<Row>& rows, int chosen) {
     const bool here = i == chosen;
     if (here) tile(6, y, kW - 12, kRow, 10, true);
     int right = kRight - 2;
-    if (row.rssi) bars(right -= 26, y + 6, row.rssi, here ? kWhite : kInk, here ? 0xDD6B7F : kLine);
+    if (row.rssi) bars(right -= 26, y + 4, row.rssi, here ? kWhite : kInk, here ? 0xDD6B7F : kLine);
     const int w = textW(row.text, kBold);
-    text(fit(row.text, kBold, right - 14 - 8), 14, y + 3, kBold, here ? kWhite : kInk);
-    if (!row.value.empty()) before(fit(row.value, kBody, right - w - 14 - 16), right, y + 3, kBody, here ? kWhite : kGrey);
+    text(fit(row.text, kBold, right - 14 - 8), 14, y + 1, kBold, here ? kWhite : kInk);
+    if (!row.value.empty()) before(fit(row.value, kBody, right - w - 14 - 16), right, y + 1, kBody, here ? kWhite : kGrey);
   }
-  key(0, kLow, Look::Plain, tx::next);
+  key(0, kLow, Look::Plain, tx::back);
   key(1, kLow, Look::Main, tx::choose);
-  key(2, kLow, Look::Plain, tx::back);
+  key(2, kLow, Look::Plain, tx::next);
 }
 
 void pin(const PinEditor& e, const std::string& why) {
@@ -227,20 +238,20 @@ void typing(const TextEditor& e, const std::string& network) {
 
 void link(const std::string& name, const std::string& pin) {
   Screen s("link");
-  static constexpr int kSize = 184;
-  qr("agrigate://add?via=" + name + ".local&pin=" + pin, 14, (kH - kSize) / 2, kSize);
-  wrap(tx::linkApp, kKeyX[2], 24, kRight - kKeyX[2], kBold, kInk, 100);
-  wrap(name + "\n.local", kKeyX[2], 104, kRight - kKeyX[2], kSmall, kGrey, kLow);
-  key(2, kLow, Look::Plain, tx::back);
+  static constexpr int kSize = 184, kWide = kW - 14 - kSize - 10 - kMargin;
+  qr("agrigate://add?via=" + name + ".local&pin=" + pin, kW - 14 - kSize, (kH - kSize) / 2, kSize);
+  wrap(tx::linkApp, kMargin, 24, kWide, kBold, kInk, 100);
+  wrap(name + "\n.local", kMargin, 104, kWide, kSmall, kGrey, kLow);
+  key(0, kLow, Look::Plain, tx::back);
 }
 
 void update(const std::string& to, const std::string& from) {
-  Screen s("update", kHead);
-  text(tx::newVersion, kMargin, 20, kBody, kLessOn);
-  text(to, kMargin, 52, kBig, kTitleOn);
-  text(tx::versionNow + " " + from, kMargin, 102, kBody, kLessOn);
-  key(0, 1, kTap, Look::Main, tx::install, kTitle);
-  key(2, kTap, Look::Plain, tx::back);
+  Screen s("update", kLow - 10);
+  text(tx::newVersion, kMargin, 36, kBody, kLessOn);
+  text(to, kMargin, 68, kBig, kTitleOn);
+  text(tx::versionNow + " " + from, kMargin, 118, kBody, kLessOn);
+  key(0, kLow, Look::Plain, tx::back);
+  key(2, kLow, Look::Main, tx::install);
 }
 
 // ---- messages

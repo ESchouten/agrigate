@@ -20,7 +20,7 @@ no app, no account. One robot per M5Stack; [which robots](../README.md#what-it-c
   the middle one to drive. Hold right for the way onto the charger (choose its side with left / right,
   hold the middle one to start) and left when you are done.
 - The screen dims, but every press acts at once.
-- It speaks the language of the robot, Dutch or English.
+- It speaks Dutch or English: the language of the robot, or the one chosen in Settings > Language.
 
 ## Install
 
@@ -31,8 +31,8 @@ An M5Stack Basic v2.7 (16 MB), with the [browser installer](https://eschouten.gi
 
 The first time it asks the robot's PIN, if that kind of robot has one, and takes the robot that is nearest.
 Hold the right button for the settings: another robot, another PIN, the wifi (choose a network and type its
-password with the buttons, or take WPS at the end of the list), linking the app, and the version with its
-update.
+password with the buttons, or take WPS at the end of the list), linking the app, the language, and the version
+with its update.
 
 ## With wifi
 

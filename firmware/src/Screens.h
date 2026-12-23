@@ -12,6 +12,9 @@
 
 namespace screens {
 
+/** While it starts. */
+void start(const std::string& version);
+
 // ---- the robot
 /** What home is about, and so what its buttons do. */
 enum class Home {
@@ -46,13 +49,13 @@ struct Row {
   std::string text, value;
   int rssi = 0;   // or this, when it is something in the air
 };
-/** Left the next one, middle this one, right back. */
+/** Left back, middle this one, right the next one. */
 void list(const std::string& title, const std::vector<Row>& rows, int chosen);
 void pin(const PinEditor& e, const std::string& why);
 void typing(const TextEditor& e, const std::string& network);
 /** A QR code that adds this robot to the app. Any button closes it. */
 void link(const std::string& name, const std::string& pin);
-/** Right: back; the others: install it. */
+/** Left back, right install it. */
 void update(const std::string& to, const std::string& from);
 
 // ---- messages
