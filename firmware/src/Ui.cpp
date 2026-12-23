@@ -386,7 +386,7 @@ void begin() {
   // On core 0, at a low priority: the robot's own logic (core 1) is never held up by drawing. A key press is
   // "down, 80 ms, up" and the robot's answer has to be read in time; drawn on the same core and before it, a
   // screen stretched both, and the robot no longer followed its keys.
-  xTaskCreatePinnedToCore(task, "lvgl", 6144, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(task, "lvgl", 5120, nullptr, 1, nullptr, 0);
 }
 
 void refresh() {

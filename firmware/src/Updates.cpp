@@ -73,7 +73,13 @@ static bool get(WiFiClientSecure& c, std::string url, long& size) {
     c.stop();
     c.setInsecure();   // what is trusted is the signature, not the connection
     c.setHandshakeTimeout(10);   // a hotspot without internet would hold it for minutes
-    if (stopped() || !c.connect(host.c_str(), 443, 10000)) return false;
+    if (stopped()) return false;
+    if (!c.connect(host.c_str(), 443, 10000)) {
+      char why[100] = "";
+      c.lastError(why, sizeof why);
+      say("update: no connection with %s: %s", host.c_str(), why);
+      return false;
+    }
     c.print(("GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nUser-Agent: agrigate\r\nConnection: close\r\n\r\n").c_str());
     const int code = statusCode(line(c));
     size = -1;
@@ -161,7 +167,9 @@ Installed install(const Manifest& m, bool quietly) {
 
 bool tick() {
   static std::optional<uint32_t> last;
-  if ((last && millis() - *last < kEveryMs) || !network::up() || buttons::inUse() || robot::owes() || robot::seen().machine.running) return false;
+  if ((last && millis() - *last < kEveryMs) || !network::up() || buttons::inUse() || robot::owes()) return false;
+  // no app reaches the device for half a minute then: not while the robot may have to be stopped
+  if (const agrigate::Machine m = robot::seen().machine; m.running || m.state == agrigate::State::Working) return false;
   last = millis();
   quiet = true;
   pressed = false;

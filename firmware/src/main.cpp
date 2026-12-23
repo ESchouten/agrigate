@@ -98,12 +98,12 @@ void loop() {
   if (commands::fromOutside()) shown.clear();
   if (updates::tick()) {   // the press that stopped it counts
     shown.clear();
-    for (int i = 0; i < 3; i++) since[i] = buttons::all[i]->isPressed() ? millis() : 0;
+    for (int i = 0; i < 3; i++) since[i] = buttons::at(i).isPressed() ? millis() : 0;
   }
   language();
   bool down = false;
   for (int i = 0; i < 3; i++) {
-    m5::Button_Class& b = *buttons::all[i];
+    m5::Button_Class& b = buttons::at(i);
     down = down || b.isPressed();
     if (b.wasPressed()) since[i] = millis();
     if (about == screens::Home::Drives) {   // at once, by any of them; but not by who still pressed to start it

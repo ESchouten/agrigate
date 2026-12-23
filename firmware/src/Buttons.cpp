@@ -4,8 +4,6 @@
 
 namespace buttons {
 
-m5::Button_Class* const all[3] = {&M5.BtnA, &M5.BtnB, &M5.BtnC};
-
 static constexpr uint8_t kBright = 160, kDim = 20;   // the backlight is far from linear: 64 still looked full
 static uint32_t last = 0;
 static bool dimmed = true;
@@ -15,16 +13,16 @@ void read() {
   if (pressed()) wake();
 }
 
-bool pressed() { return all[0]->wasPressed() || all[1]->wasPressed() || all[2]->wasPressed(); }
+bool pressed() { return at(0).wasPressed() || at(1).wasPressed() || at(2).wasPressed(); }
 
 int pressedOn(uint32_t shown) {
   read();
   for (int i = 0; i < 3; i++)
-    if (all[i]->wasPressed() && millis() - shown >= kMeantMs) return i;
+    if (at(i).wasPressed() && millis() - shown >= kMeantMs) return i;
   return -1;
 }
 
-static bool down() { return all[0]->isPressed() || all[1]->isPressed() || all[2]->isPressed(); }
+static bool down() { return at(0).isPressed() || at(1).isPressed() || at(2).isPressed(); }
 
 void release() {
   while (down()) {
@@ -47,7 +45,7 @@ bool wait(uint32_t ms) {
 }
 
 bool held(int i, uint32_t since) {
-  if (!since || !all[i]->isPressed() || millis() - since < ui::kHoldMs) return false;
+  if (!since || !at(i).isPressed() || millis() - since < ui::kHoldMs) return false;
   beep(Tone::Heard);
   return true;
 }

@@ -12,7 +12,7 @@ import lvgl_host
 HERE = os.path.dirname(os.path.abspath(__file__))
 FW = os.path.dirname(HERE)
 ROOT = os.path.dirname(FW)
-DEVICE = ("Arduino", "ESPmDNS", "M5Unified", "Preferences", "Update", "WiFi", "WiFiClientSecure", "esp_core_dump", "esp_flash", "esp_http_server",
+DEVICE = ("Arduino", "ESPmDNS", "M5Unified", "Preferences", "Update", "WiFi", "WiFiClientSecure", "esp_core_dump", "esp_flash", "esp_heap_caps", "esp_http_server",
           "esp_log", "esp_mac", "esp_pthread", "esp_wps", "mbedtls/pk", "mbedtls/sha256")   # what the firmware includes of the hardware
 
 

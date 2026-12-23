@@ -29,6 +29,7 @@ static std::string inState(const char* file) { return env("M5_STATE") + "/" + fi
 // ---- Arduino
 SerialPort Serial;
 Chip ESP;
+volatile size_t heap = 100000;
 Device M5;
 Wifi WiFi;
 Mdns MDNS;
@@ -70,7 +71,7 @@ void m5::Button_Class::update() {
   down_ = now;
 }
 void Device::update() {
-  for (m5::Button_Class* b : {&BtnA, &BtnB, &BtnC}) b->update();
+  for (m5::Button_Class& b : buttons) b.update();
 }
 void Screen_::pushImage(int x, int y, int w, int h, const m5gfx::rgb565_t* px) {
   for (int j = 0; j < h; j++)
@@ -252,9 +253,10 @@ static std::string tell(const std::string& said) {
   std::istringstream words(said);
   std::string what, which;
   words >> what >> which;
-  m5::Button_Class* const buttons[3] = {&M5.BtnA, &M5.BtnB, &M5.BtnC};
   if (what == "down" || what == "up") {
-    buttons[which[0] - '0']->finger = what == "down";
+    M5.getButton(which[0] - '0').finger = what == "down";
+  } else if (what == "free") {
+    heap = std::stoul(which);
   } else if (what == "look") {
     const ui::Lock lock;
     Json texts = Json::array();

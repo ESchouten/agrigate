@@ -144,7 +144,7 @@ class ScreensTest {
     val asked = sheet { result != null }
     assertEquals(listOf("choice-yes", "choice-no", "choice-later"), asked.buttons.map { it.testId })
     asked.press("choice-later")
-    page("home") { note("machine-asks") != null }.press("choice-no")   // it is on the page too
+    page("home") { note("machine-asks")?.actions?.all { it.enabled } == true }.press("choice-no")   // on the page too, once the stop is over
     assertEquals("Route cancelled. The schedule stays off.", until { toast != null }.toast!!.text)
     page("home") { note("machine-asks") == null }
   }

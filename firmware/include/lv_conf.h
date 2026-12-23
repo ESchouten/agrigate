@@ -19,6 +19,8 @@
 #define LV_USE_LOG 0
 #define LV_USE_ASSERT_NULL 1
 #define LV_USE_ASSERT_MALLOC 1
+#define LV_ASSERT_HANDLER_INCLUDE <stdlib.h>
+#define LV_ASSERT_HANDLER abort();    // a restart loses nothing; a screen that stands still does
 
 // fonts: Inter (src/ui, made by make_ui_assets.py); none of LVGL's own
 #define LV_FONT_MONTSERRAT_14 0

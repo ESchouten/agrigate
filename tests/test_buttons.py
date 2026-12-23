@@ -343,6 +343,7 @@ def test_the_api():
             time.sleep(0.5)
             assert not any(w.done() for w in waiting)
             assert api(m, "GET", at + "?wait=30&tag=" + tag)[0] == 503   # there is always a line free for a command
+            assert api(m, "GET", at)[0] == 200   # and for who does not wait
             started = phones.submit(api, m, "POST", at + "/routes/A/start")
             m.shows("Route A", "Annuleren")   # on the device too
             assert all(w.result()[1]["running"]["what"] == "routes/A/start" for w in waiting)
@@ -385,6 +386,18 @@ def test_the_app_through_the_buttons():
             until(lambda: m.barn.robot.drive_events[-1] == 7)
             app.command("Barn", "manual/off")
             assert m.barn.robot.mode == "home" and not m.barn.robot.schedule   # as "no" left it
+
+
+def test_the_robot_goes_before_who_looks():
+    """With little memory left there is no answer for an app that only looks, and there is one for a command."""
+    with on_wifi() as m:
+        ready(m)
+        until(lambda: api(m, "GET", "/api")[0] == 200)
+        m.tell("free 20000")
+        assert api(m, "GET", "/api/machines")[0] == 503 and "memory, wifi" in api(m, "GET", "/api/log")[1]
+        assert api(m, "POST", "/api/machines/robot-1a2b/routes/A/start")[1]["done"] == "started"
+        m.tell("free 60000")
+        assert api(m, "GET", "/api/machines")[0] == 200
 
 
 def test_the_wifi_is_lost_while_apps_wait():

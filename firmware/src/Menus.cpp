@@ -26,7 +26,7 @@ static int choice() {
     buttons::read();
     network::tick();
     for (int i = 0; i < 3; i++)
-      if (buttons::all[i]->wasPressed()) {
+      if (buttons::at(i).wasPressed()) {
         buttons::release();
         return i;
       }
@@ -56,11 +56,11 @@ bool pin(const std::string& why) {
     if (std::exchange(draw, false)) screens::pin(e, why);
     buttons::read();
     if (buttons::pressed()) used = millis();
-    if (buttons::all[0]->wasPressed()) e.minus(), draw = true;
-    if (buttons::all[2]->wasPressed()) e.plus(), draw = true;
-    if (buttons::all[1]->wasPressed()) middle = millis();
+    if (buttons::at(0).wasPressed()) e.minus(), draw = true;
+    if (buttons::at(2).wasPressed()) e.plus(), draw = true;
+    if (buttons::at(1).wasPressed()) middle = millis();
     if (buttons::held(1, middle)) break;
-    if (!middle || !buttons::all[1]->wasReleased()) continue;
+    if (!middle || !buttons::at(1).wasReleased()) continue;
     middle = 0;
     draw = true;
     if (!e.next()) continue;
@@ -128,16 +128,16 @@ static bool type(const std::string& network, std::string& password) {
     buttons::read();
     const uint32_t now = millis();
     for (int i : {0, 2}) {
-      const bool pressed = buttons::all[i]->wasPressed();
+      const bool pressed = buttons::at(i).wasPressed();
       if (pressed) side = now;
-      if (!pressed && !(buttons::all[i]->isPressed() && side && now - side > 450 && now - step > 90)) continue;
+      if (!pressed && !(buttons::at(i).isPressed() && side && now - side > 450 && now - step > 90)) continue;
       i ? e.next() : e.prev();
       step = used = now;
       draw = true;
     }
-    if (buttons::all[1]->wasPressed()) middle = used = now;
+    if (buttons::at(1).wasPressed()) middle = used = now;
     if (buttons::held(1, middle)) break;
-    if (!middle || !buttons::all[1]->wasReleased()) continue;
+    if (!middle || !buttons::at(1).wasReleased()) continue;
     middle = 0;
     draw = true;
     if (!e.press()) continue;
