@@ -1,13 +1,13 @@
 """Offline tests: the driver as a source of the farm, against the simulated robot (fake_robot.py).
 Run: python3 drivers/discovery/tests/test_discovery.py"""
-import os, sys, tempfile, threading, time
+import contextlib, os, sys, tempfile, threading, time
 from datetime import datetime, timedelta
 from pathlib import Path
 
 os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from farm_test import Farm, FarmError, drivers, run, until
-from agrigate import links
+from agrigate import farm as its_farm, links
 from fake_robot import FakeRobot
 
 KNOWN = {"lasting": {"images": b"DIS0018T4".hex()}}   # its pictures: the first connection is short
@@ -43,10 +43,38 @@ class Air:
 links.LINES["bluetooth"] = Air
 
 
-def barn(memory=KNOWN, pin="4321", refuse=0, **robot):
-    """A farm with a (simulated) robot, not read by itself: not connected until it is told something."""
+def barn(memory=KNOWN, pin="4321", refuse=0, refresh=0, **robot):
+    """A farm with a (simulated) robot, not read by itself unless [refresh]: not connected until it is told something."""
     Air.robot, Air.tries, Air.refuse = FakeRobot(**robot), 0, refuse
-    return Farm([{"driver": "discovery", "address": ADDRESS, "password": pin, "name": "Barn", "memory": memory, "routes": {"A": "Feed alley"}}], refresh=0)
+    return Farm([{"driver": "discovery", "address": ADDRESS, "password": pin, "name": "Barn", "memory": memory, "routes": {"A": "Feed alley"}}], refresh=refresh)
+
+
+class Clock:
+    """The farm's, that a test puts forward."""
+    ahead, sleep = 0, time.sleep
+
+    @staticmethod
+    def time():
+        return time.time() + Clock.ahead
+
+
+@contextlib.contextmanager
+def by_itself(**robot):
+    """A farm that reads its robot by itself, and later(seconds, tries): so much later, it was tried that often to connect."""
+    def later(seconds, tries):
+        before, Clock.ahead = Air.tries, Clock.ahead + seconds
+        until(lambda: Air.tries == before + tries)
+        time.sleep(0.6)   # and no more than that
+        until(lambda: not connected() and not farm.machine("Barn")["running"])
+        assert Air.tries == before + tries, Air.tries - before
+        return farm.machine("Barn")
+    its_farm.time = Clock
+    try:
+        with barn(refresh=300, **robot) as farm:
+            until(lambda: not connected())
+            yield farm, later
+    finally:
+        Clock.ahead, its_farm.time = 0, time
 
 
 def refused(call, *args, **kw):
@@ -347,6 +375,39 @@ def test_read_by_itself():
         assert farm.sources()[0]["reads"]["machines"]["updated"]
     with Farm([{"driver": "discovery", "id": "r1"}], refresh=0) as farm:
         assert refused(farm.command, "r1", "routes/E/start") == refused(farm.command, "r1", "fly") == "notFound" and Air.tries == 1
+
+
+def test_a_run_is_followed():
+    with by_itself(next_run="20:25:00") as (farm, later):
+        assert farm.machine("Barn")["driving"]["nextRun"] == "20:25"
+        m = later(3 * 60 + 42, 0)
+        assert m["driving"] == {**m["driving"], "schedule": True, "nextRun": None, "nextRunAt": None}   # that is over
+        Air.robot.mode = "driving"
+        assert later(60, 1)["state"] == "working"   # a minute after it was due
+        later(110, 0)
+        assert later(11, 1)["state"] == "working"   # every two minutes while it drives
+        Air.refuse = 3
+        assert later(121, 3)["state"] == "working"   # also when it was out of reach
+        Air.robot.mode, Air.robot.next_run = "home", "23:00:00"
+        m = later(121, 1)
+        assert m["state"] == "idle" and m["driving"]["nextRun"] == "23:00"
+        later(121, 0)
+        later(780, 1)   # every quarter again
+        farm.start("Barn", "A")
+        until(lambda: not connected())
+        later(121, 1)   # one that was started here, too
+        Air.refuse = 99
+        later(1801, 3)   # and not for ever
+        later(121, 0)
+
+
+def test_what_is_not_followed():
+    with by_itself(next_run="20:25:00", schedule=False) as (farm, later):   # it will not drive
+        assert later(3 * 60 + 42, 0)["driving"]["nextRun"] is None
+        later(121, 0)
+    with by_itself(pin="0000", mode="driving") as (farm, later):   # again and again would lock it
+        later(121, 0)
+        later(780, 1)
 
 
 if __name__ == "__main__":

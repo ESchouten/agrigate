@@ -20,6 +20,9 @@ namespace agrigate {
 namespace {
 
 constexpr int64_t kReadMs = 900000;       // at most this often by itself, also after a failure: nobody else can use it meanwhile
+constexpr int64_t kDueMs = 60000;         // but already this long after its next run was due, when it drives,
+constexpr int64_t kDrivesMs = 120000;     // and then this often, to see when it is done,
+constexpr int64_t kRunMs = 1800000;       // for this long after it was last seen to: it may drive out of reach
 constexpr int kTries = 3;                 // Bluetooth sometimes fails once and works the next time
 constexpr int64_t kAgainMs = 1000;
 constexpr int64_t kPanelMs = 5000;        // the panel stays open this long after somebody looked at it
@@ -162,6 +165,14 @@ class Discovery : public Source {
   }
 
   void tick() override {
+    if (Driving& d = driving(); d.nextRunAt && due(d.nextRunAt)) {   // what comes after it is not known until it is read
+      dueAt_ = d.schedule.value_or(false) ? d.nextRunAt : 0;
+      d.nextRun.clear();
+      d.nextRunAt = 0;
+      news = true;
+    }
+    const int64_t since = drivesSince(), last = std::max(report_.updated, triedAt_);
+    if (since && now - since < kRunMs) sooner(Machines, std::max(since + kDueMs, last + kDrivesMs));
     if (robot_) {
       const bool over = robot_->over();   // before its last news
       hear(robot_->news());
@@ -256,6 +267,11 @@ class Discovery : public Source {
   // connection is made its screen is still coming)
   Steps toMenu() { return driving().schedule.value_or(true) ? Steps{Step::ScheduleOff, Step::Menu} : Steps{Step::Menu}; }
   Steps backHome() { return driving().schedule.value_or(true) ? Steps{Step::Home, Step::ScheduleOn} : Steps{Step::Home}; }
+
+  /** When it was last seen to drive, or should have begun to by its schedule; 0: it does not. */
+  int64_t drivesSince() const {
+    return report_.fault == Fault::LoginRejected ? 0 : machines.front().state == State::Working ? report_.updated : dueAt_;
+  }
 
   /** What the robot shows once there is a connection. */
   void read(const std::shared_ptr<Command>& c) {
@@ -553,6 +569,7 @@ class Discovery : public Source {
     d.route = s.driving ? s.route : "";
     m.state = s.driving ? State::Working : s.stopQuestion ? State::Assistance : s.busy ? State::Unknown : State::Idle;
     report_.updated = now;
+    dueAt_ = 0;
     news = true;
     if (machines.front().state == State::Unknown) machines = {std::move(m)};   // not known before: no event
     else put({std::move(m)});
@@ -580,10 +597,11 @@ class Discovery : public Source {
       else t.from->refuse(r == Result::Busy || r == Result::Cancelled ? 409 : 502, name(r), why);
       if (!t.quiet) machines.front().lastCommand = Ended{t.from->what, r == Result::Ok ? done : "", name(r), r == Result::Ok ? "" : why, now};
     } else if (!t.quiet) {   // the source's own read
+      triedAt_ = now;
       found.machines = machines;
       if (r == Result::Ok) Source::done();
       else if (r == Result::Cancelled) drop();
-      else fail(r == Result::Unreachable ? Fault::Unreachable : Fault::Unexpected, why);
+      else fail(Fault::Unreachable, why);   // whatever it was (report_ tells): it is left alone as long
     }
   }
 
@@ -659,6 +677,7 @@ class Discovery : public Source {
   std::vector<std::string> whys_;
   std::vector<Watcher> watchers_;
   int64_t lookedAt_ = 0, stoppedAt_ = 0;   // at the panel that was opened; a route was stopped
+  int64_t dueAt_ = 0, triedAt_ = 0;        // a run that should have begun since it was last seen; the source's own read, however that went
   std::shared_ptr<Hold> hold_;
   // to remember: the version of its pictures, and the schedule that the robot is owed (Robot::owed()) and since when
   std::string images_;

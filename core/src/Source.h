@@ -166,6 +166,8 @@ class Source {
   void drop();
   /** Reads [w] now, or as soon as the read that runs is done. */
   void again(What w);
+  /** Reads [w] at [at] already, when it is read by itself and that is later. */
+  void sooner(What w, int64_t at);
   /** It said by itself what a read of [w] would find: as good as one. */
   void told(What w);
   /** Asks something next to the read that runs: [request] as question() gives one. */

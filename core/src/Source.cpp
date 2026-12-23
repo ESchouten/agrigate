@@ -56,6 +56,14 @@ void Source::again(What w) {
   }
 }
 
+void Source::sooner(What w, int64_t at) {
+  for (Job& j : jobs_) {
+    if (j.what != w || !j.every || j.at <= at) continue;
+    j.at = at;
+    restUntil_ = std::min(restUntil_, at);
+  }
+}
+
 void Source::told(What w) {
   reports_[w].updated = now;
   for (Job& j : jobs_)

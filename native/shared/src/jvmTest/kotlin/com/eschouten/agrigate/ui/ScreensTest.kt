@@ -141,7 +141,7 @@ class ScreensTest {
   @Test fun aStopAsksWhetherToFinish() = start("setup=done mode=driving") {
     page("home") { has("route-A") }.row("route-A").press()
     sheet { slide != null }.slide!!.tap()
-    val asked = sheet { result != null }
+    val asked = sheet { buttons.any { it.testId == "choice-yes" } }   // not the first with a result: that may still have the machine of before
     assertEquals(listOf("choice-yes", "choice-no", "choice-later"), asked.buttons.map { it.testId })
     asked.press("choice-later")
     page("home") { note("machine-asks")?.actions?.all { it.enabled } == true }.press("choice-no")   // on the page too, once the stop is over

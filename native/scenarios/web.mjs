@@ -51,9 +51,15 @@ async function step(name, what) {
 }
 const element = id => page.locator(`[id="${id}"]`).first()
 const there = (id, text = '') => page.locator(`[id="${id}"]`, text ? { hasText: text } : {}).first().waitFor({ state: 'attached', timeout: 30_000 })
+/** Of where it stays: rows move while a page fills, and a sheet slides in. */
 async function middle(id) {
   await there(id)
-  const b = await element(id).boundingBox()
+  let b, before
+  do {
+    before = JSON.stringify(b)
+    await page.waitForTimeout(300)
+    b = await element(id).boundingBox()
+  } while (JSON.stringify(b) !== before)
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
 }
 async function tap(id) {

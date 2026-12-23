@@ -6,6 +6,7 @@ import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.awaitCancellation
@@ -23,7 +24,8 @@ internal class StreamLine(private val open: () -> Streams) : Line {
       streams = own
       opened()
       coroutineScope {
-        val closing = launch { try { awaitCancellation() } finally { runCatching { own.close.close() } } }
+        // at once: cancelled before it got its turn it would close nothing, and the read would wait for ever
+        val closing = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { runCatching { own.close.close() } } }
         withContext(io) { read(own.input, received) }
         closing.cancel()
       }
