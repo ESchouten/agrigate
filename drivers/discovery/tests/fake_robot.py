@@ -107,8 +107,9 @@ TEXTS = {
 
 
 class FakeRobot:
-    def __init__(self, on=None, *, schedule=True, mode="home", version=b"DIS0018T4", slow=False, after=0.0, lang="nl", stop_asks=True, silent_pins=0, mute_after_pin=0, stray=0):
+    def __init__(self, on=None, *, schedule=True, mode="home", version=b"DIS0018T4", slow=False, after=0.0, lang="nl", stop_asks=True, silent_pins=0, mute_after_pin=0, stray=0, next_run="21:00:00"):
         self.on, self.schedule, self.mode, self.sel = on, schedule, mode, 0   # on: who gets what it sends
+        self.next_run = next_run   # its clock says 20:21:19
         self.version, self.pressed, self.answer, self.images_sent = version, [], None, 0
         self._images_announced = False
         self.ignored = []          # keys that came while the robot was still redrawing (slow mode)
@@ -162,7 +163,7 @@ class FakeRobot:
             # last the clock and the battery voltage
             f += text(14, 4, t["home"]) + [can([3, 37, 1, 1, 11, 126, 2])]
             f += text(3, 105, " ON" if self.schedule else "OFF", 1)
-            f += text(46, 76, "   10") + text(14, 58, "21:00:00") + text(22, 94, "01") + text(38, 76, "    -")
+            f += text(46, 76, "   10") + text(14, 58, self.next_run) + text(22, 94, "01") + text(38, 76, "    -")
             f += text(30, 48, "------------") + text(3, 4, "20:21:19", 1) + text(54, 76, "13500")
         elif self.mode == "mainmenu":
             for i, m in enumerate(t["main"]):

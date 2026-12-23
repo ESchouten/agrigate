@@ -564,7 +564,7 @@ components:
       required: [schedule, nextRun, nextRunAt, route, routes]
       properties:
         schedule: { $ref: "#/components/schemas/YesNo", description: "Whether it runs its routes by itself, on its own times. Stays `true` while a route runs after which it comes back on" }
-        nextRun: { $ref: "#/components/schemas/Text", description: "When, on the machine's own clock (`21:00`)" }
+        nextRun: { $ref: "#/components/schemas/Text", description: "When, on the machine's own clock (`21:00`); `null` once that has passed, until it is read again" }
         nextRunAt: { $ref: "#/components/schemas/Time", description: "The same as a time, whatever its clock says" }
         route: { $ref: "#/components/schemas/Text", description: "The one that runs now, as the machine shows it" }
         routes:

@@ -18,7 +18,7 @@ struct Text {
 inline std::string operator+(const std::string& s, const Text& t) { return s + t.c_str(); }
 inline std::string operator+(const Text& t, const std::string& s) { return t.c_str() + s; }
 
-// home: the robot as last seen, read every 15 minutes (printf formats: %d)
+// home: the robot as last seen (printf formats: %d)
 inline constexpr Text drives{"Rijdt", "Driving"};
 inline constexpr Text route{"Route", "Route"};
 inline constexpr Text anyButton{"een van de drie knoppen", "any of the three buttons"};

@@ -36,6 +36,13 @@ def test_the_home_screen():
         assert m.barn.robot.pressed == [] and m.tell("look")["light"] > 100
 
 
+def test_a_run_that_was_due():
+    with M5(**READY, barn=Barn(next_run="20:21:23")) as m:   # in 4 seconds
+        m.shows("20:21 Volgende rit over 0 min")
+        m.shows("Tijdpad aan", "--:-- Volgende rit")   # not known until the robot is read again
+        assert "over" not in " ".join(m.look())
+
+
 def test_a_route():
     with M5(**READY) as m:
         robot = m.barn.robot
