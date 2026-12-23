@@ -80,6 +80,10 @@ struct Screen_ {
   void pushImage(int x, int y, int w, int h, const m5gfx::rgb565_t* px);
 };
 struct Speaker_ {
+  struct Config { uint32_t sample_rate = 48000; size_t dma_buf_len = 256, dma_buf_count = 8; };
+  Config config() const { return {}; }
+  void config(const Config&) {}
+  bool begin() { return true; }
   volatile int tones = 0;
   void tone(int, int) { tones = tones + 1; }
 };

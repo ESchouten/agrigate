@@ -74,3 +74,14 @@ void beep(Tone t) {
     case Tone::Asks: return (void)M5.Speaker.tone(1200, 120);
   }
 }
+
+void beginBeeps() {
+  // M5Unified takes 8.5 KB at the first beep and keeps it, with buffers for music. Beeps up to 2 kHz do with a
+  // quarter of the samples: as many milliseconds, 4 KB less. Taken at the start, "memory" in the log counts it.
+  auto sound = M5.Speaker.config();
+  sound.sample_rate = 24000;
+  sound.dma_buf_len = 128;
+  sound.dma_buf_count = 4;
+  M5.Speaker.config(sound);
+  M5.Speaker.begin();
+}
