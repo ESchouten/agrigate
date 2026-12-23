@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 
+#include <algorithm>
+
 #include "ApiServer.h"
 #include "BtLink.h"
 #include "Buttons.h"
@@ -40,9 +42,23 @@ static int choose(const std::string& title, const std::vector<screens::Row>& row
     screens::list(title, rows, chosen);
     const int button = choice();
     if (button == 1) return chosen;
-    if (button != 0) return -1;
+    if (button != 2) return -1;
     chosen = (chosen + 1) % (int)rows.size();
   }
+}
+
+// ---- the language
+
+static std::string nameOf(const std::string& language) { return language == "nl" ? "Nederlands" : "English"; }
+
+static void languages() {
+  static const std::vector<std::string> kAll = {"", "nl", "en"};   // the first: the robot's
+  const Config c = config();
+  const std::vector<screens::Row> rows = {{tx::asTheRobot, nameOf(c.robotLanguage)}, {nameOf(kAll[1]), ""}, {nameOf(kAll[2]), ""}};
+  const int chosen = choose("Taal / Language", rows, (int)(std::find(kAll.begin(), kAll.end(), c.language) - kAll.begin()));
+  if (chosen < 0) return;
+  configure([chosen](Config& c) { c.language = kAll[chosen]; });
+  robot::speak();
 }
 
 // ---- the PIN
@@ -215,7 +231,7 @@ static void update() {
   }
   screens::update(latest.release.version, kVersion);
   const int button = choice();
-  if (button < 0 || button == 2) return;
+  if (button <= 0) return;
   screens::busy(tx::downloading);
   switch (updates::install(latest.release, false)) {
     case updates::Installed::Yes:
@@ -242,6 +258,7 @@ void settings() {
     if (robot::hasPin()) add(tx::pinRow, std::string(c.pin.size(), '*'), [] { pin(tx::newPin); });
     add(tx::wifiRow, c.wifi.empty() ? tx::notSet : c.wifi, networks);
     add(tx::linkRow, "", app);
+    add(tx::languageRow, c.language.empty() ? tx::asTheRobot : nameOf(c.language), languages);
     add(tx::versionRow, kVersion, update);
     chosen = choose(tx::settingsTitle, rows, chosen);
     if (chosen < 0) return;

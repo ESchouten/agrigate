@@ -1,5 +1,5 @@
-// The settings, on the device itself, without a phone: which robot, its PIN, the wifi, the app and updates. Every
-// menu is a list: left the next, middle this one, right back. It closes by itself when nobody presses.
+// The settings, on the device itself, without a phone: which robot, its PIN, the wifi, the app, the language and updates. Every
+// menu is a list: left back, middle this one, right the next. It closes by itself when nobody presses.
 #pragma once
 #include <string>
 

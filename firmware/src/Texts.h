@@ -1,11 +1,11 @@
-// All words on the screen, in Dutch and English. It follows the robot's own display: a robot set to Dutch gives
-// Dutch buttons, one in any other language English ones.
+// All words on the screen, in Dutch and English: as was chosen in the settings, else as the robot's own display. A
+// robot set to Dutch gives Dutch buttons, one in any other language English ones.
 #pragma once
 #include <string>
 
 namespace tx {
 
-/** The language of the screen: Dutch, else English. */
+/** The language of the screen (Config): Dutch, else English. */
 inline bool dutch = true;
 
 /** A text in both, that is the one of now wherever it is used. */
@@ -122,6 +122,8 @@ inline constexpr Text robotRow{"Mestrobot", "Manure robot"};
 inline constexpr Text pinRow{"Pincode", "PIN"};
 inline constexpr Text wifiRow{"Wifi", "Wi-Fi"};
 inline constexpr Text linkRow{"App koppelen", "Link the app"};
+inline constexpr Text languageRow{"Taal", "Language"};
+inline constexpr Text asTheRobot{"Als de robot", "As the robot"};
 inline constexpr Text versionRow{"Versie", "Version"};
 inline constexpr Text notSet{"niet ingesteld", "not set"};
 inline constexpr Text next{"Volgende", "Next"};

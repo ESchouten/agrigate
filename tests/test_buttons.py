@@ -239,7 +239,7 @@ def choose(m, *titles, down=0):
     """In the menu with [titles] on it: that many lines further."""
     m.shows(*titles)
     for _ in range(down):
-        m.press(LEFT, 0.04)
+        m.press(RIGHT, 0.04)
         time.sleep(0.04)
     m.press(MIDDLE)
 
@@ -254,8 +254,23 @@ def test_which_robot():
         assert m.settings()["addr"] == "00:12:ff:a0:80:02" and "seen" not in m.settings()["memory"]
         m.press(MIDDLE)
         m.shows("Instellingen", "Robot 80:02")
-        m.press(RIGHT)   # there is a way back
+        m.press(LEFT)   # there is a way back
         m.shows("Tijdpad", "A")
+
+
+def test_the_language():
+    with M5(**READY) as m:
+        ready(m)
+        m.hold(RIGHT)
+        choose(m, "Instellingen", "Taal Als de robot", down=4)
+        choose(m, "Taal / Language", "Als de robot Nederlands", "English", down=2)
+        m.shows("Settings", "Language English")
+        m.press(LEFT)
+        m.shows("Schedule on", "21:00 Next run in 38 min", "just now")   # whatever the robot speaks
+        m.hold(RIGHT)
+        choose(m, "Settings", down=4)
+        choose(m, "As the robot Nederlands", down=1)
+        m.shows("Instellingen", "Taal Als de robot")
 
 
 def test_the_wifi_is_typed_with_three_buttons():
@@ -486,7 +501,7 @@ def test_updates():
 
         Releases.files = {}
         m.hold(RIGHT)
-        update(4)
+        update(5)
         m.shows("Geen antwoord")
         m.press(LEFT)
         Releases.files = {"update.ini": RELEASE.replace("version=1.6.245", "version=1.6.246").encode()}

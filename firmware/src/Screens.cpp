@@ -173,7 +173,7 @@ void charger(const Json& c, bool drives) {
 // ---- settings
 
 void list(const std::string& title, const std::vector<Row>& rows, int chosen) {
-  static constexpr int kRow = 29, kFit = 5;
+  static constexpr int kRow = 25, kFit = 6;
   Screen s("list " + title);
   text(title, 14, 6, kBold, kInk);
   if ((int)rows.size() > kFit) before(std::to_string(chosen + 1) + "/" + std::to_string(rows.size()), kRight, 6, kBody, kGrey);
@@ -184,14 +184,14 @@ void list(const std::string& title, const std::vector<Row>& rows, int chosen) {
     const bool here = i == chosen;
     if (here) tile(6, y, kW - 12, kRow, 10, true);
     int right = kRight - 2;
-    if (row.rssi) bars(right -= 26, y + 6, row.rssi, here ? kWhite : kInk, here ? 0xDD6B7F : kLine);
+    if (row.rssi) bars(right -= 26, y + 4, row.rssi, here ? kWhite : kInk, here ? 0xDD6B7F : kLine);
     const int w = textW(row.text, kBold);
-    text(fit(row.text, kBold, right - 14 - 8), 14, y + 3, kBold, here ? kWhite : kInk);
-    if (!row.value.empty()) before(fit(row.value, kBody, right - w - 14 - 16), right, y + 3, kBody, here ? kWhite : kGrey);
+    text(fit(row.text, kBold, right - 14 - 8), 14, y + 1, kBold, here ? kWhite : kInk);
+    if (!row.value.empty()) before(fit(row.value, kBody, right - w - 14 - 16), right, y + 1, kBody, here ? kWhite : kGrey);
   }
-  key(0, kLow, Look::Plain, tx::next);
+  key(0, kLow, Look::Plain, tx::back);
   key(1, kLow, Look::Main, tx::choose);
-  key(2, kLow, Look::Plain, tx::back);
+  key(2, kLow, Look::Plain, tx::next);
 }
 
 void pin(const PinEditor& e, const std::string& why) {
@@ -238,11 +238,11 @@ void typing(const TextEditor& e, const std::string& network) {
 
 void link(const std::string& name, const std::string& pin) {
   Screen s("link");
-  static constexpr int kSize = 184;
-  qr("agrigate://add?via=" + name + ".local&pin=" + pin, 14, (kH - kSize) / 2, kSize);
-  wrap(tx::linkApp, kKeyX[2], 24, kRight - kKeyX[2], kBold, kInk, 100);
-  wrap(name + "\n.local", kKeyX[2], 104, kRight - kKeyX[2], kSmall, kGrey, kLow);
-  key(2, kLow, Look::Plain, tx::back);
+  static constexpr int kSize = 184, kWide = kW - 14 - kSize - 10 - kMargin;
+  qr("agrigate://add?via=" + name + ".local&pin=" + pin, kW - 14 - kSize, (kH - kSize) / 2, kSize);
+  wrap(tx::linkApp, kMargin, 24, kWide, kBold, kInk, 100);
+  wrap(name + "\n.local", kMargin, 104, kWide, kSmall, kGrey, kLow);
+  key(0, kLow, Look::Plain, tx::back);
 }
 
 void update(const std::string& to, const std::string& from) {
@@ -250,8 +250,8 @@ void update(const std::string& to, const std::string& from) {
   text(tx::newVersion, kMargin, 20, kBody, kLessOn);
   text(to, kMargin, 52, kBig, kTitleOn);
   text(tx::versionNow + " " + from, kMargin, 102, kBody, kLessOn);
-  key(0, 1, kTap, Look::Main, tx::install, kTitle);
-  key(2, kTap, Look::Plain, tx::back);
+  key(0, kTap, Look::Plain, tx::back);
+  key(1, 2, kTap, Look::Main, tx::install, kTitle);
 }
 
 // ---- messages

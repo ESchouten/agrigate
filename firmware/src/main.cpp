@@ -56,15 +56,14 @@ static bool home() {
   return true;
 }
 
-/** The words, and what the core tells, in the language of the robot's display. */
+/** The robot's language is known once it was read. */
 static void language() {
+  static std::string last;
   const robot::Seen s = robot::seen();
-  const std::string& of = s.machine.language;
-  if (of.empty() || s.machine.running || (of == "nl") == tx::dutch) return;
-  tx::dutch = of == "nl";
-  configure([](Config& c) { c.language = tx::dutch ? "nl" : "en"; });
-  robot::off();
-  robot::on();
+  if (s.machine.language.empty() || s.machine.running || s.machine.language == last) return;
+  last = s.machine.language;
+  configure([](Config& c) { c.robotLanguage = last; });
+  robot::speak();
 }
 
 void setup() {
@@ -74,7 +73,7 @@ void setup() {
   screens::start(kVersion);
   Serial.begin(115200);
   logged::start(kVersion);
-  tx::dutch = config().language == "nl";
+  tx::dutch = config().dutch();
   buttons::wake();
   // Bluetooth first, and it stays on: next to the wifi and the API there is no room for its start. When it has to
   // start again, the wifi goes off for it and comes back.
