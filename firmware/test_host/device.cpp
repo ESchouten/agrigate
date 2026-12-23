@@ -29,6 +29,7 @@ static std::string inState(const char* file) { return env("M5_STATE") + "/" + fi
 // ---- Arduino
 SerialPort Serial;
 Chip ESP;
+volatile size_t heap = 100000;
 Device M5;
 Wifi WiFi;
 Mdns MDNS;
@@ -254,6 +255,8 @@ static std::string tell(const std::string& said) {
   words >> what >> which;
   if (what == "down" || what == "up") {
     M5.getButton(which[0] - '0').finger = what == "down";
+  } else if (what == "free") {
+    heap = std::stoul(which);
   } else if (what == "look") {
     const ui::Lock lock;
     Json texts = Json::array();

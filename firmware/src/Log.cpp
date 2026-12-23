@@ -2,11 +2,13 @@
 
 #include <Arduino.h>
 #include <esp_core_dump.h>
+#include <esp_heap_caps.h>
 #include <esp_log.h>
 
 #include <algorithm>
 #include <cstdarg>
 #include <cstring>
+#include <vector>
 
 #include "LogRing.h"
 
@@ -41,8 +43,17 @@ void say(const char* format, ...) {
   put("(%lu) %s\n", (unsigned long)millis(), b);
 }
 
+size_t heapFree() { return heap_caps_get_free_size(MALLOC_CAP_8BIT); }
+
 void sayMemory(const char* where) {
-  say("memory, %s: %u free, %u in one piece", where, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  std::vector<TaskStatus_t> tasks(uxTaskGetNumberOfTasks() + 2);   // one may start meanwhile
+  tasks.resize(uxTaskGetSystemState(tasks.data(), tasks.size(), nullptr));
+  const TaskStatus_t* least = nullptr;
+  for (const TaskStatus_t& t : tasks)
+    if (strncmp(t.pcTaskName, "IDLE", 4) && (!least || t.usStackHighWaterMark < least->usStackHighWaterMark)) least = &t;
+  say("memory, %s: %u free, %u in one piece, once down to %u; the least stack left, of %s: %u", where,
+      (unsigned)heapFree(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
+      least ? least->pcTaskName : "?", least ? (unsigned)least->usStackHighWaterMark : 0);
 }
 
 namespace logged {

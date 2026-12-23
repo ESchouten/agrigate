@@ -131,7 +131,8 @@ std::string Farm::next(int source, int64_t now, int waitMs) {
   if (source < 0 || (size_t)source >= sources_.size()) return "{\"do\":\"end\"}";
   Source& s = *sources_[(size_t)source];
   std::string task;
-  std::vector<std::pair<std::function<void(const Answer&)>, Answer>> answers;
+  std::function<void(const Answer&)> then;   // one at a time: a microcontroller has little room for all of them at once
+  Answer said;
   news_.wait_for(lock, std::chrono::milliseconds(std::max(waitMs, 0)), [&] {
     if (stopping_) s.stop();
     const bool waited = !s.settled();
@@ -148,13 +149,16 @@ std::string Farm::next(int source, int64_t now, int waitMs) {
         i++;
         continue;
       }
-      answers.emplace_back(std::move(asked_[i].second), std::move(*a));
+      then = std::move(asked_[i].second);
+      said = std::move(*a);
       asked_.erase(asked_.begin() + (long)i);
+      told_ = told;   // for the others
+      break;
     }
-    return !task.empty() || !answers.empty();
+    return !task.empty() || then;
   });
   lock.unlock();
-  for (const auto& [then, a] : answers) then(a);
+  if (then) then(said);
   return task;
 }
 
@@ -325,10 +329,10 @@ Json Farm::machineJson(const View& v) const {
   return Json::object({
       {"id", v.id}, {"name", v.name}, {"kind", name(v.kind)}, {"group", known(m.group)}, {"online", online}, {"updated", timeJson(updated)},
       {"state", name(m.state)}, {"stateRaw", known(m.stateRaw)}, {"stateSince", timeJson(m.stateSince)}, {"language", known(m.language)},
-      {"alarms", alarms}, {"asks", known(m.asks)}, {"batteryVolt", m.batteryVolt},
-      {"identifies", place != nullptr}, {"animal", animal}, {"visitSince", timeJson(visitSince)}, {"lastVisit", timeJson(m.lastVisit)},
-      {"milking", m.milking ? json(*m.milking) : Json()}, {"driving", m.driving ? json(*m.driving) : Json()}, {"can", can},
-      {"running", m.running ? json(*m.running) : Json()}, {"lastCommand", m.lastCommand ? json(*m.lastCommand) : Json()}, {"sources", sources}});
+      {"alarms", std::move(alarms)}, {"asks", known(m.asks)}, {"batteryVolt", m.batteryVolt},
+      {"identifies", place != nullptr}, {"animal", std::move(animal)}, {"visitSince", timeJson(visitSince)}, {"lastVisit", timeJson(m.lastVisit)},
+      {"milking", m.milking ? json(*m.milking) : Json()}, {"driving", m.driving ? json(*m.driving) : Json()}, {"can", std::move(can)},
+      {"running", m.running ? json(*m.running) : Json()}, {"lastCommand", m.lastCommand ? json(*m.lastCommand) : Json()}, {"sources", std::move(sources)}});
 }
 
 Json Farm::eventJson(const Told& e) const {
@@ -397,7 +401,7 @@ Answer Farm::read(const std::string& what, const std::string& key) const {
     }
     Json all = Json::array();
     for (const View& v : machines) all.add(machineJson(v));
-    return {200, tagged(Json::object({{"machines", all}}))};
+    return {200, tagged(Json::object({{"machines", std::move(all)}}))};
   }
   if (what == "animals") {
     const std::vector<View> machines = view();
@@ -423,7 +427,7 @@ Answer Farm::read(const std::string& what, const std::string& key) const {
     Json all = Json::array();
     for (const auto& s : sources_)
       for (const Animal& a : s->animals) all.add(one(*s, a));
-    return {200, tagged(Json::object({{"animals", all}}))};
+    return {200, tagged(Json::object({{"animals", std::move(all)}}))};
   }
   if (what == "sources") {
     if (list) return {200, tagged(sourcesJson())};

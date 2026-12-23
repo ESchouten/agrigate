@@ -34,6 +34,7 @@ static std::mutex mutex;
 static httpd_handle_t httpd = nullptr;
 static std::vector<Waiting> parked;
 constexpr size_t kWaiting = 5;   // of the seven connections there can be: one stays free for a command, a stop too
+constexpr size_t kLine = 14 * 1024, kAnswer = 10 * 1024;   // of memory: a connection with the robot, and an answer
 static std::vector<Reply> outbox;
 static Waiting listener;      // of the log
 static uint32_t heard = 0;    // up to here
@@ -163,6 +164,9 @@ static std::string body(httpd_req_t* r) {
   return all;
 }
 
+/** For who only looks: what the robot needs goes before them. */
+static bool room() { return heapFree() >= kAnswer + (robot::connected() ? 0 : kLine); }
+
 static esp_err_t handle(httpd_req_t* r) {
   const std::string method = r->method == HTTP_GET ? "GET" : r->method == HTTP_POST ? "POST" : "?", target = r->uri, path = target.substr(0, target.find('?'));
   if (const int code = gate.check(authorization(r), config().pin, millis()); code != 200)
@@ -174,8 +178,8 @@ static esp_err_t handle(httpd_req_t* r) {
   const auto w = std::make_shared<Parked>();
   {
     std::lock_guard<std::mutex> lock(mutex);
-    if (stopping || (method == "GET" && parked.size() >= kWaiting) || httpd_req_async_handler_begin(r, &w->request) != ESP_OK)
-      return reply(r, 503, R"({"error":"closed","message":"Too many wait for an answer at once."})");
+    if (stopping || (method == "GET" && (parked.size() >= kWaiting || !room())) || httpd_req_async_handler_begin(r, &w->request) != ESP_OK)
+      return reply(r, 503, R"({"error":"closed","message":"Too many ask for something at once."})");
     parked.push_back(w);
   }
   if (method == "GET" && path == "/api/log/live") {

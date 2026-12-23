@@ -26,11 +26,14 @@ struct SerialPort {
 };
 extern SerialPort Serial;
 struct Chip {
-  uint32_t getFreeHeap() { return 100000; }
-  uint32_t getMaxAllocHeap() { return 50000; }
   [[noreturn]] void restart();
 };
 extern Chip ESP;
+extern volatile size_t heap;   // what is free of it
+constexpr int MALLOC_CAP_8BIT = 4;
+inline size_t heap_caps_get_free_size(int) { return heap; }
+inline size_t heap_caps_get_largest_free_block(int) { return heap / 2; }
+inline size_t heap_caps_get_minimum_free_size(int) { return heap; }
 
 // ---- FreeRTOS: tasks are threads
 using SemaphoreHandle_t = std::recursive_mutex*;
@@ -46,6 +49,12 @@ inline int xSemaphoreGiveRecursive(SemaphoreHandle_t m) { return m->unlock(), 1;
 int xTaskCreatePinnedToCore(void (*run)(void*), const char* name, uint32_t stack, void* with, int priority, TaskHandle_t* task, int core);
 inline void vTaskDelay(uint32_t ms) { delay(ms); }
 inline void vTaskDelete(TaskHandle_t) {}   // of itself, as its last word
+struct TaskStatus_t {
+  const char* pcTaskName;
+  uint32_t usStackHighWaterMark;
+};
+inline uint32_t uxTaskGetNumberOfTasks() { return 1; }
+inline uint32_t uxTaskGetSystemState(TaskStatus_t* tasks, uint32_t, uint32_t*) { return *tasks = {"loopTask", 2000}, 1; }
 
 // ---- M5Unified: the screen and the buttons
 namespace m5gfx {
@@ -147,6 +156,7 @@ class WiFiClientSecure {
   void setInsecure() {}
   void setHandshakeTimeout(int) {}
   bool connect(const char* host, int port, int ms);
+  int lastError(char* why, size_t size) { return snprintf(why, size, "no answer"); }
   bool connected();
   int available();
   int read(uint8_t* b, size_t n);

@@ -45,7 +45,7 @@ static void serve(bool on) {
   // The API takes 18 KB and a connection with the robot 14 KB: next to classic Bluetooth there is no room for
   // both, and the robot goes first.
   static bool told = false;
-  if (ESP.getFreeHeap() < 40 * 1024) {
+  if (heapFree() < 36 * 1024) {
     if (!std::exchange(told, true)) sayMemory("no room for the API");
     return;
   }

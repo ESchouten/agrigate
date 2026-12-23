@@ -387,6 +387,18 @@ def test_the_app_through_the_buttons():
             assert m.barn.robot.mode == "home" and not m.barn.robot.schedule   # as "no" left it
 
 
+def test_the_robot_goes_before_who_looks():
+    """With little memory left there is no answer for an app that only looks, and there is one for a command."""
+    with on_wifi() as m:
+        ready(m)
+        until(lambda: api(m, "GET", "/api")[0] == 200)
+        m.tell("free 20000")
+        assert api(m, "GET", "/api/machines")[0] == 503 and "memory, wifi" in api(m, "GET", "/api/log")[1]
+        assert api(m, "POST", "/api/machines/robot-1a2b/routes/A/start")[1]["done"] == "started"
+        m.tell("free 60000")
+        assert api(m, "GET", "/api/machines")[0] == 200
+
+
 def test_the_wifi_is_lost_while_apps_wait():
     with on_wifi() as m, concurrent.futures.ThreadPoolExecutor() as phones:
         ready(m)

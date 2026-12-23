@@ -73,7 +73,13 @@ static bool get(WiFiClientSecure& c, std::string url, long& size) {
     c.stop();
     c.setInsecure();   // what is trusted is the signature, not the connection
     c.setHandshakeTimeout(10);   // a hotspot without internet would hold it for minutes
-    if (stopped() || !c.connect(host.c_str(), 443, 10000)) return false;
+    if (stopped()) return false;
+    if (!c.connect(host.c_str(), 443, 10000)) {
+      char why[100] = "";
+      c.lastError(why, sizeof why);
+      say("update: no connection with %s: %s", host.c_str(), why);
+      return false;
+    }
     c.print(("GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nUser-Agent: agrigate\r\nConnection: close\r\n\r\n").c_str());
     const int code = statusCode(line(c));
     size = -1;

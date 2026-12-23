@@ -7,7 +7,9 @@
 /** A line of the device's own: with the milliseconds since the start before it, as ESP-IDF's have. */
 void say(const char* format, ...) __attribute__((format(printf, 1, 2)));
 
-/** The memory margin: Bluetooth, wifi and the screen share little. */
+/** What is free of the heap (ESP.getFreeHeap() also counts memory that cannot hold bytes). */
+size_t heapFree();
+/** The memory margin, of the heap and of the task that has the least: Bluetooth, wifi and the screen share little. */
 void sayMemory(const char* where);
 
 namespace logged {
