@@ -246,12 +246,12 @@ void link(const std::string& name, const std::string& pin) {
 }
 
 void update(const std::string& to, const std::string& from) {
-  Screen s("update", kHead);
-  text(tx::newVersion, kMargin, 20, kBody, kLessOn);
-  text(to, kMargin, 52, kBig, kTitleOn);
-  text(tx::versionNow + " " + from, kMargin, 102, kBody, kLessOn);
-  key(0, kTap, Look::Plain, tx::back);
-  key(1, 2, kTap, Look::Main, tx::install, kTitle);
+  Screen s("update", kLow - 10);
+  text(tx::newVersion, kMargin, 36, kBody, kLessOn);
+  text(to, kMargin, 68, kBig, kTitleOn);
+  text(tx::versionNow + " " + from, kMargin, 118, kBody, kLessOn);
+  key(0, kLow, Look::Plain, tx::back);
+  key(2, kLow, Look::Main, tx::install);
 }
 
 // ---- messages

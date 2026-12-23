@@ -230,8 +230,7 @@ static void update() {
     case updates::Is::Newer: break;
   }
   screens::update(latest.release.version, kVersion);
-  const int button = choice();
-  if (button <= 0) return;
+  if (choice() != 2) return;
   screens::busy(tx::downloading);
   switch (updates::install(latest.release, false)) {
     case updates::Installed::Yes:

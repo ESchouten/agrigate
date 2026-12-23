@@ -55,7 +55,7 @@ void pin(const PinEditor& e, const std::string& why);
 void typing(const TextEditor& e, const std::string& network);
 /** A QR code that adds this robot to the app. Any button closes it. */
 void link(const std::string& name, const std::string& pin);
-/** Left: back; the others: install it. */
+/** Left back, right install it. */
 void update(const std::string& to, const std::string& from);
 
 // ---- messages

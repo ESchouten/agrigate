@@ -510,8 +510,8 @@ def test_updates():
         m.press(LEFT)
         Releases.files = {"update.ini": RELEASE.encode(), name: b"x" * size}
         update()
-        m.shows("Nieuwe versie 1.6.245", "Installeren")   # signed by us, but the file is another one
-        m.press(MIDDLE)
+        m.shows("Nieuwe versie 1.6.245", "Updaten")   # signed by us, but the file is another one
+        m.press(RIGHT)
         m.shows("Update niet vertrouwd")
         m.press(LEFT)
         until(lambda: api(m, "GET", "/api")[0] == 200)   # and everything is on again

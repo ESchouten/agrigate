@@ -164,7 +164,7 @@ inline constexpr Text checkingUpdate{"Kijken of er een update is...", "Checking 
 inline constexpr Text upToDate{"Je hebt de nieuwste versie.", "You have the latest version."};
 inline constexpr Text newVersion{"Nieuwe versie", "New version"};
 inline constexpr Text versionNow{"Nu:", "Now:"};
-inline constexpr Text install{"Installeren", "Install"};
+inline constexpr Text install{"Updaten", "Update"};
 inline constexpr Text downloading{"Downloaden...", "Downloading..."};
 inline constexpr Text noUpdateInfo{"Geen antwoord\nDe updates zijn nu niet te bereiken. Probeer het later nog eens.", "No answer\nThe updates cannot be reached right now. Please try again later."};
 inline constexpr Text updateFailed{"Update mislukt\nDe huidige versie blijft staan.", "Update failed\nThe current version stays."};
