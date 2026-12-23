@@ -12,6 +12,9 @@
 
 namespace screens {
 
+/** While it starts. */
+void start(const std::string& version);
+
 // ---- the robot
 /** What home is about, and so what its buttons do. */
 enum class Home {

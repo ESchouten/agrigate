@@ -71,6 +71,7 @@ void setup() {
   M5.begin(M5.config());
   beginBeeps();
   ui::begin();
+  screens::start(kVersion);
   Serial.begin(115200);
   logged::start(kVersion);
   tx::dutch = config().language == "nl";

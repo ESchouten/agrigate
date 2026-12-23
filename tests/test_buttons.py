@@ -31,7 +31,7 @@ def asked(m, *texts):
 
 def test_the_home_screen():
     with M5(**READY) as m:
-        m.shows("Tijdpad aan", "13,5 V", "21:00 Volgende rit over 38 min", "zojuist", "A", "B", "C")   # read by itself
+        m.shows("Agrigate", "Tijdpad aan", "13,5 V", "21:00 Volgende rit over 38 min", "zojuist", "A", "B", "C")   # read by itself
         until(lambda: not m.barn.line)
         assert m.barn.robot.pressed == [] and m.tell("look")["light"] > 100
 

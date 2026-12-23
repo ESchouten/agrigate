@@ -18,6 +18,7 @@ static constexpr int kHold = 124;    // under all words, what holding the button
 static constexpr int kTap = 173;     // and what a tap does
 static constexpr int kLow = 192;     // that alone, where the words need the room
 static constexpr int kHead = 148;    // how high the head is: the cards stand half on it
+static const char* const kName = "Agrigate";
 static constexpr int kStaleMs = 30 * 60000;   // a route seen this long ago may well be over
 
 /** "13,5 V" */
@@ -36,6 +37,12 @@ static void message(const std::string& s) { words(s, kTitleY, textW(s, kTitle) <
 static void hold(int i, const std::string& word, uint32_t ms = kHoldMs, int end = kTap) { holdKey(i, kHold, end, tx::holdWord, word, ms); }
 /** A key above all three buttons: whichever is pressed. */
 static void anyKey(Look look, const std::string& label, int y = kTap) { key(0, 2, y, look, label, kTitle); }
+
+void start(const std::string& version) {
+  Screen s("start", kH);
+  centred(kName, kW / 2, (kH - fontH(kBig)) / 2, kBig, kTitleOn);
+  centred(version, kW / 2, 212, kSmall, kLessOn);
+}
 
 // ---- the robot
 
@@ -68,34 +75,38 @@ std::string homeText(const robot::Seen& s, const Note& note) {
   return (tx::dutch ? "nl" : "en") + std::to_string((int)about(s)) + (d.schedule ? *d.schedule ? "+" : "-" : "?") + d.nextRun + "|" + until(s.wait()) + "|" + battery(s) + "|" + ago(s) + "|" + note.text;
 }
 
-/** How long ago it was read, and its battery: small, at the top right. */
-static void small(const std::string& ago, bool old, const std::string& battery) {
-  before(battery, kRight, kSmallY, kSmall, kLessOn);
-  if (!ago.empty()) before(ago, kRight - (battery.empty() ? 0 : textW(battery, kSmall) + 12), kSmallY, kSmall, old ? kBadOn : kLessOn);
+/** How long ago it was read, and its battery: small, at the right; the x where they begin. */
+static int small(const std::string& ago, bool old, const std::string& battery, int y = kSmallY) {
+  before(battery, kRight, y, kSmall, kLessOn);
+  const int end = kRight - (battery.empty() ? 0 : textW(battery, kSmall) + 12);
+  if (!ago.empty()) before(ago, end, y, kSmall, old ? kBadOn : kLessOn);
+  return end - textW(ago, kSmall);
 }
 
 void home(const robot::Seen& s, const Note& note) {
   const Driving d = s.machine.driving.value_or(Driving());
   const bool drives = about(s) == Home::Drives, asks = about(s) == Home::Asks, off = d.schedule && !*d.schedule;
+  const bool rests = !drives && !asks && d.schedule && !off;
   Screen screen("home", drives ? 140 : kHead, drives ? Mood::Good : asks || off ? Mood::Asks : Mood::Calm);
   if (drives) moving();
-  small(ago(s), s.age() >= 60 * 60000, battery(s));   // it is read every 15 minutes
+  text(kName, kMargin, 10, kBold, kWordsOn);
+  const int end = small(ago(s), s.age() >= 60 * 60000, battery(s), rests ? 103 : kSmallY);   // it is read every 15 minutes
   if (drives) {
-    text(tx::drives, kMargin - 3, 34, kHuge, kTitleOn);
+    text(tx::drives, kMargin - 3, 40, kHuge, kTitleOn);
   } else if (off && !asks) {
-    text(tx::scheduleOff, kMargin - 2, 34, kBig, kTitleOn);
-    text(tx::drivesNotByItself, kMargin, 76, kBody, kLessOn);
-  } else if (asks || !d.schedule) {
+    text(tx::scheduleOff, kMargin - 2, 38, kBig, kTitleOn);
+    text(tx::drivesNotByItself, kMargin, 77, kBody, kLessOn);
+  } else if (!rests) {
     words(asks ? tx::waitsForYou : tx::readEvery, words(asks ? tx::finishRoute : tx::notReadYet, kTitleY, kTitle), kBody, kLessOn);
   } else {
     const std::string time = d.nextRun.empty() ? "--:--" : d.nextRun, in = until(s.wait());
     const int x = kMargin - 3, next = x + textW(time, kHuge) + 16;
-    pill(tx::scheduleOn, 8, 8, kGreen);
+    pill(tx::scheduleOn, kW - 8, 8, kGreen);
     text(time, x, 43, kHuge, kTitleOn);
     text(tx::nextRun, next, in.empty() ? 57 : 46, kBody, kLessOn);
     if (!in.empty()) text(in, next, 69, kBold, kWordsOn);
   }
-  if (!note.text.empty()) text(fit(note.text, kBold, kRight - kMargin), kMargin, drives ? 112 : 99, kBold, note.good ? kWordsOn : kBadOn);
+  if (!note.text.empty()) text(fit(note.text, kBold, (rests ? end - 12 : kRight) - kMargin), kMargin, drives ? 112 : 99, kBold, note.good ? kWordsOn : kBadOn);
 
   if (drives) return key(0, 2, 148, Look::Main, "STOP", kBig, tx::anyButton);
   hold(0, tx::schedule);
