@@ -64,7 +64,7 @@ Bluetooth reaches a few metres. A computer or the buttons near the robot can do 
 that adds them as *another Agrigate* sees their machines and can control them, over wifi.
 
 On a computer: **Settings > Web page and API**. It then shares its farm on the network, at a name of its
-own (`http://agrigate-1a2b.local:8080`), for:
+own (`http://agrigate-1a2b.local:8099`), for:
 
 - **the app** on a phone or another computer: scan the QR code;
 - **a browser**: the same address is the app itself, for a device without it;

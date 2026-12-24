@@ -42,7 +42,7 @@ info:
     In Python this API is `agrigate.Farm`, in C and C++ `agrigate_call` (core/agrigate.h): the
     same paths and answers without a network.
 servers:
-  - url: http://{computer}:8080
+  - url: http://{computer}:8099
     description: The app on a computer that is always on
     variables: { computer: { default: localhost } }
 security:

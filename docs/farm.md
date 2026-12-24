@@ -25,7 +25,7 @@ GEA's.
   itself did is in `agrigate.log` in the folder `.config\agrigate` of your own (`C:\Users\<you>`).
 
 **From Agrigate Farm**, which was a program of its own until 2.0: it installs the app by itself, and the app takes
-over its settings, its port (8099) and its access code. The addresses of its API did change:
+over its settings, its port and its access code. The addresses of its API did change:
 [the old ones and the new](farm/API.md).
 
 ## In Home Assistant
@@ -79,13 +79,13 @@ from the apt repository, and start it with a file of settings:
 /opt/agrigate/bin/Agrigate serve farm.json
 ```
 
-It then answers at port 8080, with the web page as well. `farm.json` holds what the app's own settings do elsewhere:
+It then answers at port 8099, with the web page as well. `farm.json` holds what the app's own settings do elsewhere:
 
 ```json
 {
   "name": "De Hoeve",
   "token": "<access code>",
-  "port": 8080,
+  "port": 8099,
   "sources": [
     {"driver": "astronaut", "address": "10.4.1.101", "name": "Robot 1"},
     {"driver": "astronaut", "address": "10.4.1.102", "name": "Robot 2"},

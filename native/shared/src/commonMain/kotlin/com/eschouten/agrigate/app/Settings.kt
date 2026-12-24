@@ -77,7 +77,7 @@ data class AppSettings(
   /** On a computer: serve the web page and the API on [port], to who knows the [code]; without a code only to
    *  this computer's own programs. The web page: the code it was given. */
   val serving: Boolean = false,
-  val port: Int = 8080,
+  val port: Int = PORT,
   @Transient val code: String = "",
   val homeAssistant: Broker = Broker(),
 ) {
@@ -130,6 +130,8 @@ data class AppSettings(
   }
 
   companion object {
+    /** Where a computer shares its farm, unless it is told otherwise. */
+    const val PORT = 8099
     private const val KEY = "settings"
     private const val CODE = "code"
     private const val HOME_ASSISTANT = "homeAssistant"
@@ -159,7 +161,7 @@ data class AppSettings(
         widgetTipSeen = store.getString("widgetTipSeen") == "true",
         language = store.getString("language").orEmpty(),
         serving = store.getString("api.on") == "true",
-        port = store.getString("api.port")?.toIntOrNull() ?: 8080,
+        port = store.getString("api.port")?.toIntOrNull() ?: 8080,   // what it was then: others know it there
         code = connections.maxByOrNull { it.id == active }?.password.orEmpty().ifEmpty { newCode() },   // who knew the robot's PIN gets in as before
       )
     }

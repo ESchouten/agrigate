@@ -60,6 +60,13 @@ class SettingsTest {
     assertEquals(s, AppSettings.load(store))   // kept in the new way
   }
 
+  /** Up to 2.0.274 that was 8080, and phones and programs know it there. */
+  @Test fun aFarmThatWasSharedStaysAtItsPort() {
+    assertEquals(8080, AppSettings.load(MemoryStore(mapOf("settings" to """{"serving":true,"port":8080}"""))).port)
+    assertEquals(8080, AppSettings.load(MemoryStore(mapOf("robots" to "[]", "api.on" to "true"))).port)
+    assertEquals(8099, AppSettings.load(MemoryStore()).port)
+  }
+
   @Test fun aConnectionThatGoesTakesWhatItsMachinesWereAlong() {
     val farm = AppSettings(listOf(Connection("server", "t4c"), Connection("box", "astronaut"), Connection("other", "astronaut")))
       .joined("box", "server.101").joined("other", "server.10.4")

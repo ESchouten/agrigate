@@ -26,7 +26,7 @@ The same API, wherever you ask:
 
 | | Address | Token |
 |---|---|---|
-| [The app](farm.md) on a computer that is always on | `http://agrigate-1a2b.local:8080`, or its own address | its access code (Settings > Web page and API); without one it only answers that computer |
+| [The app](farm.md) on a computer that is always on | `http://agrigate-1a2b.local:8099`, or its own address | its access code (Settings > Web page and API); without one it only answers that computer |
 | [The buttons](buttons.md#with-wifi) on a manure robot | `http://agrigate-1a2b.local` | the robot's PIN |
 | Python, C and C++, without a network | | |
 
@@ -38,7 +38,7 @@ network only, never forward the port to the internet.
 Over HTTP:
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" http://192.168.1.5:8080/api/machines
+curl -H "Authorization: Bearer $TOKEN" http://192.168.1.5:8099/api/machines
 ```
 
 ```json
@@ -82,7 +82,7 @@ In Python the same, asked over the network or without one:
 ```python
 from agrigate import Farm
 
-farm = Farm.at("http://192.168.1.5:8080", token)            # the app on another computer
+farm = Farm.at("http://192.168.1.5:8099", token)            # the app on another computer
 
 with Farm([{"driver": "t4c", "address": "10.4.1.1", "password": licence_key},
            {"driver": "astronaut", "address": "10.4.1.101", "name": "Robot 1"}]) as farm:   # or read it here
