@@ -16,16 +16,19 @@ import com.eschouten.agrigate.api.FarmError
 import com.eschouten.agrigate.api.Machine
 import com.eschouten.agrigate.api.Refused
 import com.eschouten.agrigate.api.Source
+import com.eschouten.agrigate.api.SourceLog
 import com.eschouten.agrigate.api.about
 import com.eschouten.agrigate.api.animals
 import com.eschouten.agrigate.api.command
 import com.eschouten.agrigate.api.drivers
 import com.eschouten.agrigate.api.events
 import com.eschouten.agrigate.api.json
+import com.eschouten.agrigate.api.log
 import com.eschouten.agrigate.api.machines
 import com.eschouten.agrigate.api.refresh
 import com.eschouten.agrigate.api.refused
 import com.eschouten.agrigate.api.sources
+import com.eschouten.agrigate.api.sourcesOf
 import com.eschouten.agrigate.host.BluetoothProblem
 import com.eschouten.agrigate.host.Host
 import com.eschouten.agrigate.texts.tr
@@ -267,6 +270,11 @@ class FarmApp(
     if (now() - keptAt > KEEP_MS) keep()
     publish()
   }
+
+  /** What became of a source after line [after]; and the sources of [another] Agrigate. FarmError "closed" while the farm is. */
+  suspend fun log(source: String, after: Long, wait: Int): SourceLog = farm().log(source, after, wait)
+  suspend fun sourcesOf(another: String): List<Source> = farm().sourcesOf(another)
+  private fun farm() = opened?.farm ?: throw FarmError("closed", "")
 
   /** The machines there are, and as they were last time those of a source that said nothing yet. */
   private fun merged(machines: List<Machine>, sources: List<Source>, before: FarmState): List<Machine> {

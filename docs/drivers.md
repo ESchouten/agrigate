@@ -88,6 +88,9 @@ What is left to the driver, and what is not:
 - A question may ask further: `get()` inside an answer's function. With `optional` an answer that is
   not there is left out and noted; without it the read fails and what was known stays.
 - A read that fails says why with `fail(Fault, "...")`. When to try again is not the driver's.
+- Each source has a log ([core/src/SourceLog.h](../core/src/SourceLog.h)), which people look at when something does not
+  show. What a source answers and every event is put in it by itself; a driver adds with `note("...")` what it passed
+  over, and why.
 - A server may also tell by itself, on a WebSocket next to its requests: `line()`, `connected()`,
   `incoming()` as for a device that tells, on the `HttpSource` ([fullsense](../drivers/fullsense)).
 - What a driver only reads it never changes: what it sends on a line is no more than the source needs

@@ -101,6 +101,26 @@ def test_a_button_on_the_wall():
         assert farm.start("Alley", "A")["name"] == "Alley" and farm.machine("agrigate.discovery")["state"] == "working"
 
 
+def test_its_logs():
+    """What became of the sources there, asked through this farm, and of the one here."""
+    there, source = barn()
+    with there, Farm([source]) as farm:
+        assert [s["id"] for s in farm.call("GET", "/api/sources/agrigate/sources")["sources"]] == ["robot-1", "robot-2", "t4c", "discovery"]
+        path = "/api/sources/agrigate/sources/robot-1/log"
+        before = farm.call("GET", path)["last"]
+        news = []
+        waiting = threading.Thread(target=lambda: news.append(farm.call("GET", f"{path}?after={before}&wait=20")), daemon=True)
+        waiting.start()
+        there.robots[0].cow(15, "DINA 1", 1000015)
+        waiting.join(5)
+        assert news[0]["entries"][0]["kind"] == "online"
+        until(lambda: [e["animal"]["name"] for e in farm.call("GET", path)["entries"] if e["animal"]] == ["DINA 1"])
+        here = until(lambda: (e := farm.log("agrigate")["entries"]) and e[-1]["animal"] and e)
+        assert [e["kind"] for e in here[:1] + here[-1:]] == ["online", "identified"] and here[-1]["machine"]["name"] == "Robot 1"
+        for wrong in ("agrigate/sources/nothing/log", "nothing/log", "nothing/sources"):
+            assert refused(farm.call, "GET", "/api/sources/" + wrong) == "notFound"
+
+
 def test_the_same_in_a_program():
     there, _ = barn()
     with there, Farm.at(there.url, there.token) as farm:

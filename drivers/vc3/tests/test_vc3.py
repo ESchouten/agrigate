@@ -73,6 +73,9 @@ def test_while_milking_only_the_gate_tells_cows():
     bus = Bus(MILKING).hear()
     assert bus.gates() == (True, [(GATE, "gate", "247")])
     assert bus.cows() == [(GATE, r, t) for r, t in (("247", 7), ("9816", 23), ("247", 54))], bus.cows()
+    # what is passed over is in the log, once for each form
+    said = [e["message"] or e["animal"]["responder"] for e in bus.get("/api/sources/vc3/log")["entries"] if e["kind"] in ("note", "identified")]
+    assert said == ["1:3: telegrams of 8 digits, not a gate's (14801059)", "247", "1:3: telegrams of 20 digits, not a gate's (15011459000000000725)", "9816", "247"], said
 
 
 def test_other_usb_traffic_and_other_telegrams():
@@ -85,6 +88,7 @@ def test_other_usb_traffic_and_other_telegrams():
     for said in (b"\x070000\r", b"\x0702451\r", b"\x0715024753\r", b"\x070245Q", b"\x07" + b"0245" * 20 + b"\r", b"\x06000000Q", b"0245\r"):
         bus.say(0x83, said)   # no cow; not a gate's length; the parlour's; cut off; too long; DairyPlan's command; no start
     assert bus.gates() == (True, []) and bus.events() == []
+    assert [e["message"] for e in bus.get("/api/sources/vc3/log")["entries"] if e["kind"] == "note"][0] == "1:2: a telegram without a responder (0000)"
     bus.say(0x83, b"QS").say(0x83, b"S\x0702").say(0x83, b"45").say(0x83, b"\rQ")   # a telegram over several packets
     assert bus.cows() == [("vc3.1:2", "245", 0)], bus.cows()
 

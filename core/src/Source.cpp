@@ -24,7 +24,7 @@ const char* name(Fault f) {
   return words[(int)f];
 }
 
-Source::Source(const Driver& d, const Settings& s, bool asked) : driver(d), settings(s) {
+Source::Source(const Driver& d, const Settings& s, bool asked) : driver(d), settings(s), log(s.keepLog) {
   if (!asked) return;
   // which animal is where first: it is about now, and the shortest
   for (What w : {Presence, Machines, Animals}) {
@@ -169,6 +169,7 @@ void Source::put(std::vector<Machine> all) {
 std::string Source::next(int64_t at) {
   now = at;
   if (!stopping_ || !left()) tick();
+  if (!stopping_) look();
   if (!kept_.isNull()) return Json::object({{"do", "keep"}, {"memory", std::exchange(kept_, Json())}}).dump();
   if (!out_.empty()) {
     const std::string task = out_.front().dump();

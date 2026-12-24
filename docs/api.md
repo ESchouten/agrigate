@@ -115,6 +115,10 @@ Good to know:
   whose visit it is.
 - When a source does not answer, what it said before stays, with `online` false; `/api/sources`
   tells what is wrong.
+- **Why something shows, or does not**, is in the log of its source, `/api/sources/<id>/log`: when it answered and
+  when not, what was read of it, every animal it told of, and what of it was passed over. It holds the last 500
+  entries, until Agrigate starts again. Those of another Agrigate's own sources are at
+  `/api/sources/<id>/sources/<id there>/log`. The buttons keep none.
 
 ## Tell a machine what to do
 

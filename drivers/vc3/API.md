@@ -23,7 +23,8 @@ its first cow on. Which COM port that is differs per farm and does not matter he
 The bus does not say what a controller is, and the parlour's recognition and the milking places
 are on the same adapter. A gate is known by its telegrams: they start with the cow's responder
 and are 4 or 18 digits long. The other controllers' telegrams have another form and are passed
-over, so only cows at a gate are told.
+over, so only cows at a gate are told. The source's log has the first of each other form on a channel, and every
+telegram without a responder (`0000`): probably a cow the gate did not recognise.
 
 The bus gives the cow's responder number, not her number in the herd. DairyPlan's own herd has
 it: [`dairyplan`](../dairyplan/API.md). `agrigate follow vc3 dairyplan` shows the

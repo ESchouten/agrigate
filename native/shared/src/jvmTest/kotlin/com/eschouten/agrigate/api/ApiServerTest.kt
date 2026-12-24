@@ -69,6 +69,18 @@ class ApiServerTest {
     for (app in listOf(barn, phone)) assertEquals(LogKind.Route, app.state.value.log.single().kind)
   }
 
+  /** The barn's computer keeps the robot's log; a phone reads it there. */
+  @Test fun aLogOfTheBarnOnThePhone() = runBlocking {
+    val (barn, port) = barn()
+    val phone = phone(port).opened()
+    barn.command("robot", "refresh")
+    assertEquals(listOf("robot"), phone.sourcesOf("barn").map { it.id })
+    val log = phone.log("barn/sources/robot", after = 0, wait = 10)
+    assertEquals(EventKind.Online, log.entries.first().kind)
+    assertEquals(emptyList(), phone.log("barn/sources/robot", log.last, wait = 0).entries)
+    assertEquals("notFound", assertFailsWith<FarmError> { phone.log("barn/sources/other", 0, 0) }.error)
+  }
+
   @Test fun aStopFromThePhone() = runBlocking {
     val (barn, port) = barn("--mode", "driving")
     val phone = phone(port).opened()

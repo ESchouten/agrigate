@@ -115,12 +115,25 @@ enum class EventKind {
   @SerialName("refused") Refused,
   @SerialName("state") State,
   @SerialName("alarm") Alarm,
+  // in a source's log also
+  @SerialName("online") Online,
+  @SerialName("offline") Offline,
+  @SerialName("read") Read,
+  @SerialName("failed") Failed,
+  @SerialName("note") Note,
 }
 
 @Serializable
 data class Event(
   val seq: Long = 0, val time: String? = null, val kind: EventKind = EventKind.Unknown, val machine: Place = Place(),
   val animal: Animal? = null, val state: MachineState? = null, val alarm: Alarm? = null,
+)
+
+/** What became of a source: something that happened there, how it is ([error], [message]), or that [what] was read. */
+@Serializable
+data class LogLine(
+  val seq: Long = 0, val time: String? = null, val kind: EventKind = EventKind.Unknown, val what: String? = null, val count: Double? = null,
+  val error: String? = null, val message: String? = null, val machine: Place? = null, val animal: Animal? = null, val state: MachineState? = null, val alarm: Alarm? = null,
 )
 
 /** Where it comes from; [error]: unreachable, loginRejected, unexpected; [message]: for people. */
@@ -165,6 +178,7 @@ data class Panel(
 @Serializable data class Machines(val machines: List<Machine> = emptyList(), val tag: String = "")
 @Serializable data class Animals(val animals: List<Animal> = emptyList(), val tag: String = "")
 @Serializable data class Events(val events: List<Event> = emptyList(), val last: Long = 0)
+@Serializable data class SourceLog(val entries: List<LogLine> = emptyList(), val last: Long = 0)
 @Serializable data class Sources(val sources: List<Source> = emptyList(), val tag: String = "")
 @Serializable data class Drivers(val drivers: List<Driver> = emptyList())
 @Serializable data class Done(val done: String? = null, val machine: Machine = Machine())

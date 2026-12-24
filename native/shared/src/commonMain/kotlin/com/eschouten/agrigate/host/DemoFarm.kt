@@ -21,6 +21,7 @@ import com.eschouten.agrigate.api.Farm
 import com.eschouten.agrigate.api.FarmError
 import com.eschouten.agrigate.api.Insemination
 import com.eschouten.agrigate.api.KnownBy
+import com.eschouten.agrigate.api.LogLine
 import com.eschouten.agrigate.api.Machine
 import com.eschouten.agrigate.api.MachineKind
 import com.eschouten.agrigate.api.MachineState
@@ -33,6 +34,7 @@ import com.eschouten.agrigate.api.Read
 import com.eschouten.agrigate.api.Route
 import com.eschouten.agrigate.api.Running
 import com.eschouten.agrigate.api.Source
+import com.eschouten.agrigate.api.SourceLog
 import com.eschouten.agrigate.api.Sources
 import com.eschouten.agrigate.api.Tags
 import com.eschouten.agrigate.api.json
@@ -102,6 +104,25 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
     )
   }.sortedBy { it.time }.mapIndexed { i, e -> e.copy(seq = i + 1L) }
 
+  /** What became of a source: a robot was read or not, a server was gone for a moment. */
+  private fun log(id: String): List<LogLine> {
+    val source = sources().firstOrNull { it.id == id } ?: throw FarmError("notFound", "no source $id")
+    if (servers.none { it.id == id }) return listOfNotNull(source.reads["machines"]?.updated?.let { LogLine(1, it, if (source.online && source.error == null) EventKind.Online else EventKind.Offline, error = source.error, message = source.message) })
+    val gone = if (tr.code == "nl") "geen antwoord van ${source.address}" else "no answer from ${source.address}"
+    val lines = listOf(
+      LogLine(0, ago(184.minutes), EventKind.Online),
+      LogLine(0, ago(184.minutes), EventKind.Read, "machines", milking.size.toDouble()),
+      LogLine(0, ago(183.minutes), EventKind.Read, "animals", herd.size.toDouble()),
+      LogLine(0, ago(52.minutes), EventKind.Offline, error = "unreachable", message = gone),
+      LogLine(0, ago(49.minutes), EventKind.Online),
+    )
+    return (lines + events().map { LogLine(0, it.time, it.kind, machine = it.machine, animal = it.animal, state = it.state, alarm = it.alarm) }).mapIndexed { i, l -> l.copy(seq = i + 1L) }
+  }
+
+  /** Those of another Agrigate [id]: the robot in the barn. */
+  private fun there(id: String): List<Source> = sources().filter { it.id == id && it.driver == ANOTHER }.map { it.copy(id = "robot", name = "Demo", driver = ROBOT, make = "Discovery") }
+    .ifEmpty { throw FarmError("notFound", "$id is no other Agrigate") }
+
   private fun tag(of: List<Any>) = of.hashCode().toUInt().toString(16)
   private fun about(): About {
     val tags = Tags(tag(machines()), tag(listOf(herd.size)), tag(listOf(machines().size, sources().map { it.error })))
@@ -134,6 +155,13 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
         parts == listOf("animals") -> ok(Animals(herd, about().tags.animals))
         parts == listOf("events") -> ok(Events(events().filter { it.seq > (url.parameters["after"]?.toLongOrNull() ?: 0) }, about().lastEvent))
         parts == listOf("sources") -> ok(Sources(sources(), about().tags.sources))
+        parts.size == 3 && parts[0] == "sources" && parts[2] == "sources" -> ok(Sources(there(parts[1])))
+        parts.size > 2 && parts[0] == "sources" && parts.last() == "log" -> {   // one there is as the connection to it
+          val after = url.parameters["after"]?.toLongOrNull() ?: 0
+          withTimeoutOrNull(wait.seconds) { while (log(parts[1]).none { it.seq > after } && !closed.value) delay(50) }
+          val all = log(parts[1])
+          ok(SourceLog(all.filter { it.seq > after }, all.size.toLong()))
+        }
         parts == listOf("drivers") -> ok(Drivers(DRIVERS))
         parts.size > 2 && parts[0] == "machines" -> {
           val c = own.firstOrNull { c -> c.machine == parts[1] || c.name == parts[1] } ?: throw FarmError("notFound", "no ${parts[1]}")

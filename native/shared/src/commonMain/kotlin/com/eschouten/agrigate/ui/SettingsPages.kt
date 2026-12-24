@@ -1,4 +1,4 @@
-// The settings, one connection's own, and the logbook.
+// The settings, one connection's own, and the logbook of what the app had done.
 package com.eschouten.agrigate.ui
 
 import com.eschouten.agrigate.AppVersion
@@ -17,8 +17,10 @@ import com.eschouten.agrigate.texts.tr
 internal fun Shell.settingsPage(s: FarmState, u: Ui, now: Long): Page {
   val settings = s.settings
   val blocks = buildList {
-    if (platform == Platform.Web) add(Rows(tr.connection, listOf(Row("code", tr.accessCode, dots(settings.code).ifEmpty { tr.noCode }, glyph = Glyph.Lock) { askCode(s) })))
-    else add(Rows(tr.connections, settings.connections.map { c ->
+    if (platform == Platform.Web) {
+      add(Rows(tr.connection, listOf(Row("code", tr.accessCode, dots(settings.code).ifEmpty { tr.noCode }, glyph = Glyph.Lock) { askCode(s) })))
+      if (s.sources.isNotEmpty()) add(Rows(tr.connectionsThere, s.sources.map { sourceRow(u, it) }))
+    } else add(Rows(tr.connections, settings.connections.map { c ->
       val driver = s.driver(c.driver)
       val source = s.sources.firstOrNull { it.id == c.id }
       Row("connection-${c.id}", c.name.ifEmpty { driver.name }, source?.message ?: where(s, c), glyph = kindOf(driver).first, tone = if (source?.error != null) Tone.Error else null) { open(u, Screen.OfConnection(c.id)) }
@@ -136,6 +138,7 @@ internal fun Shell.connectionPage(s: FarmState, u: Ui, c: Connection): Page {
       if (driver.login != "none") Row("password", passwordLabel(driver), dots(c.password).ifEmpty { if (near) tr.noPin else tr.noCode }, glyph = Glyph.Lock) { askPassword(c) } else null,
       sameMachine(s, driver, s.settings.same[c.id]) { other -> change { it.joined(c.id, other) } },
       Row("test", tr.testConnection, if (near) tr.testConnectionSub else tr.refreshAll, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { if (machine?.can("refresh") == true) tell(c.id, "refresh") else refresh(loud = true) },
+      Row("log", tr.logbook, tr.sourceLogHelp(animals = driver.reads.any { it != "machines" }), glyph = Glyph.Logbook) { open(u, Screen.OfLog(c.id, name)) },
     )))
     machine?.driving?.let { add(routes(s, c, machine, busy)) }
     if (driver.reads.size > 1) add(reads(c, driver))

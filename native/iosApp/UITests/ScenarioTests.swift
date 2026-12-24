@@ -302,6 +302,25 @@ final class ScenarioTests: XCTestCase {
     waitFor("logbook-empty")
   }
 
+  func test_connection_log() {
+    launch("setup=done farm=on")
+    tap("home-settings")
+    tapInList("row-connection-server")
+    tapInList("row-log")
+    waitFor("source-log")
+    waitAnywhere(tr.notConnected)
+    type("field-search", "Bertha")
+    let bertha = one("row-event", "Bertha")
+    XCTAssertTrue(bertha.waitForExistence(timeout: patience))
+    let other = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'row-' AND NOT label CONTAINS 'Bertha'")).firstMatch
+    wait(other, "exists == false")
+    bertha.tap()
+    waitFor("animal")
+    back()
+    waitGone("animal")
+    wait(other, "exists == false")
+  }
+
   // MARK: pictures of the screens, in both languages
 
   private func screenshots(_ lang: String) {
@@ -372,6 +391,12 @@ final class ScenarioTests: XCTestCase {
     tapInList("row-connection-robot")
     waitFor("connection")
     shot("14-connection", lang)
+    back()
+    waitGone("connection")
+    tapInList("row-connection-server")
+    tapInList("row-log")
+    waitFor("source-log")
+    shot("15-connection-log", lang)
   }
 
   func test_screenshots_nl() { screenshots("nl") }
