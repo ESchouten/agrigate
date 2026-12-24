@@ -21,7 +21,7 @@ Everything is in the [latest release](https://github.com/ESchouten/agrigate/rele
 |---|---|---|
 | Android | `.apk` | Open it on the phone and allow installing from your browser or files app. A newer version installs over the old one; [Obtainium](https://github.com/ImranR98/Obtainium) with this repository keeps it up to date. |
 | Windows | `.exe` | Not signed: at the blue warning choose More info > Run anyway. Installs for your user, no administrator needed. |
-| macOS | `.pkg` | Not signed: right-click > Open the first time, then allow Bluetooth. |
+| macOS | `.pkg` | For a Mac with Apple silicon (M1 or newer). Not signed, so macOS refuses it at first: open it, then choose System Settings > Privacy & Security > Open Anyway. Allow Bluetooth when the app asks for it. |
 | Linux | `.deb` | Add the apt repository once (below): `sudo apt upgrade` then keeps it up to date. Or just the file: `sudo apt install ./agrigate_*.deb`. |
 | iPhone, iPad | none yet | Build it with Xcode ([native/README.md](../native/README.md)). |
 

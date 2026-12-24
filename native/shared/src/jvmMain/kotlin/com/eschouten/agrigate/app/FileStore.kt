@@ -6,6 +6,8 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.attribute.PosixFileAttributeView
+import java.nio.file.attribute.PosixFilePermissions
 
 /** Desktop: one JSON file, by default settings.json in [FOLDER]. Saved through a
  *  .tmp next to it that replaces the file (File.renameTo cannot replace a file on Windows). */
@@ -30,6 +32,12 @@ class FileStore(private val file: File = File(FOLDER, "settings.json")) : Store 
 
   companion object {
     /** What the app keeps on a computer. */
-    val FOLDER = File(System.getProperty("user.home"), ".config/agrigate")
+    val FOLDER by lazy { folder(File(System.getProperty("user.home"))) }
+
+    /** Passwords are in it: other users of the computer cannot read it (on Windows no user's folder can be). */
+    internal fun folder(home: File) = File(home, ".config/agrigate").apply {
+      mkdirs()
+      runCatching { Files.getFileAttributeView(toPath(), PosixFileAttributeView::class.java)?.setPermissions(PosixFilePermissions.fromString("rwx------")) }
+    }
   }
 }

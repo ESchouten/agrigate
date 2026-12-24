@@ -241,6 +241,7 @@ jobs:
           ./gradlew :composeApp:velopack -Pagrigate.version=9.0 --console=plain
           /Applications/Agrigate.app/Contents/MacOS/UpdateMac apply --package "$(ls "$PWD"/composeApp/build/velopack/*-full.nupkg)"
           sleep 10; pgrep -fl 'Contents/MacOS/Agrigate$'
+          codesign --verify --deep --strict /Applications/Agrigate.app # nothing in it changed since it was sealed
           defaults read /Applications/Agrigate.app/Contents/Info CFBundleShortVersionString | grep '^9\.0\.'
       - uses: actions/cache@v6 # the Kotlin/Native compiler and its iOS libraries (~1 GB)
         with:
