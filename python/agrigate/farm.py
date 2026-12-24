@@ -109,6 +109,10 @@ class Api:
         """Where the farm's knowledge comes from, and what is wrong with it ("error", "message")."""
         return self.call("GET", "/api/sources")["sources"]
 
+    def log(self, source: str, after: int = 0, wait: int = 0) -> dict:
+        """What became of a source, oldest first: {"entries": those after entry `after`, "last": the last one's number}."""
+        return self.call("GET", f"/api/sources/{urllib.parse.quote(source, safe='')}/log?after={after}&wait={wait}")
+
     def refresh(self) -> list[dict]:
         """Has everything read again now, and waits until it is: the sources."""
         return self.call("POST", f"/api/refresh?wait={WAIT}")["sources"]

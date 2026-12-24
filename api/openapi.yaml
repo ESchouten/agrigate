@@ -334,6 +334,52 @@ paths:
           description: The source
           content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/Source" }, { $ref: "#/components/schemas/Tagged" }] } } }
         "404": { $ref: "#/components/responses/Refused" }
+  /api/sources/{source}/log:
+    parameters:
+      - { name: source, in: path, required: true, schema: { type: string } }
+    get:
+      summary: What became of a source
+      operationId: sourceLog
+      description: |
+        For who wants to know why something shows, or does not: when it answered and when not, what was read
+        of it, every animal it told of and what of it was passed over. Oldest first, after entry `after`; the
+        last 500 are kept, until the program starts again. The same trouble again is not told again. With `wait`
+        the answer comes as soon as there is something new, as with the events. `notFound` also where no
+        log is kept (the buttons).
+      parameters: &news
+        - { name: after, in: query, schema: { type: integer, default: 0 }, description: The `seq` of the last one already seen }
+        - { name: wait, in: query, schema: { type: integer, default: 0, maximum: 60 }, description: Seconds to wait for a new one }
+      responses:
+        "200": { $ref: "#/components/responses/Log" }
+        "404": { $ref: "#/components/responses/Refused" }
+  /api/sources/{source}/sources:
+    parameters:
+      - { name: source, in: path, required: true, schema: { type: string } }
+    get:
+      summary: The sources of another Agrigate
+      operationId: sourcesThere
+      description: |
+        Of a source with the driver `agrigate`: its answer to `/api/sources`, passed on. What stands behind that
+        there (`/api/sources/{source}`, a log) is passed on just so; `notFound` for any other source.
+      parameters:
+        - { $ref: "#/components/parameters/Tag" }
+        - { name: wait, in: query, schema: { type: integer, default: 0, maximum: 60 }, description: As there }
+      responses:
+        "200": { $ref: "#/components/responses/Sources" }
+        "404": { $ref: "#/components/responses/Refused" }
+        "502": { $ref: "#/components/responses/Refused" }
+  /api/sources/{source}/sources/{there}/log:
+    parameters:
+      - { name: source, in: path, required: true, schema: { type: string } }
+      - { name: there, in: path, required: true, schema: { type: string }, description: The `id` of the source there }
+    get:
+      summary: What became of a source of another Agrigate
+      operationId: sourceLogThere
+      parameters: *news
+      responses:
+        "200": { $ref: "#/components/responses/Log" }
+        "404": { $ref: "#/components/responses/Refused" }
+        "502": { $ref: "#/components/responses/Refused" }
   /api/sources/{source}/setup:
     parameters:
       - { name: source, in: path, required: true, schema: { type: string } }
@@ -418,6 +464,16 @@ components:
             properties:
               sources: { type: array, items: { $ref: "#/components/schemas/Source" } }
               tag: { $ref: "#/components/schemas/Tag" }
+    Log:
+      description: The log of a source
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [entries, last]
+            properties:
+              entries: { type: array, items: { $ref: "#/components/schemas/LogEntry" } }
+              last: { type: integer, description: The `seq` of the last entry there is; 0 when there is none yet }
   schemas:
     Time: { type: [string, "null"], format: date-time, description: "`null` also from a device whose clock was never set" }
     Day: { type: [string, "null"], format: date }
@@ -734,6 +790,29 @@ components:
             machines: { $ref: "#/components/schemas/Read" }
             animals: { $ref: "#/components/schemas/Read" }
             presence: { $ref: "#/components/schemas/Read", description: Which animal is where }
+
+    LogEntry:
+      type: object
+      required: [seq, time, kind, what, count, error, message, machine, animal, state, alarm]
+      properties:
+        seq: { type: integer, description: "Its number, rising (with gaps), also when the program starts again" }
+        time: { $ref: "#/components/schemas/Time" }
+        kind:
+          type: string
+          enum: [online, offline, read, failed, note, identified, visitStarted, visitEnded, refused, state, alarm]
+          description: |
+            `online`: it answers, or tells, from here on. `offline`: not any more, or not yet (`error`, `message`).
+            `read`: `what` was read, the first time, after it `failed`, or with another `count`. `failed`: it answers,
+            but not `what`. `note`: what the driver has to say of what it reads (`message`). The others are those of
+            an Event, as this source told it: also when the farm goes by another source's word
+        what: { type: [string, "null"], enum: [machines, animals, presence, null] }
+        count: { $ref: "#/components/schemas/Count", description: So many were read }
+        error: { $ref: "#/components/schemas/Fault" }
+        message: { $ref: "#/components/schemas/Text", description: "For people; of a `read`: what it had to leave out" }
+        machine: { description: "Of an event, as long as the farm has it", oneOf: [{ type: "null" }, { $ref: "#/components/schemas/MachineName" }] }
+        animal: { description: "As in an Event: her `id` is `null` when no herd knows her", oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Animal" }] }
+        state: { $ref: "#/components/schemas/Text" }
+        alarm: { oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Alarm" }] }
 
     Read:
       type: object

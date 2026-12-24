@@ -54,6 +54,8 @@ internal sealed interface Screen {
   data object Settings : Screen
   data class OfConnection(val id: String) : Screen
   data object Logbook : Screen
+  /** What became of a connection. [source]: its id; or of one of another Agrigate that with "/sources/" and the id there. */
+  data class OfLog(val source: String, val name: String) : Screen
   data object Connect : Screen
 }
 
@@ -66,6 +68,7 @@ internal data class Ui(
   val run: Run? = null,
   val connect: Connecting? = null,
   val panel: PanelState? = null,
+  val log: Following? = null,
   val served: Served = Served(),
   val linked: Linked = Linked(),
 )
@@ -111,6 +114,7 @@ class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = 
       Screen.Settings -> v.copy(page = settingsPage(s, u, now))
       is Screen.OfConnection -> s.settings.connection(screen.id)?.let { v.copy(page = connectionPage(s, u, it)) }
       Screen.Logbook -> v.copy(page = logPage(s, now))
+      is Screen.OfLog -> v.copy(page = sourceLogPage(s, u, screen, now))
       Screen.Connect -> u.connect?.let { v.copy(key = "${v.key}-${it.step}", depth = v.depth + it.step.ordinal, page = connectPage(s, it)) }
     }?.copy(first = under) ?: display(s, u.copy(screens = u.screens.dropLast(1)), now)   // what it was of is gone
   }
@@ -125,7 +129,21 @@ class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = 
     val left = ui.value.screens.filter { it !in screens }
     if (left.any { it is Screen.OfPanel }) disconnectPanel()
     if (Screen.Connect in left) ui.value.connect?.work?.cancel()
-    ui.update { it.copy(screens = screens, connect = it.connect.takeIf { Screen.Connect in screens }, search = if (Screen.Animals in left) "" else it.search) }
+    val log = screens.filterIsInstance<Screen.OfLog>().lastOrNull()?.source
+    ui.update { u ->
+      u.copy(screens = screens, connect = u.connect.takeIf { Screen.Connect in screens }, search = if (Screen.Animals in left) "" else u.search, log = u.log?.takeIf { it.source == log } ?: log?.let(::Following))
+    }
+    followLog()
+  }
+
+  private var following: Pair<String, Job>? = null
+
+  /** The log that is open; none while the app is not in front. */
+  private fun followLog(front: Boolean = true) {
+    val source = ui.value.log?.source.takeIf { front }
+    if (following?.first == source) return
+    following?.second?.cancel()
+    following = source?.let { it to follow(it) }
   }
 
   /** The system's own back too. False when there is nothing to go back to. */
@@ -164,6 +182,7 @@ class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = 
   fun front(on: Boolean): Job = scope.launch {
     turns.withLock {
       if (!on) pausePanel()
+      followLog(front = on)
       app.front(on)
       if (on) resumePanel()
     }

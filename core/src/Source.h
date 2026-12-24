@@ -23,6 +23,7 @@
 #include "Model.h"
 #include "Places.h"
 #include "Moment.h"
+#include "SourceLog.h"
 
 namespace agrigate {
 
@@ -50,6 +51,7 @@ struct Settings {
   std::map<std::string, std::string> routes;   // the farm's own names for a machine's routes
   std::string memory;                // what the source gave to keep the last time (Source::keep), JSON
   std::string language;              // of what is said to people: "en" or "nl"
+  size_t keepLog = 500;              // entries of its log
 };
 
 /** Something a consumer asks of one machine: what follows its id in the API's path. The source answers
@@ -107,6 +109,9 @@ class Source {
   std::vector<Machine> machines;
   std::vector<Animal> animals;
   Places places;
+  SourceLog log;
+  /** What is new of how it goes, into its log. */
+  void look() { news = log.look(*this, now) || news; }
   bool reads(What w) const { return settings.read[w]; }
   virtual Report report(What w) const { return reports_[w]; }
   /** Whether it answers, or tells, now. */
@@ -126,6 +131,8 @@ class Source {
   const std::optional<Report>& setUp() const { return setUp_; }
   /** Does what a consumer asks of one of its machines, one that [Machine::can] do something. */
   virtual void command(const std::shared_ptr<Command>& c) { c->refuse(400, "unsupported", "it can only be read"); }
+  /** Another Agrigate: has sources of its own. [c]: what is asked of those, as it is in the API there. */
+  virtual void there(const std::shared_ptr<Command>& c) { c->refuse(404, "notFound", "it has no sources of its own"); }
 
   // ---- the host's side (core/agrigate.h)
   /** The next task as JSON, "" when there is none now. */
@@ -147,6 +154,8 @@ class Source {
   int64_t now = 0;
   /** Has the host keep [memory] for the next time (Settings::memory). */
   void keep(Json memory) { kept_ = std::move(memory); }
+  /** Something of what it reads that is good to know when it does not show what it should: for its log. */
+  void note(const std::string& text) { log.note(now, text); news = true; }
   /** What it knows now of its machines, all of them; what changed is an event. */
   void put(std::vector<Machine> now);
 

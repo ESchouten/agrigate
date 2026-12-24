@@ -136,7 +136,7 @@ internal fun Shell.machinePage(s: FarmState, u: Ui, m: Machine, now: Long, first
     if (own.isNotEmpty()) add(Rows(tr.ofRobot, own, cards = true))
     if (first) widgetTip(s)?.let { add(it) }
     val events = s.events.filter { it.machine.id == m.id && it.kind != EventKind.Unknown }.take(12)
-    if (events.isNotEmpty()) add(Rows(tr.recently, events.map { eventRow(it, now) }))
+    if (events.isNotEmpty()) add(Rows(tr.recently, events.map { eventRow(it, now) }, action = logOf(s, u, m)))
     if (m.milking != null || m.identifies) add(Rows(tr.about, listOfNotNull(
       Row("kind", tr.kindTitle, value = tr.kind(m.kind)), m.group?.let { Row("group", tr.group, value = it) },
       moment(m.lastVisit)?.let { Row("last-visit", tr.lastVisit, value = Fmt.whenText(it, now)) },
@@ -216,7 +216,13 @@ private fun Shell.widgetTip(s: FarmState): Note? = if (s.settings.widgetTipSeen 
   close = Action(tr.close, "home-widget-tip-close", glyph = Glyph.Close) { change { it.copy(widgetTipSeen = true) } },
 )
 
-private fun eventRow(e: Event, now: Long): Row {
+/** To the log of the connection it is known by, first of all the machine itself. */
+private fun Shell.logOf(s: FarmState, u: Ui, m: Machine): Action? {
+  val source = m.sources.firstOrNull()?.let { by -> s.sources.firstOrNull { it.id == by.source } } ?: return null
+  return Action(tr.logbook, "machine-log") { open(u, Screen.OfLog(source.id, source.name?.ifEmpty { null } ?: source.make)) }
+}
+
+internal fun eventRow(e: Event, now: Long): Row {
   val (glyph, tone) = when (e.kind) {
     EventKind.Alarm -> Glyph.Alarm to Tone.Error
     EventKind.State -> Glyph.Pending to Tone.Neutral

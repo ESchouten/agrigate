@@ -37,6 +37,9 @@ object Fmt {
     return "${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
   }
 
+  /** "06:12:09", for what goes by the second. */
+  fun clockSeconds(at: Long) = "${hhmm(at)}:${local(at).second.toString().padStart(2, '0')}"
+
   /** "vandaag 06:12", "gisteren 21:00", "3 nov 07:45". */
   fun whenText(at: Long, now: Long): String = "${day(at, now)} ${hhmm(at)}"
 

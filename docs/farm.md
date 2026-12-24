@@ -21,7 +21,8 @@ GEA's.
 - GEA's selection gate and DairyPlan are on the computer itself, so they are only there to connect on Windows, in
   one step: the gate recognises a responder number, and DairyPlan knows which cow that is. Windows only allows it
   for an administrator: the app then restarts and Windows asks for your permission, once.
-- What happened is in `agrigate.log` in the folder `.config\agrigate` of your own (`C:\Users\<you>`).
+- What a connection told and what went wrong with it is in its **Log**: **Settings**, then the connection. What the app
+  itself did is in `agrigate.log` in the folder `.config\agrigate` of your own (`C:\Users\<you>`).
 
 **From Agrigate Farm**, which was a program of its own until 2.0: it installs the app by itself, and the app takes
 over its settings, its port (8099) and its access code. The addresses of its API did change:
@@ -136,7 +137,7 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
-`journalctl -u agrigate` tells how the sources are. A new version comes with `sudo apt upgrade`, and starts with
+`journalctl -u agrigate` tells how the sources are, and the [log of each](api.md) what became of it. A new version comes with `sudo apt upgrade`, and starts with
 `sudo systemctl restart agrigate`.
 
 ## The kinds of source

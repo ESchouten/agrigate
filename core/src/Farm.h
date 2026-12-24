@@ -102,10 +102,12 @@ class Farm {
   /** The things themselves, as they are now: what a GET without side effects gives. */
   Answer read(const std::string& what, const std::string& key) const;
   Answer events(int64_t after) const;
+  Answer log(const Source& s, int64_t after) const;
   Question setUp(Source& s, const Json& body);
   /** [what] of a machine: a command, or (GET) something it shows only while it is asked for. [waitMs] -1:
    *  as long as it takes. */
   Question command(const std::string& machine, const std::string& method, const std::string& what, const std::string& tag, int64_t waitMs);
+  Question shown(const std::shared_ptr<Command>& c) const;
   /** Something changed that a question may wait for. */
   void tell();
 

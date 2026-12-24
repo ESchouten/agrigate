@@ -3,6 +3,7 @@
 package com.eschouten.agrigate.api
 
 import io.ktor.http.encodeURLParameter
+import io.ktor.http.encodeURLPath
 import io.ktor.http.encodeURLPathPart
 
 class Answer(val status: Int, val body: String)
@@ -36,6 +37,10 @@ suspend fun Farm.machines(): List<Machine> = ask<Machines>("GET", "/api/machines
 suspend fun Farm.animals(): List<Animal> = ask<Animals>("GET", "/api/animals").animals
 suspend fun Farm.events(after: Long): List<Event> = ask<Events>("GET", "/api/events?after=$after").events
 suspend fun Farm.sources(wait: Int = 0): List<Source> = ask<Sources>("GET", "/api/sources?wait=$wait").sources
+/** [of]: "vc3", or "barn/sources/vc3" for one of another Agrigate, which is the source "barn" here. */
+suspend fun Farm.log(of: String, after: Long, wait: Int): SourceLog = ask("GET", "/api/sources/${of.encodeURLPath()}/log?after=$after&wait=$wait")
+/** Those of another Agrigate. */
+suspend fun Farm.sourcesOf(another: String): List<Source> = ask<Sources>("GET", "/api/sources/${another.encodeURLPath()}/sources").sources
 suspend fun Farm.drivers(): List<Driver> = ask<Drivers>("GET", "/api/drivers").drivers
 suspend fun Farm.refresh(wait: Int): List<Source> = ask<Sources>("POST", "/api/refresh?wait=$wait").sources
 

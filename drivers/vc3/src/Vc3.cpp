@@ -11,6 +11,7 @@
 // milking places) send telegrams of another form, which are passed over.
 // See ../API.md for the bus and what was checked on a farm.
 #include <map>
+#include <set>
 
 #include "Bytes.h"
 #include "Source.h"
@@ -53,13 +54,19 @@ class Vc3 : public LineSource {
       const std::string told = t;   // what this byte ends, if anything
       t = b == kTelegram ? std::string(1, b) : "";
       const size_t digits = told.empty() ? 0 : told.size() - 1;
-      if (b != kEnd || (digits != kGateShort && digits != kGateLong)) continue;   // cut off, or not a gate's
+      if (b != kEnd || !digits) continue;   // cut off
+      if (digits != kGateShort && digits != kGateLong) {   // not a gate's: said once, for a farm where that is not so
+        if (passed_.insert(channel + " " + std::to_string(digits)).second) note(channel + ": telegrams of " + std::to_string(digits) + " digits, not a gate's (" + told.substr(1) + ")");
+        continue;
+      }
       const int responder = atoi(told.substr(1, kResponderDigits).c_str());
-      if (responder) places.identified(places.at(channel, Kind::Gate), {"", "", std::to_string(responder)}, now);   // 0000: no cow
+      if (responder) places.identified(places.at(channel, Kind::Gate), {"", "", std::to_string(responder)}, now);
+      else note(channel + ": a telegram without a responder (" + told.substr(1) + ")");
     }
   }
 
   std::map<std::string, std::string> telegrams_;   // per channel: the one being read, from its first byte on
+  std::set<std::string> passed_;   // the channels and lengths of those passed over
 };
 
 }  // namespace

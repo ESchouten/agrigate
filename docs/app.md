@@ -54,6 +54,10 @@ On a computer the last step asks whether to keep the app on, and whether others 
 
 More of them, or another name, PIN or address: **Settings**.
 
+Each connection there has a **Log**: which cow a gate or a robot recognised and when, what was read, and when it
+was not connected and why. That of another Agrigate leads to the logs of its own connections, so a phone can see
+what the gate at the parlour's computer does. It holds the last 500 entries, until the app starts again.
+
 ## From everywhere on the farm
 
 Bluetooth reaches a few metres. A computer or the buttons near the robot can do the talking: anything

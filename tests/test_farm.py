@@ -156,6 +156,57 @@ def test_a_source_that_does_not_answer_is_left_alone_for_a_while():
     assert farm.source()["message"] == "no answer from http://10.4.1.1:6969: no route"
 
 
+def log(farm, source, after=0):
+    """A source's log, as its words that say something."""
+    return [tuple(v for v in (e["kind"], e["what"], e["count"], e["error"], e["machine"] and e["machine"]["id"], e["animal"] and (e["animal"]["number"], e["animal"]["responder"])) if v)
+            for e in farm.get(f"/api/sources/{source}/log?after={after}")["entries"]]
+
+
+def test_what_became_of_a_source():
+    farm = Bench(ROBOT, HERD)
+    farm.opened(T0)
+    assert log(farm, "astronaut") == []   # it had no time to say anything yet
+    farm.received(T0, cow(245, 3017, "DINA 1"))
+    farm.tasks(T0 + 100)
+    farm.tasks(T0 + 200, 1)
+    farm.answer(T0 + 200, 0, b"no such file", 1)
+    farm.tasks(T0 + 300, 1)
+    assert log(farm, "astronaut") == [("online",), ("identified", "astronaut", ("3017", "245"))]
+    assert log(farm, "dairyplan") == [("offline", "unreachable")]
+    # the same trouble again is no news, another one is; then the herd is there
+    t, herd = T0 + 3_600_000, dpdairy([{"number": 3017, "name": "DINA 1", "responder": 245}])
+    for status, body in ((0, b"no such file"), (0, b"no administrator"), (200, b"nothing"), (200, herd), (200, herd)):
+        farm.tasks(t, 1)
+        farm.answer(t, status, body, 1)
+        farm.tasks(t + 100, 1)
+        t += 3_600_000
+    entries = farm.get("/api/sources/dairyplan/log")["entries"]
+    assert [(e["kind"], e["message"]) for e in entries][:2] == [("offline", "no such file"), ("offline", "no administrator")]
+    assert log(farm, "dairyplan")[2:] == [("online",), ("failed", "animals", "unexpected"), ("read", "animals", 1)], log(farm, "dairyplan")
+    assert log(farm, "dairyplan", after=entries[-2]["seq"]) == [("read", "animals", 1)]
+    # silent, and back: one of each
+    farm.tasks(t)
+    farm.tasks(t + 1000)
+    farm.received(t + 2000, cow(245, 3017, "DINA 1"))
+    farm.tasks(t + 2000)
+    assert log(farm, "astronaut")[2:] == [("offline", "unreachable"), ("online",), ("identified", "astronaut", ("3017", "245"))], log(farm, "astronaut")
+
+
+def test_a_log_keeps_its_troubles():
+    """Cows do not push out why the source was away."""
+    farm = Bench(ROBOT, keepLog=10)
+    farm.opened(T0)
+    for i in range(50):
+        farm.received(T0 + i * 1000, cow(1000 + i, i + 1, f"COW {i}"))
+        farm.tasks(T0 + i * 1000)
+    kept = log(farm, "astronaut")
+    assert len(kept) == 10 and kept[0] == ("online",) and kept[-1][-1] == ("50", "1049"), kept
+    none = Bench(ROBOT, keepLog=0)
+    status = ctypes.c_int32()
+    taken(lib().agrigate_call(none.farm, b"GET", b"/api/sources/astronaut/log", b"", ctypes.byref(status)))
+    assert status.value == 404
+
+
 def test_what_is_not_there():
     farm = Bench(ROBOT)
     for method, path, status in (("GET", "/api/machine", 404), ("GET", "/api/machines/x", 404), ("DELETE", "/api/machines", 404), ("GET", "/", 404), ("GET", "", 404),

@@ -17,6 +17,7 @@
     {"id": "add_machine", "demo": "setup=done", "steps": "settings > add > manure robot > the second one > name 'Barn 2', PIN 4321 > test > done > home lists both"},
     {"id": "farm_overview", "demo": "setup=done farm=on", "steps": "home lists the manure robot, three milking robots and the herd > robot 3 shows its alarm > back"},
     {"id": "herd_search", "demo": "setup=done farm=on", "steps": "home > animals > search 'Bertha' > one animal > its page > back, still searched"},
-    {"id": "logbook", "demo": "setup=done", "steps": "dry run of route A > settings > the logbook shows it > clear > empty"}
+    {"id": "logbook", "demo": "setup=done", "steps": "dry run of route A > settings > the logbook shows it > clear > empty"},
+    {"id": "connection_log", "demo": "setup=done farm=on", "steps": "settings > the farm server > logbook > search 'Bertha' > the row of her > her page > back, still searched"}
   ]
 }

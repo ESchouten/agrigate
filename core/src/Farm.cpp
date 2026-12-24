@@ -104,6 +104,7 @@ std::unique_ptr<Farm> Farm::open(const std::string& text, std::string& error) {
     for (const auto& route : s["routes"].members()) own.routes[route.first] = route.second.str();
     if (s["memory"].isObject()) own.memory = s["memory"].dump();
     own.language = settings["language"].str();
+    own.keepLog = (size_t)std::max(0.0, settings["keepLog"].num((double)own.keepLog));
     const Json& only = s["read"];
     for (What w : (*driver)->reads) own.read[w] = only.isNull();
     for (const Json& word : only.items()) {
@@ -194,8 +195,10 @@ void Farm::tell() {
 
 void Farm::collect(Source& source) {
   if (source.places.told.empty()) return;
+  source.look();   // that it is there comes before what it told
   const std::vector<View> machines = view();
   for (const Happening& h : std::exchange(source.places.told, {})) {
+    source.log.happened(h);
     const auto at = std::find_if(machines.begin(), machines.end(), [&](const View& v) {
       return std::any_of(v.parts.begin(), v.parts.end(), [&](const Part& p) { return p.source == &source && p.id() == h.machine; });
     });
@@ -370,6 +373,26 @@ Json Farm::sourceJson(const Source& s) {
                        {"address", known(s.settings.address)}, {"online", s.online()}, {"error", error}, {"message", message}, {"reads", reads}});
 }
 
+Answer Farm::log(const Source& s, int64_t after) const {
+  const std::vector<View> machines = view();
+  Json all = Json::array();
+  for (const SourceLog::Entry& e : s.log.entries()) {
+    if (e.seq <= after) continue;
+    Json machine, j;
+    if (e.event)
+      for (const View& v : machines)
+        if (std::any_of(v.parts.begin(), v.parts.end(), [&](const Part& p) { return p.source == &s && p.id() == e.event->machine; })) machine = v.json();
+    if (e.event) j = eventJson({e.seq, *e.event, std::move(machine)});
+    else j = Json::object({{"seq", e.seq}, {"time", timeJson(e.time)}, {"kind", e.kind}, {"machine", Json()}, {"animal", Json()}, {"state", Json()}, {"alarm", Json()}});
+    j.set("what", known(e.what));
+    j.set("count", e.count);
+    j.set("error", known(e.error));
+    j.set("message", known(e.message));
+    all.add(std::move(j));
+  }
+  return {200, Json::object({{"entries", std::move(all)}, {"last", s.log.last()}})};
+}
+
 Json Farm::sourcesJson() const {
   Json all = Json::array();
   for (const auto& s : sources_) all.add(sourceJson(*s));
@@ -509,6 +532,24 @@ Farm::Question Farm::question(const std::string& method, const std::string& targ
     tell();
     return whenRead();
   }
+  if (get && what == "sources" && then == "log") {
+    const Source* s = source(key);
+    if (!s || !s->log.kept()) return at(refuse(404, "notFound", s ? "no log is kept here" : "no source '" + key + "'"));
+    return {[this, s, after = *after](bool late) { return late || s->log.last() > after ? std::optional<Answer>(log(*s, after)) : std::nullopt; }, in(waitMs)};
+  }
+  if (get && what == "sources" && (then + "/").rfind("sources/", 0) == 0) {
+    Source* s = source(key);
+    if (!s) return at(refuse(404, "notFound", "no source '" + key + "'"));
+    size_t rest = 0;   // of the target, after /api/sources/{source}/
+    for (int i = 0; i < 4; i++) rest = target.find('/', rest) + 1;
+    const auto c = std::make_shared<Command>();
+    c->method = method;
+    c->what = target.substr(rest);
+    c->waitMs = waitMs;
+    s->there(c);
+    tell();
+    return shown(c);
+  }
   if (post && what == "sources" && then == "setup") {
     Source* s = source(key);
     return s ? setUp(*s, Json::parse(body)) : at(refuse(404, "notFound", "no source '" + key + "'"));
@@ -522,6 +563,15 @@ Farm::Question Farm::changed(int64_t waitMs, const std::string& tag, std::functi
     if (!late && !tag.empty() && a.status == 200 && a.body["tag"].str() == tag) return std::nullopt;
     return a;
   }, in(waitMs)};
+}
+
+/** What a source answers in time by itself. */
+Farm::Question Farm::shown(const std::shared_ptr<Command>& c) const {
+  return {[this, c](bool late) -> std::optional<Answer> {
+    if (c->status) return Answer{c->status, c->answer};
+    if (!late) return std::nullopt;
+    return stopping_ ? refuse(503, "closed", "the farm is closed") : refuse(502, "unreachable", "no answer in time");
+  }, in(c->waitMs + kSlackMs)};
 }
 
 Farm::Question Farm::command(const std::string& machine, const std::string& method, const std::string& what, const std::string& tag, int64_t waitMs) {
@@ -543,16 +593,15 @@ Farm::Question Farm::command(const std::string& machine, const std::string& meth
   s.command(c);
   collect(s);
   tell();
-  // what is only shown is answered in time by the source; a command that takes longer goes on
-  return {[this, c, id, get](bool late) -> std::optional<Answer> {
+  if (get) return shown(c);
+  return {[this, c, id](bool late) -> std::optional<Answer> {   // one that takes longer goes on
     if (!c->status && !late) return std::nullopt;
-    if (c->status >= (get ? 200 : 300)) return Answer{c->status, c->answer};
-    if (get) return stopping_ ? refuse(503, "closed", "the farm is closed") : refuse(502, "unreachable", "no answer in time");
+    if (c->status >= 300) return Answer{c->status, c->answer};
     Json answer = Json::object({{"done", c->answer["done"]}});
     const std::vector<View> after = view();
     if (const View* now = named(after, id)) answer.set("machine", tagged(machineJson(*now)));
     return Answer{c->status ? c->status : 202, answer};
-  }, in(c->waitMs + (get ? kSlackMs : 0))};
+  }, in(c->waitMs)};
 }
 
 Answer Farm::events(int64_t after) const {

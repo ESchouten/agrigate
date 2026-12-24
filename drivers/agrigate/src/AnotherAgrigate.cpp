@@ -31,6 +31,10 @@ class AnotherAgrigate : public HttpSource {
     if (keys_.size() == 1) pass(c, kAnswerMs);
   }
 
+  void there(const std::shared_ptr<Command>& c) override {
+    aside(request("GET", "/api/" + c->what, "", (int)c->waitMs + kAnswerMs), [this, c](int status, const std::string& body) { handOn(*c, status, body); });
+  }
+
  private:
   void login() override {
     if (!settings.password.empty()) headers["Authorization"] = "Bearer " + settings.password;
@@ -153,17 +157,23 @@ class AnotherAgrigate : public HttpSource {
         keys_.pop_front();
         if (!keys_.empty()) pass(keys_.front(), kAnswerMs);
       }
-      bool json;
-      const Json answer = Json::parse(body, &json);
-      if (!status) return c->refuse(502, "unreachable", "no answer from " + settings.address + ": " + body);
-      if (!json) return c->refuse(502, "unexpected", c->method + " " + c->what + ": HTTP " + std::to_string(status));
-      if (status == 401) return c->refuse(502, "loginRejected", answer["message"].str());
-      const Json& after = answer["machine"];
+      if (!handOn(*c, status, body)) return;
+      const Json& after = c->answer["machine"];
       for (Machine& m : machines)
         if (m.id == after["id"].str()) m = called(machine(after));
       if (!isKey(*c)) told_++;
-      c->answered(status, answer);
     });
+  }
+
+  /** Hands on what came back; false when it was no answer of an Agrigate that lets this one in. */
+  bool handOn(Command& c, int status, const std::string& body) const {
+    bool json;
+    const Json answer = Json::parse(body, &json);
+    if (!status) c.refuse(502, "unreachable", "no answer from " + settings.address + ": " + body);
+    else if (!json) c.refuse(502, "unexpected", c.method + " " + c.what + ": HTTP " + std::to_string(status));
+    else if (status == 401) c.refuse(502, "loginRejected", answer["message"].str());
+    else c.answered(status, answer);
+    return status && json && status != 401;
   }
 
   bool followed_ = false;   // from event last_ on

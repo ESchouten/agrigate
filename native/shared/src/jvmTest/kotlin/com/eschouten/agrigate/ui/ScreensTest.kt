@@ -4,6 +4,7 @@ package com.eschouten.agrigate.ui
 import com.eschouten.agrigate.app.ANOTHER
 import com.eschouten.agrigate.app.AppSettings
 import com.eschouten.agrigate.app.AppStart
+import com.eschouten.agrigate.app.Connection
 import com.eschouten.agrigate.app.FarmApp
 import com.eschouten.agrigate.app.MemoryStore
 import com.eschouten.agrigate.app.ROBOT
@@ -294,6 +295,45 @@ class ScreensTest {
     withTimeout(10_000) { shell.app.state.first { it.settings.same.isEmpty() } }
   }
 
+  /** What became of a connection: every animal, every read and every fault, the newest first. */
+  @Test fun theLogOfAConnection() = start("setup=done farm=on") {
+    page("home") { has("machine-server.101") }.press("home-settings")
+    page("settings").row("row-connection-server").press()
+    page("connection").row("row-log").press()
+    val log = page("source-log") { rows.size > 5 }
+    assertEquals("Log of T4C", log.title)
+    val now = log.rows.first()
+    assertEquals("104 Bertha 12", now.title)
+    assertTrue("Robot 1" in now.subtitle && "responder 2100" in now.subtitle, now.subtitle)
+    assertEquals(listOf(Tone.Ok, Tone.Error), log.rows.filter { it.title in listOf("Connected", "Not connected") }.take(2).map { it.tone })
+    assertTrue(log.rows.any { it.subtitle.startsWith("Read 20 animals") })
+    log.type("field-search", "10.4 no answer")
+    assertEquals("Not connected", page("source-log") { rows.size == 1 }.rows.single().title)
+    page("source-log").type("field-search", "nobody")
+    page("source-log") { blocks.any { it is Empty && it.testId == "source-log-none" } }.type("field-search", "")
+    page("source-log") { rows.size > 5 }.rows.first().press()
+    assertEquals("Bertha 12", page("animal").title.substringAfter(' '))
+    repeat(2) { shell.back() }
+    page("connection")
+    repeat(2) { shell.back() }
+    page("home").row("machine-server.103").press()
+    page("machine").blocks.filterIsInstance<Rows>().first { it.title == "Recently" }.action!!.tap()
+    page("source-log") { rows.size > 5 }
+  }
+
+  /** Another Agrigate keeps the logs of its own connections; and it is one itself. */
+  @Test fun aLogInTheBarn() = start("setup=done") {
+    page("home") { has("route-A") }.press("home-settings")
+    shell.app.change { it.copy(connections = listOf(Connection("barn", ANOTHER, "barn.local", name = "Barn"))) }
+    page("settings") { has("row-connection-barn") }.row("row-connection-barn").press()
+    page("connection").row("row-test").press()
+    page("connection").row("row-log").press()
+    page("source-log") { has("row-source-robot") }.row("row-source-robot").press()
+    assertEquals("Connected", page("source-log") { rows.isNotEmpty() && title == "Log of Demo" }.rows.single().title)
+    shell.back()
+    assertEquals("Log of Barn", page("source-log") { has("row-source-robot") }.title)
+  }
+
   /** The web page has only its computer's farm, and that computer's access code. */
   @Test fun theWebPage() = start("setup=done", Platform.Web) {
     val home = page("home") { has("route-A") }
@@ -301,6 +341,8 @@ class ScreensTest {
     home.press("home-settings")
     val settings = page("settings")
     assertTrue(settings.has("row-code") && !settings.has("row-add"))
+    settings.row("row-source-robot").press()   // what became of that computer's connections
+    page("source-log")
   }
 
   @Test fun aComputerThatShares() = start("setup=done", Platform.Desktop) {
@@ -402,6 +444,20 @@ class ScreensTest {
     dialog<TextDialog>().saved("\\\\.\\USBPcap1")
     page("connection") { row("row-found").let { it.on == false && it.subtitle == "\\\\.\\USBPcap1" } }.row("row-found").flip!!(true)
     page("connection") { row("row-found").on == true }
+  }
+
+  /** The real gate's telegrams, as they come by on its cable. */
+  @Test fun theLogOfTheGate() = parlour(administrator = true) {
+    page("connect-here").row("here-dairyplan").flip!!(false)
+    page("connect-here") { row("here-dairyplan").on == false }.press("connect-later")
+    page("connect-background").press("connect-done")
+    page("home").press("home-settings")
+    page("settings").row("row-connection-${shell.app.state.value.settings.connections.single().id}").press()
+    page("connection").row("row-log").press()
+    val log = page("source-log") { rows.size == 4 }
+    assertEquals(listOf("55", "43", "245", "Connected"), log.rows.map { it.title })
+    assertEquals("Identified · Selection gate 1:4 · responder 55", log.rows.first().subtitle)
+    assertTrue(log.rows.first().value.matches(Regex("\\d\\d:\\d\\d:\\d\\d")))
   }
 
   /** Anything on the network can be read by another computer as well: this one goes on only when that is said. */

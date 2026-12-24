@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -303,6 +304,21 @@ class ScenarioTest {
     waitFor("logbook-empty")
   }
 
+  @Test fun connection_log() = scenario("setup=done farm=on") {
+    tap("home-settings")
+    tapInList("row-connection-server")
+    tapInList("row-log")
+    waitFor("source-log")
+    waitUntilAtLeastOneExists(hasText(tr.notConnected), WAIT)
+    type("field-search", "Bertha")
+    waitUntilDoesNotExist(hasText(tr.notConnected), WAIT)
+    onAllNodes(hasText("Bertha", substring = true) and hasClickAction()).onLast().performClick()
+    waitFor("animal")
+    tap("back")
+    waitGone("animal")
+    waitUntilDoesNotExist(hasText(tr.notConnected), WAIT)
+  }
+
   // ---- pictures of the screens, in both languages ----
 
   private fun ComposeUiTest.shot(name: String, language: String) {
@@ -383,6 +399,12 @@ class ScenarioTest {
       tapInList("row-connection-robot")
       waitFor("connection")
       shot("14-connection", l)
+      tap("back")
+      waitGone("connection")
+      tapInList("row-connection-server")
+      tapInList("row-log")
+      waitFor("source-log")
+      shot("15-connection-log", l)
     }
   }
 

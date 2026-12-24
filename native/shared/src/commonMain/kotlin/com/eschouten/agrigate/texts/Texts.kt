@@ -296,6 +296,26 @@ class Tr(val code: String) {
     "Gestarte routes, proefruns en fouten komen hier, ook die via de widget.",
     "Started routes, dry runs and errors show up here, also those from the widget.",
   )
+  // of one connection
+  fun logbookOf(connection: String): String = t("Logboek $connection", "Log of $connection")
+  fun sourceLogHelp(animals: Boolean): String =
+    if (animals) t("Herkende dieren, gelezen gegevens en storingen", "Animals identified, data read and faults") else t("Statussen en storingen", "States and faults")
+  val sourceLogEmpty: String get() = t("Wat deze verbinding vertelt en wat er misgaat komt hier.", "What this connection tells and what goes wrong show up here.")
+  fun sourceLogKept(app: String): String = t("Hooguit de laatste 500 regels. Het logboek begint opnieuw als $app opnieuw start.", "At most the last 500 entries. The log starts anew when $app restarts.")
+  val searchLog: String get() = t("Zoek een dier of een storing", "Search for an animal or a fault")
+  val nothingFound: String get() = t("Niets gevonden", "Nothing found")
+  val noLogThere: String get() = t(
+    "Daar wordt geen logboek van bijgehouden. Misschien moet Agrigate daar worden bijgewerkt.",
+    "No log of it is kept there. Agrigate may have to be updated there.",
+  )
+  val connectionsThere: String get() = t("Verbindingen daar", "Connections there")
+  val online: String get() = t("Verbonden", "Connected")
+  val loginRejected: String get() = t("Inloggen geweigerd", "Login rejected")
+  val wasRead: String get() = t("Gelezen", "Read")
+  fun wasRead(n: Int, animals: Boolean): String = if (animals) t("${herdOf(n)} gelezen", "Read ${herdOf(n)}") else t(if (n == 1) "1 machine gelezen" else "$n machines gelezen", if (n == 1) "Read 1 machine" else "Read $n machines")
+  val notRead: String get() = t("Niet gelezen", "Not read")
+  val remark: String get() = t("Opmerking", "Note")
+  val notInHerd: String get() = t("niet in de veestapel", "not in the herd")
   val viaWidget: String get() = t("via widget", "via widget")
   // ---- control screen ---------------------------------------------------------------
   val manualRoutes: String get() = t("Handmatige routes", "Manual routes")
@@ -569,7 +589,7 @@ class Tr(val code: String) {
     EventKind.Refused -> t("Geweigerd", "Refused")
     EventKind.State -> t("Status gewijzigd", "Status changed")
     EventKind.Alarm -> "Alarm"
-    EventKind.Unknown -> ""
+    else -> ""
   }
 
   // ---- the herd, in the API's words ----------------------------------------------------
