@@ -57,7 +57,7 @@ class WidgetBridgeTest {
 
   @Test fun aSecondTapWhileOneRunsDoesNothing() = runBlocking {
     val host = DemoHost(Platform.Android)
-    store.putString("w.robots", """[{"uid":"robot","name":"Barn","routes":[{"l":"A","t":"Feed alley"}],"planning":true}]""")
+    store.putString("w.robots", """[{"uid":"robot","name":"Barn","routes":[{"l":"A","t":"Feed alley"}],"schedule":true}]""")
     store.putString("w.busy.robot", "${System.currentTimeMillis()}")
     store.putString("w.status.robot", "08:00  Schedule off: connecting...")
     assertEquals("Schedule off: connecting...", WidgetBridge.bar(store, "robot").status)
@@ -118,15 +118,15 @@ class WidgetBridgeTest {
     known("")
     store.putString("w.status.r1", "08:12  Voergang started")
     assertEquals("08:12  Voergang started" to null, WidgetBridge.bar(store, "r1").let { it.status to it.scheduleOn })
-    known(""","planning":true,"next":"21:00"""")
+    known(""","schedule":true,"next":"21:00"""")
     assertEquals("Schedule on · next 21:00" to true, WidgetBridge.bar(store, "r1").let { it.status to it.scheduleOn })
-    known(""","planning":false""")
+    known(""","schedule":false""")
     assertEquals("Schedule off", WidgetBridge.bar(store, "r1").status)
   }
 
   @Test fun theNextRunIsDroppedOnceItHasPassed() {
     val nine = 1_794_517_200_000L
-    known(""","planning":true,"next":"21:00","nextAt":$nine""")
+    known(""","schedule":true,"next":"21:00","nextAt":$nine""")
     var bar = WidgetBridge.bar(store, "r1", nine - 60_000)
     assertEquals("Schedule on · next 21:00" to nine, bar.status to bar.changesAt)   // the widgets redraw then
     bar = WidgetBridge.bar(store, "r1", nine)

@@ -1,4 +1,4 @@
-package com.eschouten.agrigate.clean
+package com.eschouten.agrigate
 
 import android.Manifest
 import android.content.Intent

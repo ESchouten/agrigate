@@ -47,7 +47,7 @@ everything about one make; the program around the core only carries the bytes.
 | `firmware/` | The manure robot's buttons (PlatformIO) |
 | `python/` | The Python library and the command line `agrigate`, for scripts |
 | `docs/` | The guides, and `install/`, the buttons' browser installer |
-| `tools/` | Build secrets, and the last version of Agrigate Farm, which the app replaced |
+| `tools/` | Build secrets |
 
 ## Build
 

@@ -1,6 +1,6 @@
 // The Android process: one app, which the screens and the home-screen widgets share.
 // The package keeps the name it had: placed widgets and shortcuts are known by it.
-package com.eschouten.agrigate.clean
+package com.eschouten.agrigate
 
 import android.app.Application
 import com.eschouten.agrigate.app.AndroidPlatform

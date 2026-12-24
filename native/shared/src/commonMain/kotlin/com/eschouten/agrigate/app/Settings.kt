@@ -10,12 +10,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -145,84 +140,11 @@ data class AppSettings(
     fun newCode() = Random.nextInt(100_000, 1_000_000).toString()
 
     fun load(store: Store): AppSettings {
-      val saved = store.getString(KEY)?.let { runCatching { decoded(it) }.getOrNull() }
-        ?: return before(store)?.also { it.save(store) } ?: AppSettings()
+      val saved = store.getString(KEY)?.let { runCatching { json.decodeFromString<AppSettings>(it) }.getOrNull() } ?: return AppSettings()
       return saved.copy(
         connections = saved.connections.map { it.copy(password = store.getSecret(secret(it.id)).orEmpty()) }, code = store.getSecret(CODE).orEmpty(),
         homeAssistant = saved.homeAssistant.copy(password = store.getSecret(HOME_ASSISTANT).orEmpty()),
       )
-    }
-
-    /** Up to 2.0.274 the port was kept as "port". */
-    private fun decoded(text: String): AppSettings {
-      val kept = json.parseToJsonElement(text).jsonObject
-      val settings = json.decodeFromJsonElement<AppSettings>(kept)
-      return kept["port"]?.let { settings.copy(port = it.jsonPrimitive.int).from8080() } ?: settings
-    }
-
-    /** Up to 2.0.274 a computer shared its farm at 8080, unless it was told otherwise. Now that is [PORT]: here, and at
-     *  the computers this app knows. Once, so that who wants 8080 can still choose it. */
-    private fun AppSettings.from8080() = copy(
-      port = if (port == 8080) PORT else port,
-      connections = connections.map { if (it.driver == ANOTHER) it.copy(address = it.address.replace(Regex(":8080/?$"), ":$PORT")) else it },
-    )
-
-    /** What Agrigate Clean kept (up to 1.6), a list of robots and flags of their own. */
-    private fun before(store: Store): AppSettings? {
-      val robots = store.getString("robots")?.let { runCatching { json.decodeFromString<List<OldRobot>>(it) }.getOrNull() } ?: return null
-      val known = robots.filter { it.robotId != null || it.via.isNotEmpty() }
-      val connections = known.map { it.connection(store.getSecret(secret(it.uid)).orEmpty()) }
-      val active = store.getString("activeRobot")
-      return AppSettings(
-        connections = connections.sortedByDescending { it.id == active },
-        onboarded = store.getString("onboarded") == "true",
-        widgetTipSeen = store.getString("widgetTipSeen") == "true",
-        language = store.getString("language").orEmpty(),
-        serving = store.getString("api.on") == "true",
-        port = store.getString("api.port")?.toIntOrNull() ?: PORT,
-        code = connections.maxByOrNull { it.id == active }?.password.orEmpty().ifEmpty { newCode() },   // who knew the robot's PIN gets in as before
-      ).from8080()
-    }
-  }
-}
-
-@Serializable
-private data class OldRobot(
-  val uid: String = "", val robotId: String? = null, val link: String = "", val robotName: String = "", val label: String = "", val via: String = "",
-  val routes: String = "ABCD", val routeNames: Map<String, String> = emptyMap(), val routeParts: Map<String, String> = emptyMap(),
-  val extra: Map<String, String> = emptyMap(), val snapshot: Snapshot? = null,
-) {
-  @Serializable data class Snapshot(val at: Long = 0, @SerialName("planning") val schedule: Boolean? = null, @SerialName("nextRide") val nextRun: String = "", val batteryMv: Int? = null)
-
-  fun connection(password: String) = Connection(
-    id = uid, driver = if (via.isEmpty()) ROBOT else ANOTHER, address = via.replace("agrigate-clean", "agrigate").ifEmpty { robotId.orEmpty() }, password = password,
-    name = label.trim().ifEmpty { robotName }, routes = routeNames, hidden = ROUTES.filter { it !in routes }.toSet(),
-    device = if (via.isEmpty()) Device(robotName, when (link) { "ble-serial" -> "ble"; "bt-serial" -> "classic"; else -> "" }) else null,
-    memory = if (via.isEmpty()) memory() else null,
-  )
-
-  /** As the driver keeps it now (drivers/discovery/src/Discovery.cpp, remember()). */
-  private fun memory(): JsonObject {
-    val kept = extra["memory"]?.let { runCatching { json.parseToJsonElement(it) as JsonObject }.getOrNull() }.orEmpty()
-    return buildJsonObject {
-      putJsonObject("lasting") {
-        put("images", kept["image"] ?: JsonPrimitive(extra["imageVersion"]))
-        putJsonObject("runs") { routeParts.forEach { (route, runs) -> put(route, runs) } }
-      }
-      kept["owedPlanning"]?.let { schedule ->
-        putJsonObject("owed") {
-          put("schedule", schedule)
-          put("at", kept["owedAt"] ?: JsonPrimitive(0))
-        }
-      }
-      snapshot?.let { s ->
-        putJsonObject("seen") {
-          put("schedule", s.schedule)
-          put("nextRun", s.nextRun)
-          put("batteryVolt", s.batteryMv?.let { it / 1000.0 })
-          put("at", s.at)
-        }
-      }
     }
   }
 }

@@ -55,7 +55,7 @@ compose.desktop {
       // the app icon (from the iOS/Android icon), per system
       macOS {
         iconFile.set(project.file("icons/icon.icns"))
-        bundleID = "com.eschouten.agrigate.clean.desktop"
+        bundleID = "com.eschouten.agrigate.desktop"
         // macOS stops an app that uses Bluetooth without saying why (BLE and classic alike)
         infoPlist {
           extraKeysRawXml = """
@@ -90,7 +90,7 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(we
 // The installer that keeps the app up to date (Velopack; needs the .NET SDK for its vpk tool),
 // on Windows and macOS, in build/velopack: the installer (.exe / .pkg), the full package and its
 // feed releases.<channel>.json, which a release signs (firmware/sign_release.py --feed) for
-// app/DesktopUpdates. Its id is that of Agrigate Clean, which updates into this. Linux: packageDeb, updated through apt.
+// app/DesktopUpdates. Linux: packageDeb, updated through apt.
 val vpkTool by tasks.registering(Exec::class) {   // the version core/CMakeLists.txt links
   onlyIf { velopackOs }
   commandLine("dotnet", "tool", "update", "-g", "vpk", "--version", "1.2.161", "--allow-downgrade")
@@ -107,7 +107,7 @@ val velopack by tasks.registering(Exec::class) {
     listOf("vpk", "vpk.exe").map { File(tools, it) }.firstOrNull { it.exists() }?.let { executable = it.path }
   }
   commandLine(
-    "vpk", "pack", "--packId", "AgrigateClean", "--packTitle", "Agrigate",
+    "vpk", "pack", "--packId", "Agrigate", "--packTitle", "Agrigate",
     "--packVersion", rootProject.extra["appVersion"] as String, "--packDir", dir.path, "--mainExe", exe,
     "--delta", "None", "--outputDir", out.path, "--yes",
   )

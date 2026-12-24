@@ -7,7 +7,7 @@
 //   tile  one route of one robot, plus its last result
 //
 // Kept in the app's store (iOS: the App Group, so the widget extension reads it too):
-//   w.robots          JSON [{uid, name, routes: [{l: "A", t: "Voergang"}], planning, next, nextAt}]
+//   w.robots          JSON [{uid, name, routes: [{l: "A", t: "Voergang"}], schedule, next, nextAt}]
 //   w.status.<uid>    last result line for that robot ("07:18  Voergang gestart")
 //   w.route.<uid>.<A> last result for that route, short ("Gestart 07:18")
 //   w.busy.<uid>      when a widget tap for that robot started (epoch ms): a second tap does nothing
@@ -22,7 +22,6 @@ import com.eschouten.agrigate.texts.tr
 import com.eschouten.agrigate.ui.APP_NAME
 import com.eschouten.agrigate.ui.Fmt
 import kotlin.time.Clock
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable data class WidgetRoute(val l: String, val t: String)
@@ -32,7 +31,7 @@ import kotlinx.serialization.Serializable
   val uid: String,
   val name: String,
   val routes: List<WidgetRoute>,
-  @SerialName("planning") val schedule: Boolean? = null,
+  val schedule: Boolean? = null,
   val next: String = "",
   val nextAt: Long? = null,
 ) {

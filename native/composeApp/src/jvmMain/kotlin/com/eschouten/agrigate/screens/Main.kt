@@ -39,7 +39,6 @@ import androidx.compose.ui.window.rememberWindowState
 import com.eschouten.agrigate.AppVersion
 import com.eschouten.agrigate.api.homeAssistant
 import com.eschouten.agrigate.api.share
-import com.eschouten.agrigate.app.AgrigateFarm
 import com.eschouten.agrigate.app.AppStart
 import com.eschouten.agrigate.app.DesktopUpdates
 import com.eschouten.agrigate.app.FarmApp
@@ -89,7 +88,6 @@ fun main(args: Array<String>) {
   if (demo == null && !OneApp.first(FileStore.FOLDER, showing.value) { showing.value = true }) return
   if (ThisComputer.program != null) logTo(File(FileStore.FOLDER, "agrigate.log"))
   val store = FileStore()
-  if (demo == null) AgrigateFarm.moveIn(store)
   val shell = Shell(AppStart.app(DeviceHost(Platform.Desktop, Simulator.wanted() ?: DeviceRadio, ThisComputer), store, demo))
   val settings = shell.app.state.value.settings
   if (!settings.alwaysOn) showing.value = true

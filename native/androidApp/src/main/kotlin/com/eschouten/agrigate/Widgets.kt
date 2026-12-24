@@ -1,7 +1,7 @@
 // Home-screen widgets: routes A-D of a robot, and one route as a tile. What they show and
 // what a tap does come from the shared module (app/WidgetBridge.kt); this file only draws
 // RemoteViews and runs the tap in the background.
-package com.eschouten.agrigate.clean
+package com.eschouten.agrigate
 
 import android.app.Activity
 import android.Manifest
@@ -110,7 +110,7 @@ object WidgetViews {
 
   /** A tap for [WidgetTapReceiver]: a "route", or the schedule switched "on" (true/false). */
   private fun tap(c: Context, code: Int, robotUid: String?, what: Intent.() -> Unit): PendingIntent {
-    val i = Intent(c, WidgetTapReceiver::class.java).setAction("com.eschouten.agrigate.clean.TAP").putExtra("robot", robotUid).apply(what)
+    val i = Intent(c, WidgetTapReceiver::class.java).setAction("com.eschouten.agrigate.TAP").putExtra("robot", robotUid).apply(what)
     return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   }
 }
