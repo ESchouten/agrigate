@@ -1,7 +1,7 @@
 // The app without its screens, for a computer that has none: the farm of a settings file, with the API and the web page.
 //   Agrigate serve farm.json
 // The settings are those of core/agrigate.h, with
-//   "port": 8080     where the web page and the API are
+//   "port": 8099     where the web page and the API are
 //   "homeAssistant": {"address": "homeassistant.local", "user": "", "password": ""}   shows the machines there
 //   "token": ""      what lets others in; without one only this computer's own programs are answered
 // What the sources give to keep is in farm.kept.json next to it.
@@ -56,7 +56,7 @@ class Serve(settings: JsonObject, private val kept: Store, radio: Radio = Device
     ))
     farm = CoreFarm(whole.toString(), connections, radio, ThisComputer) { kept.putString(it.id, json.encodeToString(it)) }
     server = try {
-      ApiServer(settings["port"]?.jsonPrimitive?.int ?: 8080, settings.word("token"), call = farm::call)
+      ApiServer(settings["port"]?.jsonPrimitive?.int ?: AppSettings.PORT, settings.word("token"), call = farm::call)
     } catch (e: Exception) {
       runBlocking { farm.close() }
       throw e

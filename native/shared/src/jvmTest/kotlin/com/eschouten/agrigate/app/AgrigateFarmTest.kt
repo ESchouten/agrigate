@@ -42,7 +42,7 @@ class AgrigateFarmTest {
   /** What this app had stays, also how others reach it; without an access code only this computer did. */
   @Test fun nextToWhatIsThere() {
     val robot = Connection("robot", address = "00:12:FF:51:4D:00", password = "4321")
-    val shared = AppSettings(listOf(robot), onboarded = true, serving = true, code = "246810")
+    val shared = AppSettings(listOf(robot), onboarded = true, serving = true, port = 8080, code = "246810")
     val farm = """{"sources": [{"driver": "discovery", "address": "00:12:FF:51:4D:00"}, {"driver": "dairyplan"}]}"""
     val s = movedIn(farm, shared)
     assertEquals(listOf("discovery" to "4321", "dairyplan" to ""), s.connections.map { it.driver to it.password })

@@ -100,7 +100,7 @@ private fun Shell.where(s: FarmState, c: Connection): String = when {
 private fun Shell.askText(title: String, value: String, kind: Field.Kind = Field.Kind.Text, hint: String = "", help: String = "", saved: (String) -> Unit) =
   ask(TextDialog(title, Field("dialog", title, value, kind, hint, help), tr.save, tr.cancel) { saved(it.trim()) })
 
-private fun Shell.askPort(s: FarmState) = askText(tr.apiPort, "${s.settings.port}", Field.Kind.Pin, "8080", tr.apiPortHelp) { text ->
+private fun Shell.askPort(s: FarmState) = askText(tr.apiPort, "${s.settings.port}", Field.Kind.Pin, "${AppSettings.PORT}", tr.apiPortHelp) { text ->
   text.toIntOrNull()?.takeIf { it in 1024..65535 }?.let { port -> change { it.copy(port = port) } } ?: say(tr.apiPortHelp)
 }
 

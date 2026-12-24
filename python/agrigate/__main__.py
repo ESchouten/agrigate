@@ -21,7 +21,7 @@ A SOURCE is a driver and its address, or a farm that is read elsewhere:
     t4c://reader@192.168.1.10                        or asks the password of a user of that server
     astronaut://10.4.1.101                           a milking robot itself
     vc3  dairyplan  dairyplan:D:\\Stal                on this computer itself; its folder, if it is not found
-    http://192.168.1.5:8080                          an Agrigate elsewhere (token: --token or AGRIGATE_TOKEN)
+    http://192.168.1.5:8099                          an Agrigate elsewhere (token: --token or AGRIGATE_TOKEN)
     farm.json                                        the settings of a farm (docs/farm.md)
 Several sources are one farm: `agrigate follow vc3 dairyplan` names the cows at the gate from the herd.
 A PIN, password or key can also come from AGRIGATE_PASSWORD.

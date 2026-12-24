@@ -174,8 +174,8 @@ jobs:
             apt-get install -y curl /deb/*.deb > /dev/null
             echo "{\"sources\": [{\"driver\": \"discovery\", \"address\": \"00:12:FF:51:4D:00\"}]}" > farm.json
             /opt/agrigate/bin/Agrigate serve farm.json &
-            curl -fsS --retry 30 --retry-delay 1 --retry-connrefused localhost:8080/api/machines
-            curl -fsS localhost:8080 | grep "<title>Agrigate"
+            curl -fsS --retry 30 --retry-delay 1 --retry-connrefused localhost:8099/api/machines
+            curl -fsS localhost:8099 | grep "<title>Agrigate"
           '
 
   apps-windows:

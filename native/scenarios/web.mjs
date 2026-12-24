@@ -1,4 +1,4 @@
-// The packaged computer app shares its (demo's) farm on localhost:8080: the API (api/openapi.yaml) and,
+// The packaged computer app shares its (demo's) farm on localhost:8099: the API (api/openapi.yaml) and,
 // in a browser as large as a phone, the web page. The packaged app has a Java of its own, cut to size, and
 // carries the page along, so this finds what it lacks too. The page is the app, with the test ids of
 // scenarios.json as its elements' ids. When a step fails the page's picture is printed.
@@ -6,7 +6,7 @@
 //                      with AGRIGATE_DEMO="setup=done api=on")
 import { chromium } from 'playwright'
 
-const base = 'http://localhost:8080', code = '4321', robot = '/api/machines/robot'
+const base = 'http://localhost:8099', code = '4321', robot = '/api/machines/robot'
 let failed = false
 function say(ok, name, detail = '') {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ': ' + detail}`)

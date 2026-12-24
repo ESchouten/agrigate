@@ -60,6 +60,23 @@ class SettingsTest {
     assertEquals(s, AppSettings.load(store))   // kept in the new way
   }
 
+  /** It was shared at 8080 up to 2.0.274, by computers and to the phones that know them. */
+  @Test fun aFarmMovesFrom8080Once() {
+    fun kept(port: Int) = MemoryStore(mapOf("settings" to """{"serving":true,"port":$port,"connections":[
+      {"id":"a","driver":"agrigate","address":"agrigate-1a2b.local:8080"},{"id":"b","driver":"agrigate","address":"agrigate-3c4d.local"},
+      {"id":"c","driver":"t4c","address":"10.4.1.1:8080"}]}"""))
+    val store = kept(8080)
+    val moved = AppSettings.load(store)
+    assertEquals(8099, moved.port)
+    assertEquals(listOf("agrigate-1a2b.local:8099", "agrigate-3c4d.local", "10.4.1.1:8080"), moved.connections.map { it.address })
+    moved.copy(port = 8080).save(store, moved)
+    assertEquals(8080, AppSettings.load(store).port)   // chosen since
+    assertEquals(8090, AppSettings.load(kept(8090)).port)
+
+    val clean = AppSettings.load(MemoryStore(mapOf("robots" to """[{"uid":"a","via":"agrigate-clean-1a2b.local:8080"}]""", "api.on" to "true", "api.port" to "8080")))
+    assertEquals(8099 to "agrigate-1a2b.local:8099", clean.port to clean.connections.single().address)
+  }
+
   @Test fun aConnectionThatGoesTakesWhatItsMachinesWereAlong() {
     val farm = AppSettings(listOf(Connection("server", "t4c"), Connection("box", "astronaut"), Connection("other", "astronaut")))
       .joined("box", "server.101").joined("other", "server.10.4")
