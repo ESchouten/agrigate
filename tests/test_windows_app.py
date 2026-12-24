@@ -3,10 +3,8 @@ on GitHub:
 
     python tests/test_windows_app.py "native/composeApp/build/compose/binaries/main/app/Agrigate"
 
-Agrigate Clean as it was released last updates to the app, that has another name. Then Agrigate Farm as it was released
-last is installed, and updates itself to the app; the app takes over its settings, removes it, starts when the user
-signs in, reads a file that is in use, updates itself, and goes when it is removed.
-It installs for the user it runs as.
+It is installed, reads a file that is in use, updates itself, starts when the user signs in, shows its window when it is
+started again, and goes when it is removed. It installs for the user it runs as.
 """
 import ctypes
 import functools
@@ -24,18 +22,13 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "drivers" / "dairyplan" / "tests")]
-import last_farm
+sys.path.insert(0, str(ROOT / "drivers" / "dairyplan" / "tests"))
 from dpdairy import dpdairy
 
-RELEASES = "https://github.com/ESchouten/agrigate/releases/download/"
-CLEAN, FARM = RELEASES + "v1.6.245/agrigate-clean-1.6.245-windows.exe", RELEASES + "farm-v1.6.249/agrigate-farm-1.6.249-windows.exe"
 TMP = Path(tempfile.mkdtemp())
-LOCAL, ROAMING = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["APPDATA"])
-APP, OLD = LOCAL / "AgrigateClean", LOCAL / "AgrigateFarm"
-EXE, OLD_EXE = APP / "current" / "Agrigate.exe", OLD / "current" / "agrigate-farm.exe"
-KEPT, OLD_SETTINGS = Path.home() / ".config" / "agrigate", ROAMING / "Agrigate Farm" / "farm_server.json"
-RUN = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"
+APP = Path(os.environ["LOCALAPPDATA"]) / "Agrigate"
+EXE = APP / "current" / "Agrigate.exe"
+KEPT = Path.home() / ".config" / "agrigate"
 
 
 def wait(what, seconds=60, why=""):
@@ -83,82 +76,55 @@ def with_key(app: Path, header: Path) -> None:
     raise AssertionError("no release key in the app")
 
 
-def released(built: Path) -> str:
-    """The app as 9.0.1, in the last Agrigate Farm, and as 9.0.2: on a server here. Its address."""
+def released(built: Path) -> tuple:
+    """The app's installer as 9.0.1, and the address of a server here where 9.0.2 is released."""
     key, header = keys()
     app, site = TMP / "app", TMP / "site"
     shutil.copytree(built, app)
     with_key(app, header)
     vpk = shutil.which("vpk") or str(Path.home() / ".dotnet" / "tools" / "vpk.exe")
-    packing = [subprocess.Popen([vpk, "pack", "--packId", "AgrigateClean", "--packTitle", "Agrigate", "--packVersion", version, "--packDir", str(app), "--mainExe", EXE.name,
+    packing = [subprocess.Popen([vpk, "pack", "--packId", "Agrigate", "--packTitle", "Agrigate", "--packVersion", version, "--packDir", str(app), "--mainExe", EXE.name,
                                  "--runtime", "win-x64", "--delta", "None", "--outputDir", str(TMP / version), "--yes"]) for version in ("9.0.1", "9.0.2")]
     assert [p.wait() for p in packing] == [0, 0]
-    last_farm.pack(next((TMP / "9.0.1").glob("*Setup.exe")), "9.0.1", TMP / "farm")
-    for made, app_name, release, feed in ((TMP / "farm", "farm", "download/farm-v9.0.1", "download/farm"), (TMP / "9.0.2", "clean", "download/v9.0.2", "latest/download")):
-        for folder in (release, feed):
-            (site / folder).mkdir(parents=True, exist_ok=True)
-        shutil.copy(next(made.glob("*-full.nupkg")), site / release)
-        signed = subprocess.check_output([sys.executable, str(ROOT / "firmware" / "sign_release.py"), "--feed", str(made / "releases.win.json"), "--app", app_name, "--key", str(key)])
-        (site / feed / "releases.win.signed.json").write_bytes(signed)
+    release, latest = site / "download" / "v9.0.2", site / "latest" / "download"
+    for folder in (release, latest):
+        folder.mkdir(parents=True)
+    shutil.copy(next((TMP / "9.0.2").glob("*-full.nupkg")), release)
+    signed = subprocess.check_output([sys.executable, str(ROOT / "firmware" / "sign_release.py"), "--feed", str(TMP / "9.0.2" / "releases.win.json"), "--key", str(key)])
+    (latest / "releases.win.signed.json").write_bytes(signed)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(site)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    shutil.copy(header, TMP / "farm.h")
-    return f"http://127.0.0.1:{server.server_port}"
+    return next((TMP / "9.0.1").glob("*Setup.exe")), f"http://127.0.0.1:{server.server_port}"
 
 
-def install(setup: str, program: str) -> None:
-    urllib.request.urlretrieve(setup, TMP / "setup.exe")
-    subprocess.check_call([str(TMP / "setup.exe"), "--silent"])
-    quiet("taskkill", "/f", "/im", program)   # if the installer started it
-
-
-def remove() -> None:
-    subprocess.run([str(APP / "Update.exe"), "--uninstall", "--silent"])
-    wait(lambda: not EXE.exists(), 60, "not removed")
-
-
-def renamed() -> None:
-    """Agrigate Clean becomes the app, by the updater it brought along: with its shortcuts, and started again."""
-    def shortcuts() -> set:
-        return {link.name for folder in (ROAMING / "Microsoft" / "Windows" / "Start Menu" / "Programs", Path.home() / "Desktop") for link in folder.rglob("Agrigate*.lnk")}
-
-    install(CLEAN, "Agrigate Clean.exe")
-    assert shortcuts() == {"Agrigate Clean.lnk"}, shortcuts()
-    subprocess.run([str(APP / "Update.exe"), "--silent", "apply", "--package", str(next((TMP / "9.0.2").glob("*-full.nupkg")))], check=True)
-    wait(lambda: EXE.name in quiet("tasklist").stdout, 60, "the app did not start by its new name")
-    assert shortcuts() == {"Agrigate.lnk"} and not EXE.with_name("Agrigate Clean.exe").exists(), shortcuts()
-    quiet("taskkill", "/f", "/im", EXE.name)
-    remove()
-    shutil.rmtree(KEPT, ignore_errors=True)
+def settings(herd: Path) -> None:
+    """As the app keeps them: a farm that is always on, for the programs of this computer."""
+    KEPT.mkdir(parents=True, exist_ok=True)
+    (KEPT / "settings.json").write_text(json.dumps({"settings": json.dumps({
+        "connections": [
+            {"id": "herd", "driver": "dairyplan", "address": str(herd)}, {"id": "gate", "driver": "vc3"},
+            {"id": "robot", "driver": "astronaut", "address": "127.0.0.1:9", "name": "Robot 1"}],
+        "onboarded": True, "alwaysOn": True, "serving": True, "apiPort": 8097})}))
 
 
 def test(built: Path) -> None:
-    releases = released(built)
-    renamed()
-    install(FARM, OLD_EXE.name)
-    shutil.copy(TMP / "farm.h", OLD / "current" / "_internal" / "ReleaseKey.h")
+    setup, releases = released(built)
+    subprocess.check_call([str(setup), "--silent"])
+    quiet("taskkill", "/f", "/im", EXE.name)   # if the installer started it
 
     herd = TMP / "herd"
     herd.mkdir()
     (herd / "DpDairy.dat").write_bytes(dpdairy())
-    OLD_SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-    OLD_SETTINGS.write_text(json.dumps({"listen": "127.0.0.1:8097", "sources": [
-        {"driver": "dairyplan", "address": str(herd)}, {"driver": "vc3"}, {"driver": "astronaut", "address": "127.0.0.1:9", "name": "Robot 1", "contracts": ["identity"]}]}))
-    quiet("reg", "add", RUN, "/v", "Agrigate Farm", "/d", str(OLD_EXE), "/f")
+    settings(herd)
     with open(herd / "DpDairy.dat", "r+b"):   # in use, as DairyPlan has it
-        subprocess.Popen([str(OLD_EXE)], env=dict(os.environ, AGRIGATE_FARM_UPDATES=releases, AGRIGATE_UPDATES=releases))
-        wait(lambda: "9.0.2" in (APP / "current" / "sq.version").read_text(), 300, "the app did not come, or did not update itself")
+        subprocess.Popen([str(EXE), "--hidden"], env=dict(os.environ, AGRIGATE_UPDATES=releases))
+        wait(lambda: "9.0.2" in (APP / "current" / "sq.version").read_text(), 300, "the app did not update itself")
         wait(lambda: get("/api")["service"] == "agrigate", 90, "the app does not answer")
         herd_read = wait(lambda: get("/api/animals")["animals"], 60, "the herd was not read")
         assert "BERTHA 4" in [a["name"] for a in herd_read], herd_read
-    sources = {s["driver"]: s for s in wait(lambda: get("/api/sources")["sources"])}
-    assert list(sources) == ["dairyplan", "vc3", "astronaut"] and sources["astronaut"]["name"] == "Robot 1", sources
+    sources = {s["id"]: s for s in wait(lambda: get("/api/sources")["sources"])}
+    assert list(sources) == ["herd", "gate", "robot"] and sources["robot"]["name"] == "Robot 1", sources
     assert "USBPcap" in wait(lambda: get("/api/sources")["sources"][1]["message"]), "no word of USBPcap, which a runner has not"
-
-    # Agrigate Farm has gone, its settings are kept
-    wait(lambda: not OLD_EXE.exists(), 60, "Agrigate Farm is still there")
-    assert not OLD_SETTINGS.exists() and OLD_SETTINGS.with_name("farm_server.moved.json").exists()
-    assert quiet("reg", "query", RUN, "/v", "Agrigate Farm").returncode and quiet("schtasks", "/query", "/tn", "Agrigate Farm").returncode
 
     # it starts when the user signs in: the runner is an administrator, so as a task, without a time limit
     task = wait(lambda: quiet("schtasks", "/query", "/tn", "Agrigate", "/xml").stdout, 60, "it does not start by itself")
@@ -172,7 +138,8 @@ def test(built: Path) -> None:
     subprocess.run([str(EXE)], timeout=60, check=True)
     wait(window, 60, "no window")
 
-    remove()
+    subprocess.run([str(APP / "Update.exe"), "--uninstall", "--silent"])
+    wait(lambda: not EXE.exists(), 60, "not removed")
     wait(lambda: quiet("schtasks", "/query", "/tn", "Agrigate").returncode, 30, "it still starts by itself")
 
 
@@ -181,6 +148,6 @@ if __name__ == "__main__":
         test(Path(sys.argv[1]).resolve())
         print("ok")
     finally:
-        for log in (OLD_SETTINGS.with_name("farm.log"), KEPT / "agrigate.log", APP / "velopack.log", OLD / "velopack.log", LOCAL / "velopack.log"):
+        for log in (KEPT / "agrigate.log", APP / "velopack.log", APP.parent / "velopack.log"):
             if log.exists():
                 print(f"---- {log}\n" + log.read_text(encoding="utf-8", errors="replace")[-6000:])

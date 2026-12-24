@@ -32,7 +32,7 @@ jobs:
         with:
           filters: |
             firmware: [api/**, firmware/**, drivers/**, core/**, python/**, tests/**, native/gradle.properties, .github/workflows/ci.yml]
-            apps: [native/**, core/**, drivers/**, firmware/src/ReleaseKey.h, firmware/sign_release.py, tools/last_farm.py, tests/test_windows_app.py, .github/workflows/ci.yml]
+            apps: [native/**, core/**, drivers/**, firmware/src/ReleaseKey.h, firmware/sign_release.py, tests/test_windows_app.py, .github/workflows/ci.yml]
 
   drivers:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.firmware == 'true') }}
@@ -212,7 +212,7 @@ jobs:
           name: agrigate-windows
           path: native/composeApp/build/velopack/*Setup.exe
           if-no-files-found: error
-      - name: Installed in the place of Agrigate Farm, updated by itself and removed (with a release key made for the test)
+      - name: Installed, updated by itself and removed (with a release key made for the test)
         run: python tests/test_windows_app.py "native/composeApp/build/compose/binaries/main/app/Agrigate"
 
   apps-mac:
@@ -233,14 +233,15 @@ jobs:
       - name: macOS installer that updates itself (Velopack, without build secrets), as release builds it
         working-directory: native
         run: ./gradlew :composeApp:velopack --console=plain && ls composeApp/build/velopack
-      - name: An installed Agrigate Clean, as it was released last, updates to it and starts
-        working-directory: native/composeApp/build/velopack
+      - name: Installed, it updates to a newer version and starts
+        working-directory: native
         run: |
-          curl -fsSL -o clean.pkg https://github.com/ESchouten/agrigate/releases/download/v1.6.245/agrigate-clean-1.6.245-macos.pkg
-          sudo installer -pkg clean.pkg -target /
-          sudo chown -R "$USER" "/Applications/Agrigate Clean.app" # the updater asks for the password otherwise
-          "/Applications/Agrigate Clean.app/Contents/MacOS/UpdateMac" apply --package "$(ls "$PWD"/*-full.nupkg)"
-          sleep 10; ls -d /Applications/Agrigate*; pgrep -fl 'Contents/MacOS/Agrigate$'
+          sudo installer -pkg composeApp/build/velopack/*-Setup.pkg -target /
+          sudo chown -R "$USER" /Applications/Agrigate.app # the updater asks for the password otherwise
+          ./gradlew :composeApp:velopack -Pagrigate.version=9.0 --console=plain
+          /Applications/Agrigate.app/Contents/MacOS/UpdateMac apply --package "$(ls "$PWD"/composeApp/build/velopack/*-full.nupkg)"
+          sleep 10; pgrep -fl 'Contents/MacOS/Agrigate$'
+          defaults read /Applications/Agrigate.app/Contents/Info CFBundleShortVersionString | grep '^9\.0\.'
       - uses: actions/cache@v6 # the Kotlin/Native compiler and its iOS libraries (~1 GB)
         with:
           path: ~/.konan

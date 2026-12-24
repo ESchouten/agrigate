@@ -12,11 +12,8 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 class FileStore(private val file: File = File(FOLDER, "settings.json")) : Store {
   private val tmp = File(file.path + ".tmp")
 
-  // a .tmp newer than the file: a save that did not get to replace it (older versions on Windows)
   private val map: MutableMap<String, String> =
-    listOf(tmp, file).filter { it.isFile }.sortedByDescending { it.lastModified() }.firstNotNullOfOrNull { f ->
-      runCatching { Json.decodeFromString<Map<String, String>>(f.readText()) }.getOrNull()
-    }?.toMutableMap() ?: mutableMapOf()
+    runCatching { Json.decodeFromString<Map<String, String>>(file.readText()) }.getOrDefault(emptyMap()).toMutableMap()
 
   @Synchronized override fun getString(key: String): String? = map[key]
 
@@ -33,19 +30,6 @@ class FileStore(private val file: File = File(FOLDER, "settings.json")) : Store 
 
   companion object {
     /** What the app keeps on a computer. */
-    val FOLDER by lazy { folder(File(System.getProperty("user.home"), ".config")) }
-
-    /** Up to 1.6 the settings were in another folder: they move, or stay there when they cannot. */
-    internal fun folder(config: File): File {
-      val now = File(config, "agrigate/settings.json")
-      val before = File(config, "agrigate-clean/settings.json")
-      if (now.exists() || !before.exists()) return now.parentFile
-      return runCatching {
-        before.copyTo(now)
-        before.delete()
-        before.parentFile.delete()   // when there is nothing else in it
-        now.parentFile
-      }.getOrDefault(before.parentFile)
-    }
+    val FOLDER = File(System.getProperty("user.home"), ".config/agrigate")
   }
 }

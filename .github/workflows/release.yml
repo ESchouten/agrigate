@@ -250,12 +250,8 @@ jobs:
         run: |
           test -n "$APT_SIGNING_KEY" || { echo "secret APT_SIGNING_KEY is missing"; exit 1; }
           command -v apt-ftparchive || sudo apt-get install -y --no-install-recommends apt-utils   # gone from the runner image (2026-11-20)
-          mkdir -p site/apt/pool/main old/DEBIAN
+          mkdir -p site/apt/pool/main
           cp linux/*.deb site/apt/pool/main/
-          # up to 1.6 the package was called agrigate-clean: an upgrade of that brings this one along
-          printf '%s\n' "Package: agrigate-clean" "Version: $VERSION" "Architecture: all" "Section: oldlibs" "Maintainer: Agrigate" \
-            "Depends: agrigate" "Description: Agrigate, by the name it had up to 1.6" > old/DEBIAN/control
-          dpkg-deb --root-owner-group -b old "site/apt/pool/main/agrigate-clean_${VERSION}_all.deb"
           cd site/apt
           for arch in amd64 arm64; do
             mkdir -p dists/stable/main/binary-$arch
@@ -311,9 +307,9 @@ jobs:
             --title "Agrigate $VERSION" \
             --notes "Agrigate $VERSION.
 
-          New in 2.0: one app for all machines on the farm, on phone and computer. Agrigate Clean becomes it with this update. A phone that reaches the robot through the buttons or a computer needs this version too, and programs of your own need the API's new addresses (docs/api.md).
+          New in 2.0: one app for all machines on the farm, on phone and computer. Programs of your own read all of it from one API (docs/api.md).
 
-          New after 2.0.274: a log of every connection (Settings), and an app on a computer shares its farm at port 8099, which was 8080. Phones that use it find it again once both are updated; change it yourself in programs of your own and in bookmarks.
+          New after 2.0.276: the app on Windows, Mac and Android no longer updates an older one. Install this version by hand, once: first remove the Agrigate that is there. A computer keeps its settings; on a phone you connect your machines again, and place the widgets again.
 
           - M5 buttons for a manure robot: they install this version themselves (settings, or automatically once a day / on a new wifi connection).
           - Android: install the .apk, or follow this repository with Obtainium for automatic updates.

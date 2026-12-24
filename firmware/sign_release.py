@@ -1,11 +1,10 @@
 """Signs a release with the release key: a firmware build for the devices' own updates (prints
-its block for update.ini), or a desktop app's update feed.
+its block for update.ini), or the desktop app's update feed.
 
     python3 firmware/sign_release.py out/agrigate-m5stack-core-2.0.412.bin --key key.pem \\
         --version 2.0.412 --build 412 >> out/update.ini
     python3 firmware/sign_release.py --message out/update.ini     # prints what the signatures cover
     python3 firmware/sign_release.py --feed releases.win.json --key key.pem > releases.win.signed.json
-    python3 firmware/sign_release.py --feed releases.win.json --app farm --key key.pem > releases.win.signed.json
 
 update.ini holds one block per board ([m5stack-core], ...) and is the only file with a fixed
 name; each block names its firmware file.
@@ -24,7 +23,7 @@ import sys
 import tempfile
 
 BOARD = "m5stack-core"
-FEED_PREFIX = "agrigate %s desktop feed v1 %s\n"   # % the app and the system: as DesktopUpdates.prefix
+FEED_PREFIX = "agrigate desktop feed %s\n"   # % the system: as DesktopUpdates.prefix
 FIELDS = ("version", "build", "size", "sha256")
 
 
@@ -67,13 +66,12 @@ def main():
     ap.add_argument("--build", type=int)
     ap.add_argument("--board", default=BOARD)
     ap.add_argument("--message", help="print the signed message of every board in this manifest")
-    ap.add_argument("--feed", help="a desktop app's update feed (Velopack releases.<channel>.json): print it signed")
-    ap.add_argument("--app", default="clean", help="whose feed: clean (the desktop app) or farm (tools/last_farm.py)")
+    ap.add_argument("--feed", help="the desktop app's update feed (Velopack releases.<channel>.json): print it signed")
     a = ap.parse_args()
     if a.feed:   # the app checks this (native/shared/.../app/DesktopUpdates.kt)
         feed = open(a.feed, "rb").read()
         system = os.path.basename(a.feed).split(".")[1]   # releases.<win|osx>.json
-        print(json.dumps({"feed": base64.b64encode(feed).decode(), "sig": sign(FEED_PREFIX % (a.app, system) + feed.decode(), a.key)}))
+        print(json.dumps({"feed": base64.b64encode(feed).decode(), "sig": sign(FEED_PREFIX % system + feed.decode(), a.key)}))
         return
     if a.message:
         for m in parse(open(a.message).read()).values():

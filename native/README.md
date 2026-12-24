@@ -57,10 +57,6 @@ cd iosApp && xcodegen && open Agrigate.xcodeproj   # the iOS app
 iosApp/run-ui-tests.sh                    # iOS scenarios + screenshots (/tmp/shots/<language>); not part of CI
 ```
 
-The apps keep the ids of Agrigate Clean, which they were until version 1.6
-(`com.eschouten.agrigate.clean`, the app group, the names of the widgets, and of the updates on Windows and macOS):
-they update the app people have, with its settings and widgets.
-
 ## The web page
 
 With **Settings > Web page and API** on, the desktop app shares its farm on the local network
@@ -80,7 +76,7 @@ cd scenarios && node web.mjs                      # the API and the page in a br
 ([what it does](../docs/farm.md)). `composeApp/src/jvmMain/.../Main.kt` has the window, the icon next to the
 clock and the updates that install themselves; `shared/src/jvmMain/.../host/ThisComputer.kt` has what differs
 per system: starting when the user signs in, and on Windows an administrator's rights and what those let it
-read. `app/AgrigateFarm.kt` takes over from Agrigate Farm, which did this until 2.0.
+read.
 
 A computer without a screen starts the same program with `serve farm.json` (`app/Serve.kt`): only the core and the
 server, with the settings of that file.
@@ -92,7 +88,7 @@ works without Bluetooth or a network. Words say how it is there, such as `setup=
 `shared/.../app/AppStart.kt` lists them. The PIN and the access code are 4321.
 
 Desktop: `--demo "<words>"` or `AGRIGATE_DEMO`. Android: `adb shell am start -n
-com.eschouten.agrigate.clean/.MainActivity --es demo "setup=done"`. iOS: environment `AGRIGATE_DEMO` or
+com.eschouten.agrigate/.MainActivity --es demo "setup=done"`. iOS: environment `AGRIGATE_DEMO` or
 launch argument `-demo "<words>"`.
 
 ## Widgets
@@ -105,6 +101,5 @@ and Shortcuts.
 ## Checks
 
 `.github/workflows/ci.yml` runs the shared tests, the scenarios, the packaged desktop app with its web page and
-the Android build on every pull request that changes the apps. On Windows it also installs Agrigate Farm 1.6 and
-has it replaced by the app, which then updates itself (`../tests/test_windows_app.py`). iOS and Windows'
-scenarios run once a day when something changed, and by hand.
+the Android build on every pull request that changes the apps. On Windows it also installs the app, which then
+updates itself (`../tests/test_windows_app.py`). Windows' scenarios, and the Mac's installer with the iOS app, run by hand.

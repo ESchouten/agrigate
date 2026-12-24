@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-  namespace = "com.eschouten.agrigate.clean"
+  namespace = "com.eschouten.agrigate"
   compileSdk { version = release(rootProject.extra["androidCompileSdk"] as Int) { minorApiLevel = 0 } }
   ndkVersion = "27.3.13750724" // the one on GitHub's Ubuntu runners: no NDK download in ci
   defaultConfig {
-    applicationId = "com.eschouten.agrigate.clean"
+    applicationId = "com.eschouten.agrigate"
     minSdk = rootProject.extra["androidMinSdk"] as Int
     targetSdk = 36
     versionCode = rootProject.extra["appBuild"] as Int

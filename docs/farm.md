@@ -24,10 +24,6 @@ GEA's.
 - What a connection told and what went wrong with it is in its **Log**: **Settings**, then the connection. What the app
   itself did is in `agrigate.log` in the folder `.config\agrigate` of your own (`C:\Users\<you>`).
 
-**From Agrigate Farm**, which was a program of its own until 2.0: it installs the app by itself, and the app takes
-over its settings, its port and its access code. The addresses of its API did change:
-[the old ones and the new](farm/API.md).
-
 ## In Home Assistant
 
 The farm's machines can show up in [Home Assistant](https://www.home-assistant.io) by themselves, next to the solar

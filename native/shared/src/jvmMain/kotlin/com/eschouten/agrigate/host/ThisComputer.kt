@@ -109,21 +109,16 @@ object ThisComputer : Computer {
     }
   }
 
-  /** Windows: takes [name] off what starts when the user signs in. */
-  fun notAtSignIn(name: String) = windows && powershell(notAnyMore(name))
-
   private fun entry(file: File, text: String?) {
     if (text == null) file.delete()
     else file.apply { parentFile.mkdirs() }.writeText(text.trimIndent().trim() + "\n")
   }
 
-  private fun notAnyMore(name: String) = """
-    Remove-ItemProperty 'Registry::$RUN' '$name' -ErrorAction SilentlyContinue
-    Unregister-ScheduledTask '$name' -Confirm:${'$'}false -ErrorAction SilentlyContinue
-  """
-
   /** The scheduler's defaults stop a task after three days, and on a battery. */
-  private fun signIn(program: String?) = notAnyMore(NAME) + when {
+  private fun signIn(program: String?) = """
+    Remove-ItemProperty 'Registry::$RUN' '$NAME' -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask '$NAME' -Confirm:${'$'}false -ErrorAction SilentlyContinue
+  """ + when {
     program == null -> ""
     administrator -> """
     Register-ScheduledTask -Force -TaskName '$NAME' -Action (New-ScheduledTaskAction -Execute ${quoted(program)} -Argument '$HIDDEN') `

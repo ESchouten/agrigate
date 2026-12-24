@@ -29,7 +29,7 @@ object DesktopUpdates {
   private val releases = System.getenv("AGRIGATE_UPDATES") ?: "https://github.com/ESchouten/agrigate/releases"
   /** What the release signs before a system's feed (firmware/sign_release.py --feed): a feed
    *  signed for one system is not one for another. */
-  internal fun prefix(channel: String) = "agrigate clean desktop feed v1 $channel\n"
+  internal fun prefix(channel: String) = "agrigate desktop feed $channel\n"
 
   /** Velopack's channel for this system (only Windows and macOS have Velopack). */
   private val channel = if (System.getProperty("os.name").lowercase().startsWith("mac")) "osx" else "win"

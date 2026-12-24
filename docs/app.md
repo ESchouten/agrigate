@@ -36,9 +36,6 @@ sudo apt update && sudo apt install agrigate
 On Windows and macOS the app checks for a new version at start and once a day. It asks before it installs one,
 unless it is [always on](farm.md); it only takes a release signed with the release key.
 
-**From Agrigate Clean**: that app updates into this one and keeps its robots, names, PINs, logbook and
-widgets. On macOS it asks for your password for that, and the app stays "Agrigate Clean" in Applications.
-
 ## The first machine
 
 The app asks what you want to connect, finds it or asks where it is, and tests the connection.
