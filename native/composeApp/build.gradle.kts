@@ -112,6 +112,7 @@ val velopack by tasks.registering(Exec::class) {
     "--delta", "None", "--outputDir", out.path, "--yes",
   )
   if (hostOs.startsWith("windows")) args("--icon", project.file("icons/icon.ico").path)
+  else args("--signAppIdentity", "-")   // seals the app with what Velopack puts in it; "-": without Apple knowing the maker
 }
 
 if (findProject(":androidApp") != null) apply(from = "android.gradle")   // an Android SDK is there

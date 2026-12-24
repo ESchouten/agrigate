@@ -313,4 +313,4 @@ jobs:
 
           - M5 buttons for a manure robot: they install this version themselves (settings, or automatically once a day / on a new wifi connection).
           - Android: install the .apk, or follow this repository with Obtainium for automatic updates.
-          - Desktop: .exe (Windows) and .pkg (macOS): install once, after that the app offers each new version itself. Not signed: on Windows, More info > Run anyway; on a Mac, right-click > Open the first time. Linux: .deb, or the apt repository (docs/app.md) so that apt upgrade keeps it up to date."
+          - Desktop: .exe (Windows) and .pkg (a Mac with Apple silicon): install once, after that the app offers each new version itself. Not signed: on Windows, More info > Run anyway; on a Mac, open it, then System Settings > Privacy & Security > Open Anyway. Linux: .deb, or the apt repository (docs/app.md) so that apt upgrade keeps it up to date."
