@@ -12,6 +12,10 @@ import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -77,7 +81,7 @@ data class AppSettings(
   /** On a computer: serve the web page and the API on [port], to who knows the [code]; without a code only to
    *  this computer's own programs. The web page: the code it was given. */
   val serving: Boolean = false,
-  val port: Int = PORT,
+  @SerialName("apiPort") val port: Int = PORT,
   @Transient val code: String = "",
   val homeAssistant: Broker = Broker(),
 ) {
@@ -141,13 +145,27 @@ data class AppSettings(
     fun newCode() = Random.nextInt(100_000, 1_000_000).toString()
 
     fun load(store: Store): AppSettings {
-      val saved = store.getString(KEY)?.let { runCatching { json.decodeFromString<AppSettings>(it) }.getOrNull() }
+      val saved = store.getString(KEY)?.let { runCatching { decoded(it) }.getOrNull() }
         ?: return before(store)?.also { it.save(store) } ?: AppSettings()
       return saved.copy(
         connections = saved.connections.map { it.copy(password = store.getSecret(secret(it.id)).orEmpty()) }, code = store.getSecret(CODE).orEmpty(),
         homeAssistant = saved.homeAssistant.copy(password = store.getSecret(HOME_ASSISTANT).orEmpty()),
       )
     }
+
+    /** Up to 2.0.274 the port was kept as "port". */
+    private fun decoded(text: String): AppSettings {
+      val kept = json.parseToJsonElement(text).jsonObject
+      val settings = json.decodeFromJsonElement<AppSettings>(kept)
+      return kept["port"]?.let { settings.copy(port = it.jsonPrimitive.int).from8080() } ?: settings
+    }
+
+    /** Up to 2.0.274 a computer shared its farm at 8080, unless it was told otherwise. Now that is [PORT]: here, and at
+     *  the computers this app knows. Once, so that who wants 8080 can still choose it. */
+    private fun AppSettings.from8080() = copy(
+      port = if (port == 8080) PORT else port,
+      connections = connections.map { if (it.driver == ANOTHER) it.copy(address = it.address.replace(Regex(":8080/?$"), ":$PORT")) else it },
+    )
 
     /** What Agrigate Clean kept (up to 1.6), a list of robots and flags of their own. */
     private fun before(store: Store): AppSettings? {
@@ -161,9 +179,9 @@ data class AppSettings(
         widgetTipSeen = store.getString("widgetTipSeen") == "true",
         language = store.getString("language").orEmpty(),
         serving = store.getString("api.on") == "true",
-        port = store.getString("api.port")?.toIntOrNull() ?: 8080,   // what it was then: others know it there
+        port = store.getString("api.port")?.toIntOrNull() ?: PORT,
         code = connections.maxByOrNull { it.id == active }?.password.orEmpty().ifEmpty { newCode() },   // who knew the robot's PIN gets in as before
-      )
+      ).from8080()
     }
   }
 }
