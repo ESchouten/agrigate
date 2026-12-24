@@ -154,6 +154,10 @@ data class Source(
 data class Driver(
   val id: String = "", val name: String = "", val reads: List<String> = emptyList(), val over: String = "", val port: Int? = null,
   val address: String = "", val login: String = "none", val machine: MachineKind? = null, val bluetooth: Bluetooth? = null,
+  /** A service on the internet: its one address. */
+  val home: String? = null,
+  /** What it may have to be told of the farm, when the service does not say so itself: customerNumber, ubn. */
+  val farm: List<String> = emptyList(),
 )
 
 /** How a machine is known and spoken to over Bluetooth. */

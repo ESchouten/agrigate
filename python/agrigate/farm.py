@@ -151,7 +151,7 @@ class Api:
 
 
 class Farm(Api):
-    """A farm read by this program. sources: [{"driver", "address", "user", "password", "name", "read"}],
+    """A farm read by this program. sources: [{"driver", "address", "user", "password", "name", "read", "farm"}],
     as in the settings core/agrigate.h describes; drivers() lists the drivers. same: {"robot-1": "t4c.101"},
     the machines that two of them know, also as there. refresh: seconds between reads of what a source
     does not tell by itself. recording: a list that gets every answer, logins and
@@ -162,15 +162,17 @@ class Farm(Api):
 
     def __init__(self, sources: list[dict], name: str = "", version: str = "", refresh: int = 300, recording: list | None = None,
                  same: dict[str, str] | None = None):
-        names = [f"{s['driver']} {s.get('address') or ''}".strip() for s in sources]
-        sources = [{"memory": links.kept(n).get("memory"), **s} for n, s in zip(names, sources)]
+        names = [f"{s['driver']} {s.get('address') or s.get('user') or ''}".strip() for s in sources]
+        of = [s["driver"] for s in sources]   # crv/herd.json, and crv/herd-2.json of a second one
+        files = [f"{d}/herd{f'-{n}' if (n := of[:i + 1].count(d)) > 1 else ''}.json" for i, d in enumerate(of)]
+        sources = [{"memory": (kept := links.kept(n)).get("memory"), "login": kept.get("login"), "stored": links.stored(f), **s} for n, f, s in zip(names, files, sources)]
         settings = {"name": name, "version": version, "refreshSeconds": refresh, "sources": sources, "same": same or {}}
         error = ctypes.c_void_p()
         self._core = lib().agrigate_open(json.dumps(settings).encode(), ctypes.byref(error))
         if not self._core:
             raise ValueError(taken(error.value))
         self._calls, self._quiet = 0, threading.Condition()   # those in the core now
-        self._carriers = [links.Carrier(self._tell(i), n, recording) for i, n in enumerate(names)]
+        self._carriers = [links.Carrier(self._tell(i), n, recording, f) for i, (n, f) in enumerate(zip(names, files))]
 
     @staticmethod
     def at(url: str, token: str = "") -> Api:
@@ -202,8 +204,12 @@ class Farm(Api):
         return (status.value, answer) if answer else (503, '{"error": "closed", "message": "the farm is closed"}')
 
     def ready(self) -> list[dict]:
-        """Waits until every source was read, or failed: the sources."""
-        return self.call("GET", "/api/sources?wait=60")["sources"]
+        """Waits until every source was read, or failed: the sources. A service on the internet takes its time."""
+        for _ in range(3):
+            sources = self.call("GET", "/api/sources?wait=60")["sources"]
+            if all(s["online"] or s["error"] for s in sources):
+                break
+        return sources
 
     def __enter__(self):
         self.ready()

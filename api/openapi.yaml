@@ -742,7 +742,7 @@ components:
                 - allOf:
                     - { $ref: "#/components/schemas/MachineName" }
                     - { type: object, required: [since], properties: { since: { $ref: "#/components/schemas/Time" } } }
-            source: { type: string, description: The source her record is from }
+            source: { type: string, description: "The source her record is from. One that knows the herd from elsewhere (CRV) completes the animals of the others, matched by life number: she is then one animal, of the other source" }
 
     Event:
       type: object
@@ -824,14 +824,14 @@ components:
 
     Driver:
       type: object
-      required: [id, name, reads, over, port, address, login, machine, setup, bluetooth]
+      required: [id, name, reads, over, port, address, login, machine, setup, bluetooth, home, farm]
       properties:
         id: { type: string, description: "As the settings name it (`driver`)" }
         name: { type: string, description: "The make, or the server's software" }
         reads: { type: array, items: { type: string, enum: [machines, animals, presence] } }
         over: { type: string, enum: [http, bluetooth, udp, usbpcap, file], description: "How it is reached; the last two: on the computer itself" }
         port: { type: [integer, "null"], description: Of an address without one }
-        address: { type: string, enum: [required, optional], description: "`optional`: without one it is looked for" }
+        address: { type: string, enum: [required, optional], description: "`optional`: without one it is looked for, or it is the `home`" }
         login:
           type: string
           enum: [none, pin, token, user, userOrKey]
@@ -853,3 +853,13 @@ components:
                 prefix: { type: string, description: What their addresses start with }
                 ble: { type: object, required: [service, rx, tx], properties: { service: { type: string }, rx: { type: string }, tx: { type: string } } }
                 classic: { type: object, required: [service], properties: { service: { type: string } } }
+        home:
+          type: [string, "null"]
+          description: "A service on the internet: the one address there is of it. Nobody has to give it, and it is not on the farm's network"
+        farm:
+          type: array
+          description: |
+            What it may have to be told of the farm, by the names in the settings' `farm`. The service says it itself
+            as a rule: only when the source's message asks for it. `customerNumber`: the farm's number at that
+            service. `ubn`: the official number of the place where the herd is, when there are more.
+          items: { type: string, enum: [customerNumber, ubn] }

@@ -112,7 +112,7 @@ internal fun Shell.askCode(s: FarmState) = askText(tr.accessCode, s.settings.cod
 internal fun Shell.askPassword(c: Connection, then: () -> Unit = {}) {
   val driver = app.state.value.driver(c.driver)
   askText(passwordLabel(driver), c.password, passwordKind(driver)) { text ->
-    edit(c.id) { it.copy(password = text) }
+    edit(c.id) { it.withPassword(text) }
     then()
   }
 }
@@ -133,10 +133,16 @@ internal fun Shell.connectionPage(s: FarmState, u: Ui, c: Connection): Page {
       Row("name", tr.name, name, glyph = Glyph.Badge) { askText(tr.name, c.name, hint = tr.exampleBarn) { text -> edit(c.id) { it.copy(name = text) } } },
       if (near) Row("device", tr.bluetooth, where(s, c), glyph = Glyph.Bluetooth, enabled = !busy) { chooseDevice(u, c) }
       else if (driver.here) Row("found", tr.findItself, c.address.ifEmpty { tr.findItselfHelp }, glyph = Glyph.Computer, on = c.address.isEmpty(), flip = { on -> if (on) edit(c.id) { it.copy(address = "") } else askAddress() })
+      else if (driver.home != null) null
       else Row("address", tr.address, where(s, c), glyph = Glyph.Server) { askAddress() },
       if (driver.login.startsWith("user")) Row("user", tr.user, c.user.ifEmpty { "–" }, glyph = Glyph.Phone) { askText(tr.user, c.user) { text -> edit(c.id) { it.copy(user = text) } } } else null,
-      if (driver.login != "none") Row("password", passwordLabel(driver), dots(c.password).ifEmpty { if (near) tr.noPin else tr.noCode }, glyph = Glyph.Lock) { askPassword(c) } else null,
+      if (driver.login != "none") Row("password", passwordLabel(driver), dots(c.password).ifEmpty { if (near) tr.noPin else if (c.login.isNotEmpty() && source?.error != "loginRejected") tr.loggedIn else tr.noCode }, glyph = Glyph.Lock) { askPassword(c) } else null,
       sameMachine(s, driver, s.settings.same[c.id]) { other -> change { it.joined(c.id, other) } },
+    ) + driver.farm.filter { source?.error == "unexpected" || !c.farm[it].isNullOrBlank() }.map { what ->
+      Row("farm-$what", tr.farmField(what), c.farm[what].orEmpty().ifEmpty { tr.noCode }, glyph = Glyph.Badge) {
+        askText(tr.farmField(what), c.farm[what].orEmpty(), help = tr.farmFieldHelp(what, driver.name)) { text -> edit(c.id) { it.copy(farm = it.farm + (what to text)) } }
+      }
+    } + listOf(
       Row("test", tr.testConnection, if (near) tr.testConnectionSub else tr.refreshAll, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { if (machine?.can("refresh") == true) tell(c.id, "refresh") else refresh(loud = true) },
       Row("log", tr.logbook, tr.sourceLogHelp(animals = driver.reads.any { it != "machines" }), glyph = Glyph.Logbook) { open(u, Screen.OfLog(c.id, name)) },
     )))

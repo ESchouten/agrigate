@@ -655,6 +655,7 @@ class Tr(val code: String) {
   val groupElsewhere: String get() = t("Al ingesteld op een ander apparaat", "Already set up on another device")
   fun overBluetooth(kind: MachineKind): String = kind(kind) + t(", via Bluetooth", ", over Bluetooth")
   val kindServer: String get() = t("De server van je bedrijf: melkrobots en veestapel", "Your farm's server: milking robots and herd")
+  val kindService: String get() = t("Via internet: inseminaties, dracht, tocht en afkalven", "Over the internet: inseminations, pregnancy, heat and calving")
   val kindLive: String get() = t("Melkrobot: welke koe er nu in staat", "Milking robot: which cow is in it now")
   val kindHere: String get() = t("Op de computer van de melkstal zelf", "On the milking parlour's own computer")
   val kindAnother: String get() = t("Knoppen of een computer die al met je machines verbonden is", "Buttons or a computer already connected to your machines")
@@ -713,6 +714,23 @@ class Tr(val code: String) {
   )
   val user: String get() = t("Gebruikersnaam", "User name")
   val userOrKeyHelp: String get() = t("Leeg laten als je een licentiesleutel of token gebruikt.", "Leave empty when you use a licence key or token.")
+  // a service on the internet
+  fun serviceUserHelp(service: String): String = t("Waarmee je inlogt bij $service.", "What you log in to $service with.")
+  fun passwordOnce(app: String): String = t(
+    "Je hoeft maar één keer in te loggen. Daarna bewaart $app je wachtwoord niet meer.",
+    "You only log in once. After that $app does not keep your password.",
+  )
+  val loggedIn: String get() = t("Ingelogd", "Logged in")
+  fun farmField(what: String): String = when (what) {
+    "customerNumber" -> t("Klantnummer", "Customer number")
+    "ubn" -> "UBN"
+    else -> what
+  }
+  fun farmFieldHelp(what: String, service: String): String = when (what) {
+    "customerNumber" -> t("Je klantnummer bij $service, zoals NL_123456. Alleen nodig als $service dat niet zelf zegt.", "Your customer number at $service, such as NL_123456. Only needed when $service does not say so itself.")
+    "ubn" -> t("Van de plek waar de koeien staan. Alleen nodig als $service er meer van je kent.", "Of the place where the cows are. Only needed when $service knows more of yours.")
+    else -> farmField(what)
+  }
   val password: String get() = t("Wachtwoord", "Password")
   val passwordOrKey: String get() = t("Wachtwoord, licentiesleutel of token", "Password, licence key or token")
   val accessCode: String get() = t("Toegangscode", "Access code")

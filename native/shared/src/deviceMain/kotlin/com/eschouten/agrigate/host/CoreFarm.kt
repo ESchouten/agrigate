@@ -40,10 +40,15 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /** A phone, or a [computer]; [radio]: its Bluetooth. */
 class DeviceHost(override val platform: Platform, private val radio: Radio = DeviceRadio, private val computer: Computer? = null) : Host {
@@ -62,6 +67,7 @@ internal class CoreFarm(
   private val job = SupervisorJob()   // every call into the core runs in it, so that the last one ends before the core does
   private val scope = CoroutineScope(job + io)
   private val http by lazy { HttpClient { install(HttpTimeout); install(WebSockets) } }
+  private val straight = lazy { HttpClient { install(HttpTimeout); followRedirects = false } }
 
   init {
     val error = arrayOfNulls<ByteArray>(1)
@@ -90,6 +96,7 @@ internal class CoreFarm(
     job.join()
     Core.close(farm)
     http.close()
+    if (straight.isInitialized()) straight.value.close()
   }
 
   private inner class Carrier(private val source: Int, private var connection: Connection) {
@@ -112,6 +119,8 @@ internal class CoreFarm(
             hangUp()
             usb?.close()
           }
+          "login" -> learn(connection.copy(login = task.text("login"), password = ""))
+          "store" -> learn(connection.copy(stored = task.getValue("stored").toString()))
           "keep" -> learn(connection.copy(memory = task.getValue("memory").jsonObject))
           "end" -> break
         }
@@ -176,8 +185,9 @@ internal class CoreFarm(
     private suspend fun request(task: JsonObject) {
       var status = 0
       var body = ByteArray(0)
+      val whole = task["whole"]?.jsonPrimitive?.booleanOrNull == true
       val why = attempt {
-        val answer = http.request(task.text("url")) {
+        val answer = (if (whole) straight.value else http).request(task.text("url")) {
           method = HttpMethod.parse(task.text("method"))
           task.headers().forEach { (name, value) -> header(name, value) }
           val limit = task.getValue("timeoutMs").jsonPrimitive.int.toLong()
@@ -189,6 +199,11 @@ internal class CoreFarm(
           if (task.text("body").isNotEmpty()) setBody(task.text("body"))
         }
         body = answer.bodyAsBytes()
+        if (whole) body = buildJsonObject {
+          put("location", answer.headers["Location"].orEmpty())
+          putJsonArray("cookies") { answer.headers.getAll("Set-Cookie").orEmpty().forEach { add(it) } }
+          put("body", body.decodeToString())
+        }.toString().encodeToByteArray()
         status = answer.status.value
       }
       Core.answer(farm, source, now(), task["id"]?.jsonPrimitive?.int ?: 0, status, why?.encodeToByteArray() ?: body)

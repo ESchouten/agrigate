@@ -110,7 +110,11 @@ There is one source per robot, gate or server:
 | `user`, `password` | What its server lets Agrigate in with. The PIN of a manure robot and the access code of another Agrigate are a `password` too |
 | `read` | Only these of what it can tell: `machines`, `animals`, `presence` (which animal is where). In the example the robots tell the last themselves, so the server is not asked for it as well |
 | `refreshSeconds` | How often a source that has to be asked is asked again (300). Which animal is where it is asked every 5 seconds, a file is read once an hour, a robot over Bluetooth at most every 15 minutes, and every 2 minutes while it drives; 0 is only when it is told to |
+| `farm` | Only when `crv` asks for it, as with more places at CRV: `{"ubn": "0000000"}` ([what it takes](../drivers/crv/API.md#what-it-takes)) |
 | `routes` | Names for a manure robot's routes: `{"A": "Feed alley"}` |
+
+What a source wants to know the next time is in `farm.kept.json` next to it, and the herd of `crv` in `crv/herd.json`. The
+password of `crv` is only needed until it has logged in once: then take it out of `farm.json`.
 
 To have it start with the computer, put `farm.json` in `/var/lib/agrigate/` and this in
 `/etc/systemd/system/agrigate.service`, then `sudo systemctl enable --now agrigate`:
@@ -146,6 +150,7 @@ WantedBy=multi-user.target
 | [`fullsense`](../drivers/fullsense/API.md) | A Fullwood FULLSENSE server | A user of its own there, made once with `agrigate setup` |
 | [`vc3`](../drivers/vc3/API.md) | A GEA selection gate: which cow passes, as it happens (experimental) | DairyPlan C21's own computer, as an administrator; no address |
 | [`dairyplan`](../drivers/dairyplan/API.md) | The herd in GEA DairyPlan C21 (experimental) | DairyPlan's own computer, as an administrator; no address |
+| [`crv`](../drivers/crv/API.md) | The herd at CRV: inseminations, pregnancy, heats, calvings (experimental) | The `user` and `password` of CRV; no address |
 | [`icar`](../drivers/icar/API.md) | Any server with the ICAR ADE standard: the herd, the milking robots' figures (experimental) | Its address, with `/locations/<scheme>/<id>` when it has several farms; a token as the `password`, a `user` with a password, or nothing |
 | `agrigate` | Everything another Agrigate knows, and its commands: [the app](app.md#from-everywhere-on-the-farm) on a computer, [the buttons](buttons.md) | Its address with the port, and its access code |
 
@@ -164,6 +169,7 @@ agrigate show t4c://reader@192.168.1.10              # or with a user of the ser
 agrigate follow astronaut://10.4.1.101             # which cow is at the robot, as it happens
 agrigate follow vc3 dairyplan                      # which cow passes the gate, named from the herd
 agrigate setup fullsense://beheer@192.168.1.20 Agrigate   # make the server's user for Agrigate (once)
+agrigate show crv://farmer@example.com             # the herd at CRV (asks the password once)
 agrigate scan                                      # the manure robots in Bluetooth reach
 agrigate show discovery                            # the nearest one (asks its PIN)
 agrigate start A discovery                         # its route A: it really drives

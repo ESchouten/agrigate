@@ -476,6 +476,27 @@ class ScreensTest {
     assertFalse(shell.app.state.value.settings.run { alwaysOn || serving })
   }
 
+  @Test fun aServiceOnTheInternet() = start("setup=done farm=on") {
+    page("home") { has("row-robots") || rows.isNotEmpty() }.press("home-settings")
+    page("settings") { has("row-add") }.row("row-add").press()
+    page("connect-kind") { has("connect-kind-crv") }.row("connect-kind-crv").press()
+    val details = page("connect-details")
+    assertTrue(details.buttons.none { it.enabled })
+    assertEquals(listOf("field-name", "field-user", "field-password"), details.blocks.filterIsInstance<Field>().map { it.testId })   // CRV says itself which farm it is
+    details.type("field-user", " farmer@example.com ")
+    details.type("field-password", "a password")
+    page("connect-details") { buttons.all { it.enabled } }.press("connect-test")
+    val works = page("connect-details") { note("connect-result")?.tone == Tone.Ok }
+    assertEquals("Connected to CRV", works.note("connect-result")!!.title)
+    works.press("connect-done")
+    val added = withTimeout(10_000) { shell.app.state.first { s -> s.settings.connections.any { it.driver == "crv" } } }.settings.connections.first { it.driver == "crv" }
+    assertEquals("farmer@example.com" to emptyMap(), added.user to added.farm)
+    page("home").press("home-settings")
+    page("settings") { has("row-connection-${added.id}") }.row("row-connection-${added.id}").press()
+    val there = page("connection") { has("row-user") }
+    assertFalse(there.has("row-address") || there.has("row-found") || there.has("row-farm-ubn"))
+  }
+
   @Test fun whatIsReadOfAServer() = start("setup=done farm=on") {
     page("home") { has("row-robots") || rows.isNotEmpty() }.press("home-settings")
     page("settings") { has("row-connection-server") }.row("row-connection-server").press()

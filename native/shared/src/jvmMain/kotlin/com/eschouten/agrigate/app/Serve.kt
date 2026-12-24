@@ -4,7 +4,8 @@
 //   "port": 8099     where the web page and the API are
 //   "homeAssistant": {"address": "homeassistant.local", "user": "", "password": ""}   shows the machines there
 //   "token": ""      what lets others in; without one only this computer's own programs are answered
-// What the sources give to keep is in farm.kept.json next to it.
+// What the sources give to keep is in farm.kept.json next to it, a login that is in the place of a password too; what was
+// read of a service on the internet in a folder next to it (crv/herd.json).
 package com.eschouten.agrigate.app
 
 import com.eschouten.agrigate.AppVersion
@@ -49,12 +50,24 @@ class Serve(settings: JsonObject, private val kept: Store, radio: Radio = Device
   init {
     useLanguage(settings.word("language"))
     val sources = settings["sources"]?.jsonArray.orEmpty().map { it.jsonObject }
-    val connections = sources.map(::connection)
+    val files = AppSettings.fileNames(sources.mapIndexed { i, s -> Connection("$i", s.word("driver")) })
+    val connections = sources.mapIndexed { i, s -> connection(s, files.getValue("$i")) }
     val whole = JsonObject(settings + mapOf(
       "version" to JsonPrimitive(AppVersion.NAME), "language" to JsonPrimitive(tr.code),
-      "sources" to JsonArray(sources.zip(connections) { s, c -> JsonObject(s + ("address" to JsonPrimitive(c.address)) + ("memory" to (c.memory ?: JsonNull))) }),
+      "sources" to JsonArray(sources.zip(connections) { s, c ->
+        JsonObject(s + ("address" to JsonPrimitive(c.address)) + ("memory" to (c.memory ?: JsonNull)) + ("login" to JsonPrimitive(c.login)) +
+          ("stored" to (runCatching { json.parseToJsonElement(c.stored) }.getOrNull() ?: JsonNull)))
+      }),
     ))
-    farm = CoreFarm(whole.toString(), connections, radio, ThisComputer) { kept.putString(it.id, json.encodeToString(it)) }
+    val before = connections.associateBy { it.id }.toMutableMap()
+    farm = CoreFarm(whole.toString(), connections, radio, ThisComputer) { c ->
+      synchronized(before) {
+        val old = before.put(c.id, c)
+        if (old?.login != c.login) kept.putSecret(c.id, c.login.ifEmpty { null })
+        if (old?.stored != c.stored) files.getValue("${connections.indexOfFirst { it.id == c.id }}").let { kept.putFile(it, c.stored) }
+        if (old != c.copy(login = old?.login.orEmpty(), stored = old?.stored.orEmpty())) kept.putString(c.id, json.encodeToString(c))
+      }
+    }
     server = try {
       ApiServer(settings["port"]?.jsonPrimitive?.int ?: AppSettings.PORT, settings.word("token"), call = farm::call)
     } catch (e: Exception) {
@@ -70,9 +83,10 @@ class Serve(settings: JsonObject, private val kept: Store, radio: Radio = Device
   }
 
   /** A source as it was the last time. */
-  private fun connection(source: JsonObject): Connection {
-    val key = "${source.word("driver")} ${source.word("address")}"
-    return kept.getString(key)?.let { json.decodeFromString<Connection>(it) } ?: Connection(key, address = source.word("address"))
+  private fun connection(source: JsonObject, file: String): Connection {
+    val key = "${source.word("driver")} ${source.word("address").ifEmpty { source.word("user") }}"
+    val before = kept.getString(key)?.let { json.decodeFromString<Connection>(it) } ?: Connection(key, address = source.word("address"))
+    return before.copy(login = kept.getSecret(key).orEmpty(), stored = kept.getFile(file).orEmpty())
   }
 
   /** Tells what becomes of the sources. */

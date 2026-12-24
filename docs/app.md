@@ -45,6 +45,7 @@ The app asks what you want to connect, finds it or asks where it is, and tests t
 | A manure robot | The phone or computer near it, and the robot's PIN. The robot takes one Bluetooth connection at a time: close any other app that is connected to it. |
 | The farm's server (milking robots and animals) | Its address on the farm network and a login: see the page of its driver, on the [front page](../README.md#what-it-can-read-and-control). |
 | GEA DairyPlan C21 and the GEA VC3 selection gate | The app on [their own Windows computer](farm.md#on-windows). It finds them by itself, both in one step. |
+| CRV: inseminations, pregnancy, heats and calvings | Your e-mail address and password of CRV, once. If you have more places with cattle there, it asks the UBN of the one with the cows. It is read once a day and kept on this device, so the cows are there at once when the app starts. |
 | Another Agrigate: [a computer with the app](farm.md) or [the buttons](buttons.md) | Its address and access code. A phone's camera takes both from the QR code it shows. |
 
 On a computer the last step asks whether to keep the app on, and whether others may connect to it.

@@ -77,6 +77,8 @@ class DemoHost(override val platform: Platform, private val words: Map<String, S
   }
 }
 
+private const val CRV = "crv"
+
 private fun ago(time: Duration) = Instant.fromEpochSeconds((Clock.System.now() - time).epochSeconds).toString()
 private fun daysAgo(days: Int) = ago(days.days).take(10)
 
@@ -84,7 +86,7 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
   private val own = settings.connections.filter { it.driver == ROBOT || it.driver == ANOTHER }
   private val servers = settings.connections - own.toSet()
   private val herd = if (servers.isEmpty()) emptyList() else demoHerd(servers.first().id)
-  private val milking = servers.take(1).flatMap { demoMilking(it.id, herd) }
+  private val milking = servers.filter { it.driver != CRV }.take(1).flatMap { demoMilking(it.id, herd) }
   private val closed = MutableStateFlow(false)
 
   private fun Connection.robot() = robots[address] ?: robots.values.first()   // the Agrigate in the barn has the first one
@@ -94,7 +96,10 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
     val robot = c.robot()
     val wrong = robot.seen.value.at != null && !allowed(c)
     Source(c.id, c.name, c.driver, if (c.driver == ROBOT) "Discovery" else "Agrigate", c.address, robot.seen.value.at != null, if (wrong) "loginRejected" else null, if (wrong) tr.pinRefused else null, mapOf("machines" to Read(robot.seen.value.at)))
-  } + servers.map { Source(it.id, it.name.ifEmpty { null }, it.driver, "Lely T4C", it.address, true, reads = mapOf("machines" to Read(ago(9.seconds)), "animals" to Read(ago(9.seconds)))) }
+  } + servers.map { c ->
+    val reads = (if (c.driver == CRV) listOf("animals") else listOf("machines", "animals")).associateWith { Read(ago(9.seconds)) }
+    Source(c.id, c.name.ifEmpty { null }, c.driver, if (c.driver == CRV) "CRV" else "Lely T4C", c.address, true, reads = reads)
+  }
 
   private fun events(): List<Event> = milking.flatMap { m ->
     listOfNotNull(
@@ -194,6 +199,7 @@ private val DRIVERS = listOf(
   Driver(ROBOT, "Discovery", listOf("machines"), "bluetooth", null, "optional", "pin", MachineKind.ManureRobot, Bluetooth("00:12:ff")),
   Driver("t4c", "Lely T4C", listOf("machines", "animals", "presence"), "http", 6969, "required", "userOrKey"),
   Driver("fullsense", "Fullwood FULLSENSE", listOf("machines", "animals", "presence"), "http", 12080, "required", "user"),
+  Driver(CRV, "CRV", listOf("animals"), "http", null, "optional", "user", home = "https://crvbedrijf.nl", farm = listOf("customerNumber", "ubn")),
   Driver("astronaut", "Lely Astronaut", listOf("presence"), "udp", 6000, "required", "none", MachineKind.MilkingRobot),
   Driver("vc3", "GEA VC3", listOf("presence"), "usbpcap", null, "optional", "none"),
   Driver(ANOTHER, "Agrigate", listOf("machines", "animals"), "http", 80, "required", "token"),

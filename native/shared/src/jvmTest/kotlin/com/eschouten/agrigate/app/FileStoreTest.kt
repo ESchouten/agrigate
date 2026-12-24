@@ -23,6 +23,21 @@ class FileStoreTest {
     assertEquals(false, File(f.path + ".tmp").exists())
   }
 
+  @Test fun somethingLargeIsAFileOfItsOwn() {
+    val folder = dir()
+    val store = FileStore(File(folder, "settings.json"))
+    store.putFile("crv/herd.json", "{}")
+    store.putFile("crv/herd.json", "[]")
+    store.putFile("crv/herd-2.json", "2")
+    assertEquals("[]", File(folder, "crv/herd.json").readText())
+    assertEquals("[]", FileStore(File(folder, "settings.json")).getFile("crv/herd.json"))
+    store.putFile("crv/herd.json", null)
+    assertEquals(null, store.getFile("crv/herd.json"))
+    assertEquals(listOf("herd-2.json"), File(folder, "crv").list()!!.toList())
+    store.putFile("crv/herd-2.json", null)
+    assertEquals(false, File(folder, "crv").exists())
+  }
+
   @Test fun onlyItsUserReadsTheFolder() {
     val home = dir()
     File(home, ".config/agrigate").mkdirs()   // one that is there already, too

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <set>
 
 #include "Bytes.h"
 #include "Moment.h"
@@ -49,14 +50,20 @@ std::optional<int64_t> number(const std::map<std::string, std::string>& query, c
   return strtoll(it->second.c_str(), nullptr, 10);
 }
 
+Json wordsJson(const std::vector<const char*>& words) {
+  Json all = Json::array();
+  for (const char* word : words) all.add(word);
+  return all;
+}
+
 Json readsJson(const std::vector<What>& reads) {
   Json all = Json::array();
   for (What w : reads) all.add(name(w));
   return all;
 }
 
-/** Without an address it is looked for: in the air, or on this computer. */
-bool findsItself(const Driver& d) { return d.over != std::string("http") && d.over != std::string("udp"); }
+/** Without an address it is looked for, in the air or on this computer, or it is known. */
+bool findsItself(const Driver& d) { return d.home || (d.over != std::string("http") && d.over != std::string("udp")); }
 
 /** How often a source is read, by its own settings or the farm's: 0 is only when it is asked for. */
 int64_t refreshMs(const Json& source, const Json& farm) {
@@ -93,6 +100,8 @@ std::unique_ptr<Farm> Farm::open(const std::string& text, std::string& error) {
     own.address = s["address"].str();
     own.user = s["user"].str();
     own.password = s["password"].str();
+    own.login = s["login"].str();
+    for (const auto& known : s["farm"].members()) own.farm[known.first] = known.second.str();
     own.name = s["name"].str();
     own.id = s["id"].str();
     if (farm->source(own.id) || own.id.find('.') != std::string::npos) {   // its machines' ids would not be theirs alone
@@ -103,6 +112,7 @@ std::unique_ptr<Farm> Farm::open(const std::string& text, std::string& error) {
     own.refreshMs = refreshMs(s, settings);
     for (const auto& route : s["routes"].members()) own.routes[route.first] = route.second.str();
     if (s["memory"].isObject()) own.memory = s["memory"].dump();
+    if (s["stored"].isObject()) own.stored = s["stored"];
     own.language = settings["language"].str();
     own.keepLog = (size_t)std::max(0.0, settings["keepLog"].num((double)own.keepLog));
     const Json& only = s["read"];
@@ -261,22 +271,56 @@ const Farm::View* Farm::named(const std::vector<View>& machines, const std::stri
 }
 
 /** Her herd record: by the responder she was read by, else by her number. */
-const Animal* Farm::find(const Sighting& s) const {
+Farm::Known Farm::find(const Sighting& s) const {
   for (std::string Animal::*field : {&Animal::responder, &Animal::number}) {
     const std::string& key = field == &Animal::responder ? s.responder : s.number;
     if (key.empty()) continue;
-    for (const auto& source : sources_)
-      for (const Animal& a : source->animals)
-        if (a.*field == key) return &a;
+    for (const bool completes : {false, true})
+      for (const auto& source : sources_)
+        if (source->driver.completes == completes)
+          for (const Animal& a : source->animals)
+            if (a.*field == key) return {source.get(), &a};
   }
-  return nullptr;
+  return {};
+}
+
+/** Whether [more], of a source that completes a herd, is this animal: by their life numbers, or by what the farm calls her in a herd that has none. */
+bool Farm::same(const Known& k, const Animal& more) {
+  if (k.animal == &more) return false;
+  if (k.source->lifeNumbers || k.source->driver.completes) return !more.lifeNumber.empty() && more.lifeNumber == k.animal->lifeNumber;
+  return !more.number.empty() && more.number == k.animal->number;
+}
+
+std::vector<Farm::Known> Farm::herd() const {
+  std::vector<Known> all;
+  std::set<std::string> lives, numbers;   // of those that are listed; the numbers of herds without life numbers
+  for (const bool completes : {false, true})
+    for (const auto& s : sources_) {
+      if (s->driver.completes != completes) continue;
+      for (const Animal& a : s->animals) {
+        if (completes && (lives.count(a.lifeNumber) || numbers.count(a.number))) continue;   // another's, that is completed with this one
+        all.push_back({s.get(), &a});
+        if (!a.lifeNumber.empty()) lives.insert(a.lifeNumber);
+        if (!completes && !s->lifeNumbers && !a.number.empty()) numbers.insert(a.number);
+      }
+    }
+  return all;
+}
+
+Animal Farm::whole(const Known& k) const {
+  Animal all = *k.animal;
+  for (const auto& s : sources_)
+    if (s->driver.completes)
+      for (const Animal& more : s->animals)
+        if (same(k, more)) all.complete(more);
+  return all;
 }
 
 /** An animal at a machine: what the machine said of her, completed from her herd record. */
 Json Farm::seen(const Sighting& s) const {
   if (s.empty()) return Json();
-  const Animal* known = find(s);
-  Animal a = known ? *known : Animal();
+  const Known known = find(s);
+  Animal a = known.animal ? whole(known) : Animal();
   if (!s.number.empty()) a.number = s.number;
   if (!s.name.empty()) a.name = s.name;
   if (!s.responder.empty()) a.responder = s.responder;
@@ -349,7 +393,7 @@ std::map<const Animal*, const Farm::View*> Farm::whereabouts(const std::vector<V
   std::map<const Animal*, const View*> all;
   for (const View& v : machines) {
     const Part* p = v.place();
-    const Animal* animal = p && p->place->occupied() ? find(p->place->animal) : nullptr;
+    const Animal* animal = p && p->place->occupied() ? find(p->place->animal).animal : nullptr;
     if (!animal) continue;
     const View*& at = all[animal];
     if (!at || p->place->since > at->place()->place->since) at = &v;
@@ -408,7 +452,7 @@ bool Farm::settled() const {
 Json Farm::about() {
   std::string key = std::to_string(seq_);   // what an animal's record and place follow from: the herd is too long to go through at every call
   for (const auto& s : sources_)
-    key += "," + std::to_string(s->report(Animals).updated) + "," + std::to_string(s->report(Machines).updated) + (s->online() ? "+" : "-");
+    key += "," + std::to_string(s->report(Animals).updated) + "," + std::to_string(s->readings) + "," + std::to_string(s->report(Machines).updated) + (s->online() ? "+" : "-");
   const auto tag = [this](const char* what) { return Json(read(what, "").body["tag"]); };   // one answer in memory at a time
   if (std::exchange(herdKey_, key) != key) herdTag_ = tag("animals");
   return tagged(Json::object({{"service", "agrigate"}, {"api", kApi}, {"name", known(name_)}, {"version", known(version_)}, {"lastEvent", seq_},
@@ -430,27 +474,25 @@ Answer Farm::read(const std::string& what, const std::string& key) const {
   if (what == "animals") {
     const std::vector<View> machines = view();
     const auto where = whereabouts(machines);
-    const auto one = [&where](const Source& s, const Animal& a) {
-      Json j = json(a, true), at;
-      const auto it = where.find(&a);
+    const auto one = [&](const Known& k) {
+      Json j = json(whole(k), true), at;
+      const auto it = where.find(k.animal);
       if (it != where.end()) {
         at = it->second->json();
         at.set("since", timeJson(it->second->place()->place->since));
       }
       j.set("at", at);
-      j.set("source", s.settings.id);
+      j.set("source", k.source->settings.id);
       return j;
     };
     if (!list) {
       for (std::string Animal::*field : {&Animal::number, &Animal::responder, &Animal::lifeNumber})   // one's responder can be another's number
-        for (const auto& s : sources_)
-          for (const Animal& a : s->animals)
-            if (a.*field == key) return {200, tagged(one(*s, a))};
+        for (const Known& k : herd())
+          if (k.animal->*field == key) return {200, tagged(one(k))};
       return refuse(404, "notFound", "no animal '" + key + "'");
     }
     Json all = Json::array();
-    for (const auto& s : sources_)
-      for (const Animal& a : s->animals) all.add(one(*s, a));
+    for (const Known& k : herd()) all.add(one(k));
     return {200, tagged(Json::object({{"animals", std::move(all)}}))};
   }
   if (what == "sources") {
@@ -521,7 +563,7 @@ Farm::Question Farm::question(const std::string& method, const std::string& targ
       for (const Driver* d : drivers())
         all.add(Json::object({{"id", d->id}, {"name", d->name}, {"reads", readsJson(d->reads)}, {"over", d->over}, {"port", d->port ? Json(d->port) : Json()},
                               {"address", findsItself(*d) ? "optional" : "required"}, {"login", d->login}, {"machine", d->machine == Kind::Unknown ? Json() : Json(name(d->machine))}, {"setup", d->setup},
-                              {"bluetooth", d->bluetooth ? d->bluetooth() : Json()}}));
+                              {"bluetooth", d->bluetooth ? d->bluetooth() : Json()}, {"home", d->home ? Json(d->home) : Json()}, {"farm", wordsJson(d->farm)}}));
       return at({200, Json::object({{"drivers", all}})});
     }
     if (what == "sources" && tag.empty()) return whenRead();
