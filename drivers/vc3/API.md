@@ -18,7 +18,8 @@ agrigate follow vc3
 
 Nothing has to be set. Every USB root hub is read, and every channel of the adapter that a gate
 is on shows up as a place, `<root hub>:<channel>` (`1:4`: hub 1, the adapter's fourth port), from
-its first cow on. Which COM port that is differs per farm and does not matter here.
+its first cow on. Which COM port that is differs per farm and does not matter here. A cow that is
+identified there is told as gone out too (`visitEnded`), at the same moment: she walks through.
 
 The bus does not say what a controller is, and the parlour's recognition and the milking places
 are on the same adapter. A gate is known by its telegrams: they start with the cow's responder

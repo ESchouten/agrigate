@@ -773,8 +773,8 @@ components:
           enum: [identified, visitStarted, visitEnded, refused, state, alarm]
           description: |
             `identified`: the machine read an animal. `visitStarted`: it began to serve her (a robot:
-            the milking began). `visitEnded`: it is done and lets her out. `refused`: it does not serve
-            her (a robot: she came too early). `state`: the machine's state changed. `alarm`: it raised
+            the milking began). `visitEnded`: it is done and lets her out (a gate: at once, she
+            walks through). `refused`: it does not serve her (a robot: she came too early). `state`: the machine's state changed. `alarm`: it raised
             one. A machine that says less gives fewer kinds.
         machine: { $ref: "#/components/schemas/MachineName" }
         animal:

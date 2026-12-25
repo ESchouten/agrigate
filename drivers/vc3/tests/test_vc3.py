@@ -66,6 +66,13 @@ def test_a_gate_is_known_by_its_first_cow():
     assert not bus.gates(later=11_000)[0]   # the capture stopped
 
 
+def test_a_cow_at_a_gate_is_out_at_once():
+    bus = Bus().hear()
+    told = bus.events()
+    assert [kind for kind, *_ in told] == ["identified", "visitEnded"] * 3, told
+    assert [e[1:] for e in told[::2]] == [e[1:] for e in told[1::2]], told   # the same cow at the same moment
+
+
 def test_while_milking_only_the_gate_tells_cows():
     """The parlour's recognition sends its own telegrams (the place, then the responder: 14801059,
     15011459000000000725) and DairyPlan answers each one; the gate's cows are 247 (twice, answered)
@@ -94,7 +101,7 @@ def test_other_usb_traffic_and_other_telegrams():
 
 
 def seen(farm):
-    return [(e["machine"]["id"], e["animal"]["responder"]) for e in farm.events()["events"]]
+    return [(e["machine"]["id"], e["animal"]["responder"]) for e in farm.events()["events"] if e["kind"] == "identified"]
 
 
 def test_python_plays_a_file_back():

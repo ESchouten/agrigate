@@ -62,7 +62,8 @@ class Places {
 
   /** The place [id], added (as [kind]) when it is new. */
   Place& at(const std::string& id, Kind kind);
-  /** The source identified [a] at [p]. The same animal there again within 5 s is the same one. */
+  /** The source identified [a] at [p]. The same animal there again within 5 s is the same one. A gate
+   *  has let her out at once: she walks through it. */
   void identified(Place& p, const Sighting& a, int64_t now);
   /** [p] started serving an animal (a robot: the milking started): the one identified closest to
    *  [now], within a minute. A start during a visit is the same visit. */

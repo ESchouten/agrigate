@@ -113,6 +113,7 @@ Good to know:
   to the next, the first also identifies the cows that walk through.
 - `visitStarted` has the start as its `time` but comes about 10 seconds later: by then it is sure
   whose visit it is.
+- A cow walks through a gate, so there an `identified` comes with a `visitEnded` of the same `time`.
 - When a source does not answer, what it said before stays, with `online` false; `/api/sources`
   tells what is wrong.
 - **Why something shows, or does not**, is in the log of its source, `/api/sources/<id>/log`: when it answered and
@@ -179,7 +180,7 @@ with Farm([{"driver": "discovery", "password": "<the robot's PIN>", "name": "Bar
 | `t4c` | alarms and figures; `state` is `unknown` with the server's number in `stateRaw` | the last cow each robot dealt with, by number, as often as it is asked | everything; `workNumber` is empty (in the Netherlands it is usually the last four digits before the check digit of the life number) |
 | `fullsense` | the state, the last alarm (which may be over) and the figures of the last 24 hours | as it happens, by number and name. A cow let go without being milked is a `visitEnded` without an animal: the server does not say which | no group, sires or expected calving; day counts counted by the driver |
 | `astronaut` | | as it happens: number, name, responder, visits and refusals | |
-| `vc3` | | as it happens, by responder; a gate is known by its first cow | |
+| `vc3` | | as it happens, by responder, and out at once; a gate is known by its first cow | |
 | `dairyplan` | | | number, name, group, responder, reproduction, number of inseminations |
 | `icar` | the milking robots that milked since it was started, and their figures of the last 24 hours; no state or alarms | | what the server has of the standard; no group; day counts counted by the driver |
 
