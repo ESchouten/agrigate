@@ -410,6 +410,42 @@ def test_the_app_through_the_buttons():
             assert m.barn.robot.mode == "home" and not m.barn.robot.schedule   # as "no" left it
 
 
+def test_what_the_farm_calls_its_routes():
+    """Named in an app that reaches the robot through the buttons: on their keys, and in every other app."""
+    with on_wifi() as m:
+        ready(m)
+        until(lambda: api(m, "GET", "/api")[0] == 200)
+        name = lambda route, to: api(m, "POST", f"/api/machines/robot-1a2b/routes/{route}/name", body=json.dumps({"name": to}).encode())
+        assert name("A", "Wachtruimte")[1]["done"] == "named"
+        m.shows("A Wachtruimte", "B", "C")
+        name("B", "Doorsteek naar achteren bij de melkrobot")   # as long as it can be
+        name("C", "Jongvee’s stal 🐄")
+        m.shows("A Wachtruimte", "B Doorsteek", "C Jongvee’s")
+        assert m.barn.robot.pressed == []
+        m.press(MIDDLE)
+        m.shows("Doorsteek naar achteren", "Annuleren")
+        m.shows("Rijdt", "Doorsteek naar", "... gestart in")
+        time.sleep(1)
+        m.press(LEFT)
+        asked(m, "Nee")
+        m.press(RIGHT)
+        m.shows("Route afgebroken", "A Wachtruimte")
+        m.crash()
+        m.shows("A Wachtruimte", "C Jongvee’s")
+        m.barn.away = True
+        m.press(MIDDLE)
+        m.shows("Geen verbinding met de robot")
+        m.barn.away = False
+        m.press(LEFT)
+        m.shows("Doorsteek", "... mislukt")
+        name("B", "")
+        name("C", "🐄")   # nothing of it can be written here
+        m.press(RIGHT)
+        m.shows("Route C gestart in")
+        (robot,) = api(m, "GET", "/api/machines")[1]["machines"]
+        assert [r["name"] for r in robot["driving"]["routes"]] == ["Wachtruimte", None, "🐄", None]
+
+
 def test_the_robot_goes_before_who_looks():
     """With little memory left there is no answer for an app that only looks, and there is one for a command."""
     with on_wifi() as m:

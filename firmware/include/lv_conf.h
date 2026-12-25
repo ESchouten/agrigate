@@ -26,6 +26,7 @@
 #define LV_FONT_MONTSERRAT_14 0
 #define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(ui_font_body)
 #define LV_FONT_DEFAULT &ui_font_body
+#define LV_USE_FONT_PLACEHOLDER 0      // a character they do not have, in a name from a phone, is left out
 
 // no theme: every object is styled by the firmware (ui:: in Ui.h)
 #define LV_USE_THEME_DEFAULT 0

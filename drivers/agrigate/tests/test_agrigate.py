@@ -98,6 +98,10 @@ def test_a_button_on_the_wall():
     with Another([alone]) as there, Farm([{"driver": "agrigate", "address": there.url, "name": "Alley", "routes": {"A": "Feed alley"}}]) as farm:
         m, = farm.machines()
         assert m["name"] == "Alley" and [r["name"] for r in m["driving"]["routes"]] == ["Feed alley", "Barn", None, None]
+        m = farm.name_route("Alley", "A", "Wachtruimte")   # kept there, for everyone
+        assert m["driving"]["routes"][0]["name"] == there.get("/api/machines")["machines"][0]["driving"]["routes"][0]["name"] == "Wachtruimte"
+        Farm.at(there.url, there.token).name_route("discovery", "B", "Yard")   # by another phone
+        until(lambda: farm.machine("Alley")["driving"]["routes"][1]["name"] == "Yard")
         assert farm.start("Alley", "A")["name"] == "Alley" and farm.machine("agrigate.discovery")["state"] == "working"
 
 

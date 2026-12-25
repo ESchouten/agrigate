@@ -38,8 +38,7 @@ data class Connection(
   val name: String = "",
   /** Only these of what its driver can tell ("machines", "animals", "presence"); empty: everything. */
   val read: Set<String> = emptySet(),
-  /** What the farm calls its machine's routes, and those this app does not show. */
-  val routes: Map<String, String> = emptyMap(),
+  /** The routes of its machine that this app does not show. */
   val hidden: Set<String> = emptySet(),
   val device: Device? = null,
   /** What its driver wants to know the next time. */
@@ -110,7 +109,6 @@ data class AppSettings(
         put("user", c.user)
         put("password", c.password)
         put("name", c.name)
-        putJsonObject("routes") { c.routes.forEach { (route, name) -> put(route, name) } }
         if (c.read.isNotEmpty()) putJsonArray("read") { c.read.forEach { add(it) } }
         if (c.driver == ROBOT && !alwaysOn) put("refreshSeconds", 0)
         c.memory?.let { put("memory", it) }

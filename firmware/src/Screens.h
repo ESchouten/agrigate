@@ -25,10 +25,12 @@ enum class Home {
 Home about(const robot::Seen& robot);
 /** What came of the last command, under how the robot is now. */
 struct Note {
-  std::string text;
+  std::string about, text;   // "Route A", which is cut short when they do not fit; "started in 0.8 s"
   bool good = true;
 };
 void home(const robot::Seen& robot, const Note& note);
+/** What the farm calls route [letter], as far as it can be written here; "" for nothing. */
+std::string routeName(const robot::Seen& robot, char letter);
 /** The same text as long as that screen is the same: for who draws it again when it changed. */
 std::string homeText(const robot::Seen& robot, const Note& note);
 

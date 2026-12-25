@@ -152,6 +152,25 @@ def test_its_routes():
         assert m["driving"]["routes"][2]["runs"] == "1 2 3" and m["driving"]["schedule"] is True and m["driving"]["nextRun"] == "21:00" and m["updated"] and not m["online"]
 
 
+def test_what_the_farm_calls_its_routes():
+    names = lambda m: [r["name"] for r in m["driving"]["routes"]]
+    with barn() as farm:
+        assert "names" in farm.machine("Barn")["can"]
+        tag = farm.machine("Barn")["tag"]
+        assert names(farm.name_route("Barn", "A", "Wachtruimte")) == ["Wachtruimte", None, None, None]   # instead of that of the settings
+        assert names(farm.name_route("Barn", "C", "Boxen \"één\"")) == ["Wachtruimte", None, "Boxen \"één\"", None]
+        m = farm.machine("Barn")
+        assert m["tag"] != tag and m["running"] is None and m["lastCommand"] is None and Air.tries == 0   # the robot is not told
+        for wrong in ({}, {"name": 1}, {"name": "x" * 41}, {"name": "two\nlines"}):
+            assert refused(farm.command, "Barn", "routes/A/name", wrong) == "badRequest"
+        assert refused(farm.name_route, "Barn", "E", "Yard") == "notFound" and farm.machine("Barn")["driving"] == m["driving"]
+    kept = links.kept("discovery " + ADDRESS)["memory"]
+    with barn(memory=kept) as farm:
+        assert names(farm.command("Barn", "routes/read")) == ["Wachtruimte", None, "Boxen \"één\"", None]
+        farm.name_route("Barn", "C", "")
+        assert names(farm.name_route("Barn", "a", "")) == ["Feed alley", None, None, None]
+
+
 def test_the_schedule():
     with barn(schedule=True) as farm:
         assert farm.schedule("Barn", False)["driving"]["schedule"] is False

@@ -4,6 +4,7 @@ package com.eschouten.agrigate.ui
 import com.eschouten.agrigate.AppVersion
 import com.eschouten.agrigate.api.Driver
 import com.eschouten.agrigate.api.Machine
+import com.eschouten.agrigate.app.ANOTHER
 import com.eschouten.agrigate.app.AppSettings
 import com.eschouten.agrigate.app.Broker
 import com.eschouten.agrigate.app.Connection
@@ -13,6 +14,7 @@ import com.eschouten.agrigate.app.LogKind
 import com.eschouten.agrigate.host.Platform
 import com.eschouten.agrigate.texts.appLanguages
 import com.eschouten.agrigate.texts.tr
+import kotlinx.coroutines.launch
 
 internal fun Shell.settingsPage(s: FarmState, u: Ui, now: Long): Page {
   val settings = s.settings
@@ -137,10 +139,10 @@ internal fun Shell.connectionPage(s: FarmState, u: Ui, c: Connection): Page {
       if (driver.login.startsWith("user")) Row("user", tr.user, c.user.ifEmpty { "–" }, glyph = Glyph.Phone) { askText(tr.user, c.user) { text -> edit(c.id) { it.copy(user = text) } } } else null,
       if (driver.login != "none") Row("password", passwordLabel(driver), dots(c.password).ifEmpty { if (near) tr.noPin else tr.noCode }, glyph = Glyph.Lock) { askPassword(c) } else null,
       sameMachine(s, driver, s.settings.same[c.id]) { other -> change { it.joined(c.id, other) } },
+      machine?.takeIf { it.can("start") }?.let { m -> Row("routes", tr.manualRoutes, m.driving?.routes.orEmpty().joinToString { s.routeTitle(s.ref(m), it.id) }, glyph = Glyph.Play) { open(u, Screen.OfRoutes(s.ref(m))) } },
       Row("test", tr.testConnection, if (near) tr.testConnectionSub else tr.refreshAll, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { if (machine?.can("refresh") == true) tell(c.id, "refresh") else refresh(loud = true) },
       Row("log", tr.logbook, tr.sourceLogHelp(animals = driver.reads.any { it != "machines" }), glyph = Glyph.Logbook) { open(u, Screen.OfLog(c.id, name)) },
     )))
-    machine?.driving?.let { add(routes(s, c, machine, busy)) }
     if (driver.reads.size > 1) add(reads(c, driver))
     add(Press(Action(tr.remove, "connection-remove", primary = false, enabled = !busy, glyph = Glyph.Delete, danger = true) {
       ask(Confirm(Glyph.Delete, tr.removeQ(name), tr.removeBody, tr.remove, tr.cancel) {
@@ -174,18 +176,31 @@ private fun Shell.reads(c: Connection, driver: Driver): Rows {
   }, footer = tr.dataHelp)
 }
 
-private fun Shell.routes(s: FarmState, c: Connection, m: Machine, busy: Boolean): Rows {
+/** What the farm calls a machine's routes, and which of them this app shows. */
+internal fun Shell.routesPage(s: FarmState, m: Machine): Page {
   val ref = s.ref(m)
-  return Rows(tr.routes, m.driving?.routes.orEmpty().map { r ->
-    val named = s.routeTitle(ref, r.id) != tr.routeLetter(r.id)
+  val busy = s.busy(m)
+  val connection = s.connection(ref)
+  val names = m.can("names")   // not yet when the Agrigate it is reached through is an older one
+  val rows = m.driving?.routes.orEmpty().map { r ->
+    val title = s.routeTitle(ref, r.id)
+    val hidden = r.id in connection?.hidden.orEmpty()
     Row(
-      "route-${r.id}", s.routeTitle(ref, r.id),
-      listOfNotNull(if (named) tr.routeTapToChange(r.id) else tr.tapToName, r.runs?.let { if (it.isBlank()) tr.routeEmpty else tr.routeParts(it) }).joinToString(" · "),
-      badge = r.id, muted = r.id in c.hidden, on = r.id !in c.hidden, flip = { on -> edit(c.id) { it.copy(hidden = if (on) it.hidden - r.id else it.hidden + r.id) } },
-    ) { askText(tr.routeNameTitle(r.id), c.routes[r.id].orEmpty(), hint = tr.routeNameHint) { text -> edit(c.id) { it.copy(routes = if (text.isEmpty()) it.routes - r.id else it.routes + (r.id to text)) } } }
-  } + listOfNotNull(
-    if (m.can("routes")) Row("read-routes", tr.readRoutes, tr.readRoutesSub, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { tell(ref, "routes/read") } else null,
-  ), footer = tr.routesHelp)
+      "route-${r.id}", title,
+      listOfNotNull(
+        if (!names) null else if (r.name.isNullOrEmpty()) tr.tapToName else tr.routeTapToChange(r.id),
+        r.runs?.let { if (it.isBlank()) tr.routeEmpty else tr.routeParts(it) },
+      ).joinToString(" · "),
+      badge = r.id, muted = hidden, on = connection?.let { !hidden },
+      flip = connection?.let { { on -> edit(it.id) { c -> c.copy(hidden = if (on) c.hidden - r.id else c.hidden + r.id) } } },
+      tap = {
+        val help = if (connection?.driver == ANOTHER) tr.routeNameThere(connection.address) else ""
+        askText(tr.routeNameTitle(r.id), r.name.orEmpty(), hint = tr.routeNameHint, help = help) { name -> scope.launch { say(app.name(ref, r.id, name).message) } }
+      }.takeIf { names },
+    )
+  }
+  val read = Row("read-routes", tr.readRoutes, tr.readRoutesSub, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { tell(ref, "routes/read") }.takeIf { m.can("routes") }
+  return Page("routes", tr.manualRoutes, listOf(Rows(title(m), rows + listOfNotNull(read), footer = if (names) tr.routesHelp else tr.namesLater + "\n" + tr.routesHelp)))
 }
 
 // ---- the logbook ----

@@ -106,7 +106,7 @@ class Farm {
   Question setUp(Source& s, const Json& body);
   /** [what] of a machine: a command, or (GET) something it shows only while it is asked for. [waitMs] -1:
    *  as long as it takes. */
-  Question command(const std::string& machine, const std::string& method, const std::string& what, const std::string& tag, int64_t waitMs);
+  Question command(const std::string& machine, const std::string& method, const std::string& what, const std::string& body, const std::string& tag, int64_t waitMs);
   Question shown(const std::shared_ptr<Command>& c) const;
   /** Something changed that a question may wait for. */
   void tell();

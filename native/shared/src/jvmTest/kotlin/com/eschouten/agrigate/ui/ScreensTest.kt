@@ -53,7 +53,7 @@ class ScreensTest {
   private fun Page.fact(id: String) = header!!.facts.first { it.id == id }
   private fun Page.type(testId: String, text: String) = blocks.filterIsInstance<Field>().first { it.testId == testId }.changed(text)
   private fun Page.press(testId: String) {
-    val action = (buttons + tools + blocks.filterIsInstance<Press>().map { it.action } + notes.flatMap { it.actions }).first { it.testId == testId }
+    val action = (buttons + tools + blocks.filterIsInstance<Press>().map { it.action } + notes.flatMap { it.actions } + blocks.filterIsInstance<Rows>().mapNotNull { it.action }).first { it.testId == testId }
     assertTrue(action.enabled, testId)
     action.tap()
   }
@@ -214,14 +214,22 @@ class ScreensTest {
     page("settings").row("row-language").press()
     dialog<Choices>().choices.first { it.testId == "language-nl" }.tap()
     page("settings") { title == "Instellingen" }.row("row-connection-robot").press()
-    page("connection") { has("row-route-D") }.row("row-route-D").flip!!(false)
-    page("connection") { row("row-route-D").on == false }.row("row-route-A").press()
+    page("connection").row("row-routes").press()
+    page("routes").row("row-route-D").flip!!(false)
+    page("routes") { row("row-route-D").on == false }.row("row-route-A").press()
     dialog<TextDialog>().saved(" Voergang ")
-    page("connection") { row("row-route-A").title == "Voergang" }.row("row-read-routes").press()
-    page("connection") { "deelroutes 2 3" in row("row-route-B").subtitle }
+    page("routes") { row("row-route-A").title == "Voergang" }.row("row-read-routes").press()
+    page("routes") { "deelroutes 2 3" in row("row-route-B").subtitle }
+    shell.back()
+    assertEquals("Voergang, Route B, Route C, Route D", page("connection").row("row-routes").subtitle)
     shell.back()
     shell.back()
     assertEquals(listOf("Voergang", "Route B", "Route C"), page("home") { !has("route-D") }.rows.filter { it.badge != null }.map { it.title })
+    page("home").press("home-edit")
+    page("routes").row("row-route-A").press()
+    dialog<TextDialog>().run { assertEquals("Voergang", field.value) ; saved("") }
+    page("routes") { row("row-route-A").title == "Route A" }
+    shell.back()
     shell.app.command("robot", "schedule/off")
     page("home").press("home-settings")
     page("settings").row("row-logbook").press()

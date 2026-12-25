@@ -172,7 +172,7 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
           } else if (method != "POST") {
             throw FarmError("notFound", "nothing at $method $path")
           } else {
-            ok(Done(c.robot().run(what, allowed(c)), c.robot().machine(c)))
+            ok(Done(c.robot().run(what, allowed(c), body), c.robot().machine(c)))
           }
         }
         else -> throw FarmError("notFound", "no $path")
@@ -241,6 +241,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
   private val english = (words["lang"] ?: tr.code) == "en"
   private val language = if (english) "en" else "nl"
   private val pause = words["delay"]?.toLongOrNull() ?: 250L
+  private var names = words["names"]?.split(',')?.associate { it.substringBefore(':') to it.substringAfter(':').replace('+', ' ') }.orEmpty()   // of its routes
   private var schedule = words["schedule"] != "off"
   private var mode = words["mode"] ?: "home"   // home, menu, main, safety, manual, charger, driving, question, abort
   private var resume = false                   // the schedule comes back on after the route, or driving by hand
@@ -266,10 +267,10 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
       state = when (s.screen) { "" -> MachineState.Unknown; "driving" -> MachineState.Working; "abort" -> MachineState.Assistance; else -> MachineState.Idle },
       stateRaw = "WANDVOLG_DST".takeIf { s.screen == "driving" }, language = language.takeIf { s.at != null },
       asks = "finishRoute".takeIf { s.screen == "abort" }, batteryVolt = 13.5.takeIf { s.at != null },
-      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"), running = running.value, lastCommand = last, sources = listOf(KnownBy(c.id, c.machine.removePrefix("${c.id}."))),
+      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual"), running = running.value, lastCommand = last, sources = listOf(KnownBy(c.id, c.machine.removePrefix("${c.id}."))),
       driving = Driving(
         s.schedule, "21:00".takeIf { s.at != null }, route = "1".takeIf { s.screen == "driving" },
-        routes = ROUTES.zip(RUNS) { id, runs -> Route(id, c.routes[id], if (s.runs) runs.filter(Char::isDigit).toList().joinToString(" ") else null) },
+        routes = ROUTES.zip(RUNS) { id, runs -> Route(id, names[id]?.ifEmpty { null }, if (s.runs) runs.filter(Char::isDigit).toList().joinToString(" ") else null) },
       ),
     )
   }
@@ -281,7 +282,11 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
 
   // ---- the API
 
-  suspend fun run(what: String, allowed: Boolean): String {
+  suspend fun run(what: String, allowed: Boolean, body: String = ""): String {
+    if (what.endsWith("/name")) {
+      names = names + (what.split('/')[1] to json.decodeFromString<Route>(body).name.orEmpty())
+      return "named"
+    }
     if (what == "cancel") {
       cancelled = true
       return "cancelling"

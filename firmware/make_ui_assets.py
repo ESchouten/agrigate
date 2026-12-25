@@ -6,8 +6,8 @@ change a font, a size or an icon:
     npm install lv_font_conv@1.5.3 @fontsource/inter@5.1.1      # once, in any folder
     NODE_MODULES=<that folder>/node_modules python3 firmware/make_ui_assets.py
 
-Fonts: Inter (SIL Open Font License 1.1, rsms/inter), ASCII and the accented letters of western
-Europe, plus the FontAwesome Free icons (SIL OFL 1.1, as LVGL ships them) listed in
+Fonts: Inter (SIL Open Font License 1.1, rsms/inter), ASCII, the accented letters of western
+Europe and a phone's apostrophe, plus the FontAwesome Free icons (SIL OFL 1.1, as LVGL ships them) listed in
 ICONS; src/Icons.h names them for the code. 4 bits per pixel (anti-aliased).
 """
 import glob
@@ -26,7 +26,7 @@ ICONS = {
 SYMBOLS = ",".join("0x%X" % c for c in ICONS.values())
 
 # name: (weight, px, characters, icons)
-ALL, ASCII = "0x20-0x7E,0xC0-0xFF", "0x20-0x7E"
+ALL = "0x20-0x7E,0xC0-0xFF,0x2019"
 FIGURES = "0x20,0x2D-0x2E,0x30-0x3A,0x41-0x5A,0x61-0x7A"   # and letters
 HUGE = "0x2D,0x30-0x3A," + ",".join("0x%X" % ord(c) for c in sorted(set("RijdtDriving")))   # a time, and that it drives
 FONTS = {
@@ -35,7 +35,7 @@ FONTS = {
     "ui_font_title": (700, 32, ALL, True),
     "ui_font_big": (700, 44, FIGURES, False),
     "ui_font_huge": (700, 62, HUGE, False),
-    "ui_font_small": (600, 13, ASCII, False),
+    "ui_font_small": (600, 13, ALL, False),
 }
 
 

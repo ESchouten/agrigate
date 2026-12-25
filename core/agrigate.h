@@ -93,7 +93,8 @@ typedef struct agrigate_farm agrigate_farm;
  *        "read": only these of what the driver reads: "machines", "animals", "presence" (which
  *            animal is where),
  *        "refreshSeconds": of this source,
- *        "routes": {"A": "Feed alley"}      what the farm calls a machine's routes,
+ *        "routes": {"A": "Feed alley"}      what the farm calls a machine's routes, for those that were
+ *            given no name there ("routes/A/name" in the API),
  *        "memory": what the source gave to keep the last time}],
  *    "same": {"robot-1": "t4c.101"}      machines that two sources know, by the ids they would have:
  *        the first is the second, one machine with that id}

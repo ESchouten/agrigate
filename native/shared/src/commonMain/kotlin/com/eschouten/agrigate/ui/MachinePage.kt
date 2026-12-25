@@ -207,7 +207,7 @@ private fun Shell.routes(s: FarmState, u: Ui, m: Machine, ref: String, busy: Boo
       ) { run(ref, r.id) }
     },
     footer = if (shown.isEmpty()) tr.allRoutesHidden else "",
-    action = connection?.let { Action(tr.edit, "home-edit") { open(u, Screen.OfConnection(it.id)) } }, cards = true,
+    action = if (connection != null || m.can("names")) Action(tr.edit, "home-edit") { open(u, Screen.OfRoutes(ref)) } else null, cards = true,
   )
 }
 

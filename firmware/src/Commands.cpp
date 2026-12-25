@@ -56,7 +56,11 @@ class Asked {
 // ---- how it goes
 
 static std::string titleOf(const std::string& what) {
-  if (starts(what, "routes/")) return tx::route + " " + what[7];
+  if (starts(what, "routes/") && what != "routes/read") {
+    const char letter = (char)toupper(what[7]);
+    const std::string name = screens::routeName(robot::seen(), letter);
+    return name.empty() ? tx::route + " " + letter : name;
+  }
   return starts(what, "manual/") ? tx::manual : starts(what, "schedule/") || what == "refresh" ? tx::schedule : tx::route;
 }
 
@@ -148,8 +152,8 @@ screens::Note news() {
   return last;
 }
 
-static void note(const std::string& text, bool good) {
-  last = {text, good};
+static void note(const std::string& text, bool good, const std::string& about = "") {
+  last = {about, text, good};
   lastAt = millis();
 }
 
@@ -171,7 +175,7 @@ static void stay() {
 /** A command that worked, in a line on the home screen. */
 static std::string inWords(const Outcome& o) {
   const std::string& done = o.ended.done;
-  if (done == "started") return titleOf(o.ended.what) + " " + tx::started + inSeconds(o.ms);
+  if (done == "started") return tx::started + inSeconds(o.ms);
   if (done == "continued") return tx::routeContinues;
   if (done == "ended") return tx::routeCancelled;
   if (done == "manualOff") return tx::manualDone;
@@ -183,7 +187,7 @@ static void tell(const Outcome& o) {
   const std::string &what = o.ended.what, &error = o.ended.error;
   if (what.empty()) return;
   if (o.good() || error == "cancelled") {
-    note(o.good() ? inWords(o) : tx::cancelled, true);
+    note(o.good() ? inWords(o) : tx::cancelled, true, o.ended.done == "started" ? titleOf(what) : "");
     return beep(o.good() ? Tone::Good : Tone::Heard);
   }
   const bool stopping = what == "stop";
@@ -191,7 +195,7 @@ static void tell(const Outcome& o) {
     note(tx::drivesNoMore, true);
     return beep(Tone::Heard);
   }
-  note(titleOf(what) + " " + tx::failed, false);
+  note(tx::failed, false, titleOf(what));
   beep(Tone::Wrong);
   if (error == "unreachable") screens::failed(tx::noLink, stopping ? tx::stopItThere : tx::noLinkWhy);
   else if (error == "loginRejected") screens::failed(tx::pinRefused, tx::pinRefusedWhy);

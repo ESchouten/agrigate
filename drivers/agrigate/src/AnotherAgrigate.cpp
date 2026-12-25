@@ -85,13 +85,13 @@ class AnotherAgrigate : public HttpSource {
     places.all = std::move(here);
   }
 
-  /** With one machine there, a button on its wall say, the settings here name that and its routes. */
+  /** With one machine there, a button on its wall say, the settings here name that, and its routes without a name. */
   Machine called(Machine m) const {
     if (!alone_) return m;
     if (!settings.name.empty()) m.name = settings.name;
     if (m.driving)
       for (Route& r : m.driving->routes)
-        if (const auto own = settings.routes.find(r.id); own != settings.routes.end() && !own->second.empty()) r.name = own->second;
+        if (const auto own = settings.routes.find(r.id); r.name.empty() && own != settings.routes.end()) r.name = own->second;
     return m;
   }
 
@@ -152,7 +152,7 @@ class AnotherAgrigate : public HttpSource {
   void pass(const std::shared_ptr<Command>& c, int timeoutMs) {
     std::string path = "/api/machines/" + escape(c->machine) + "/" + escape(c->what, "/");
     if (c->method == "GET") path += "?wait=" + std::to_string(c->waitMs / 1000) + "&tag=" + escape(c->tag);
-    aside(request(c->method, path, "", timeoutMs), [this, c](int status, const std::string& body) {
+    aside(request(c->method, path, c->body.isNull() ? "" : c->body.dump(), timeoutMs), [this, c](int status, const std::string& body) {
       if (!keys_.empty() && keys_.front() == c) {
         keys_.pop_front();
         if (!keys_.empty()) pass(keys_.front(), kAnswerMs);

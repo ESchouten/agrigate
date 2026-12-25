@@ -49,6 +49,7 @@ internal sealed interface Screen {
   data class OfMachine(val ref: String) : Screen
   /** [byHand]: with only the keys to drive it, called what they do there. */
   data class OfPanel(val ref: String, val byHand: Boolean = false) : Screen
+  data class OfRoutes(val ref: String) : Screen
   data object Animals : Screen
   data class OfAnimal(val key: String) : Screen
   data object Settings : Screen
@@ -109,6 +110,7 @@ class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = 
       null -> if (s.settings.onboarded) v.copy(page = homePage(s, u, now)) else v.copy(welcome = welcome(u))
       is Screen.OfMachine -> s.machine(screen.ref)?.let { v.copy(page = machinePage(s, u, it, now, first = false)) }
       is Screen.OfPanel -> v.copy(panel = panelView(s, u, screen))
+      is Screen.OfRoutes -> s.machine(screen.ref)?.let { v.copy(page = routesPage(s, it)) }
       Screen.Animals -> v.copy(page = animalsPage(s, u))
       is Screen.OfAnimal -> s.animals.firstOrNull { it.key == screen.key }?.let { v.copy(page = animalPage(s, u, it, now)) }
       Screen.Settings -> v.copy(page = settingsPage(s, u, now))

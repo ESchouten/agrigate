@@ -20,6 +20,8 @@ no app, no account. One robot per M5Stack; [which robots](../README.md#what-it-c
 - **By hand**: tap left / middle / right for the left motor, the direction and the right motor; hold
   the middle one to drive. Hold right for the way onto the charger (choose its side with left / right,
   hold the middle one to start) and left when you are done.
+- A route that was given a name in an app that is [linked to the buttons](#with-wifi) has that name on its key,
+  under the letter.
 - The screen dims, but every press acts at once.
 - It speaks Dutch or English: the language of the robot, or the one chosen in Settings > Language.
 
