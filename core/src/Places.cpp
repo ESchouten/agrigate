@@ -43,6 +43,8 @@ void Places::identified(Place& p, const Sighting& a, int64_t now) {
   p.recent.push_back({now, a});
   if (p.recent.size() > kRecentKept) p.recent.erase(p.recent.begin());
   told.push_back({Event::Identified, now, p.id, a});
+  // She walks on through a gate: nobody else tells that she is out.
+  if (p.kind == Kind::Gate) told.push_back({Event::VisitEnded, now, p.id, a});
 }
 
 void Places::visitStarted(Place& p, int64_t now) {

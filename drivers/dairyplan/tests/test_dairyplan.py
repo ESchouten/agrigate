@@ -101,7 +101,7 @@ def test_windows_reads_a_snapshot_copy():
 
 def test_the_herd_names_the_gates_cows():
     with Farm([{"driver": "dairyplan", "address": folder_with(dpdairy())}, {"name": "Gate", "driver": "vc3", "address": CAPTURE}]) as farm:
-        events = until(lambda: len(farm.events()["events"]) == 3 and farm.events()["events"])
+        events = until(lambda: len(farm.events()["events"]) == 6 and farm.events()["events"])[::2]   # each cow identified, and out at once
         assert [(e["machine"]["name"], e["animal"]["responder"], e["animal"]["number"], e["animal"]["name"], e["animal"]["reproduction"]) for e in events] == [
             ("Gate", "245", "3017", None, "open"), ("Gate", "43", "2119", "BERTHA 4", "pregnant"), ("Gate", "55", "2732", "CLÄRA 2", "inseminated")], events
         assert farm.machine("Gate")["animal"]["number"] == "2732" and farm.animal("2732")["at"]["name"] == "Gate"
