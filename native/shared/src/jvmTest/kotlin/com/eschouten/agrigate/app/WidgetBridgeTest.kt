@@ -106,6 +106,8 @@ class WidgetBridgeTest {
     app.front(true)
     withTimeout(5_000) { while (WidgetBridge.robots(store).isEmpty()) delay(10) }
     FarmApp.current = app
+    app.name("robot", "A", "Wachtruimte")
+    withTimeout(5_000) { while (WidgetBridge.tile(store, "robot", "A").title != "Wachtruimte" || redrawn < 2) delay(10) }
     assertTrue(WidgetBridge.tap(app.host, store, "robot", "A") {}.ok)
     assertEquals(LogKind.Route, app.state.value.log.first().kind)
     assertTrue(redrawn > 0)

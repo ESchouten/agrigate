@@ -21,8 +21,8 @@ class FarmError(val error: String, message: String) : Exception(message)
 
 fun refused(status: Int, error: String, message: String) = Answer(status, json.encodeToString(Refused(error, message)))
 
-suspend inline fun <reified T> Farm.ask(method: String, path: String): T {
-  val answer = call(method, path)
+suspend inline fun <reified T> Farm.ask(method: String, path: String, body: String = ""): T {
+  val answer = call(method, path, body)
   if (answer.status == 200 || answer.status == 202) {
     runCatching { json.decodeFromString<T>(answer.body) }.onSuccess { return it }
   } else {
@@ -44,7 +44,7 @@ suspend fun Farm.sourcesOf(another: String): List<Source> = ask<Sources>("GET", 
 suspend fun Farm.drivers(): List<Driver> = ask<Drivers>("GET", "/api/drivers").drivers
 suspend fun Farm.refresh(wait: Int): List<Source> = ask<Sources>("POST", "/api/refresh?wait=$wait").sources
 
-/** Tells a machine [what]: "routes/A/start", "schedule/off". Answers when that is done. */
-suspend fun Farm.command(machine: String, what: String): Done = ask("POST", "/api/machines/${machine.encodeURLPathPart()}/$what")
+/** Tells a machine [what]: "routes/A/start", "schedule/off", some with a [body]. Answers when that is done. */
+suspend fun Farm.command(machine: String, what: String, body: String = ""): Done = ask("POST", "/api/machines/${machine.encodeURLPathPart()}/$what", body)
 suspend fun Farm.panel(machine: String, tag: String, wait: Int): Panel =
   ask("GET", "/api/machines/${machine.encodeURLPathPart()}/panel?wait=$wait&tag=${tag.encodeURLParameter()}")

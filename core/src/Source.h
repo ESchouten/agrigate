@@ -48,7 +48,7 @@ struct Settings {
   std::string address, user, password, name;
   std::array<bool, kWhats> read{};   // of what the driver reads: what is wanted
   int64_t refreshMs = 300000;        // 0: only when it is asked for
-  std::map<std::string, std::string> routes;   // the farm's own names for a machine's routes
+  std::map<std::string, std::string> routes;   // what the farm calls a machine's routes, for those that were given no name there
   std::string memory;                // what the source gave to keep the last time (Source::keep), JSON
   std::string language;              // of what is said to people: "en" or "nl"
   size_t keepLog = 500;              // entries of its log
@@ -59,6 +59,7 @@ struct Settings {
 struct Command {
   std::string machine;   // its id at its source
   std::string method, what;   // "POST", "routes/A/start"; "GET", "panel"
+  Json body;             // of a POST that says more: {"name": "Feed alley"}
   std::string tag;       // of a GET: the answer that is known already (tagged()): another one, or
   int64_t waitMs = 0;    // the same after this long; of a POST: how long the consumer waits for it
   int status = 0;        // of the answer; 0: it is under way

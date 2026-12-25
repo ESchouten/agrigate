@@ -32,7 +32,6 @@ object AppStart {
       connections = listOfNotNull(
         Connection(
           "robot", ROBOT, robot.address, password = DemoHost.PIN, name = robot.device.name, device = robot.device,
-          routes = words["names"]?.split(',')?.associate { it.substringBefore(':') to it.substringAfter(':').replace('+', ' ') }.orEmpty(),
           hidden = words["routes"]?.let { shown -> ROUTES.filter { it !in shown }.toSet() }.orEmpty(),
         ).takeIf { words["setup"] == "done" },
         Connection("server", "t4c", "10.4.1.1", name = "T4C").takeIf { words["farm"] == "on" },

@@ -132,6 +132,24 @@ paths:
         presses it to stop the robot is not told that it is busy. For a button on the wall or on a screen.
       parameters: [{ $ref: "#/components/parameters/WaitDone" }]
       responses: *command
+  /api/machines/{machine}/routes/{route}/name:
+    parameters: *route
+    post:
+      summary: Give a route a name of the farm's own
+      operationId: nameRoute
+      description: |
+        Everyone who asks here sees it from then on, as the route's `name`. It is done at once: the robot
+        itself is not told, as it knows no names. The buttons keep it, and show it on their screen.
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties: { name: { type: string, maxLength: 40, description: "`Feed alley`; empty: it has none" } }
+      responses: *command
   /api/machines/{machine}/routes/read:
     parameters: [{ $ref: "#/components/parameters/Machine" }]
     post:
@@ -450,7 +468,7 @@ components:
             properties:
               done:
                 type: [string, "null"]
-                enum: [read, started, checked, stopped, continued, ended, scheduleOn, scheduleOff, manualOn, manualOff, charger, opened, closed, cancelling, pressed, down, up, null]
+                enum: [read, started, checked, stopped, continued, ended, scheduleOn, scheduleOff, manualOn, manualOff, charger, opened, closed, cancelling, pressed, down, up, named, null]
                 description: "What was done; `null`: it is under way"
               machine: { allOf: [{ $ref: "#/components/schemas/Machine" }, { $ref: "#/components/schemas/Tagged" }], description: As it is then }
     Refused: { description: It did not go, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -574,9 +592,9 @@ components:
           type: array
           description: |
             What it can be told to do; empty: it can only be read. `start`: its routes' `start`, `check` and
-            `button`; `routes`: `routes/read`; the others by their own path. A machine that can `refresh` is only
+            `button`; `routes`: `routes/read`; `names`: a route's `name`; the others by their own path. A machine that can `refresh` is only
             spoken to when there is something to say (over Bluetooth): it is as it was `updated`.
-          items: { type: string, enum: [refresh, start, stop, schedule, answer, routes, panel, manual] }
+          items: { type: string, enum: [refresh, start, stop, schedule, answer, routes, names, panel, manual] }
         running:
           description: The command it carries out now
           oneOf:
@@ -630,7 +648,7 @@ components:
             required: [id, name, runs]
             properties:
               id: { type: string }
-              name: { $ref: "#/components/schemas/Text", description: What the farm calls it }
+              name: { $ref: "#/components/schemas/Text", description: "What the farm calls it (`POST .../routes/A/name`)" }
               runs: { $ref: "#/components/schemas/Text", description: "What it consists of on the machine (`1 2 3`), once that was read" }
 
     Panel:

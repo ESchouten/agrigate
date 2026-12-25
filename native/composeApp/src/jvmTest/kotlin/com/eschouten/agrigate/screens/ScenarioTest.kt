@@ -358,6 +358,11 @@ class ScenarioTest {
       tap("run-dry")
       waitFor("run-close")
       shot("07-route-done", l)
+      tap("run-close")
+      waitGone("run-close")
+      tap("home-edit")
+      waitFor("row-route-D")
+      shot("16-routes", l)
     }
     scenario("setup=done", l) {
       tapInList("screen-panel")

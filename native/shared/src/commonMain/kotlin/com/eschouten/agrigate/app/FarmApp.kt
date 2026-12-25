@@ -52,6 +52,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** What went wrong, so that a screen can offer the way out. */
 enum class Problem { BluetoothOff, NotFound, LoginRejected, Busy, NoAnswer, Cancelled, Failed }
@@ -307,7 +309,8 @@ class FarmApp(
     val began = now()
     _state.update { it.copy(commands = it.commands + (ref to what)) }
     val outcome = try {
-      tell(ref, what)
+      val problem = if (state.value.connection(ref)?.driver == ROBOT) host.bluetoothProblem() else null
+      if (problem != null) Outcome(problem = Problem.BluetoothOff, message = said(problem)) else tell(ref, what)
     } finally {
       _state.update { it.copy(commands = it.commands - ref) }
     }
@@ -315,25 +318,24 @@ class FarmApp(
     return outcome
   }
 
-  private suspend fun tell(ref: String, what: String): Outcome {
-    val connection = state.value.connection(ref)
-    if (connection?.driver == ROBOT) host.bluetoothProblem()?.let { return Outcome(problem = Problem.BluetoothOff, message = said(it)) }
-    return try {
-      using(connection) { farm ->
-        val done = try {
-          farm.command(id(ref), what)
-        } catch (e: FarmError) {
-          look(farm)   // how it is now, whatever went wrong
-          if (e.error != "notFound") throw e
-          meet(farm, ref)
-          farm.command(id(ref), what)
-        }
-        took(done.machine)
-        outcome(ref, what, done)
+  /** What the farm calls a [route], "" for nothing. It is kept where the machine is reached, for everyone who asks there. */
+  suspend fun name(ref: String, route: String, name: String): Outcome = tell(ref, "routes/$route/name", buildJsonObject { put("name", name) }.toString())
+
+  private suspend fun tell(ref: String, what: String, body: String = ""): Outcome = try {
+    using(state.value.connection(ref)) { farm ->
+      val done = try {
+        farm.command(id(ref), what, body)
+      } catch (e: FarmError) {
+        look(farm)   // how it is now, whatever went wrong
+        if (e.error != "notFound") throw e
+        meet(farm, ref)
+        farm.command(id(ref), what, body)
       }
-    } catch (e: FarmError) {
-      Outcome(problem = problem(e.error), message = e.message.orEmpty())
+      took(done.machine)
+      outcome(ref, what, done)
     }
+  } catch (e: FarmError) {
+    Outcome(problem = problem(e.error), message = e.message.orEmpty())
   }
 
   /** A farm that was opened just now hears of a machine once its source has answered. */

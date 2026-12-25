@@ -7,6 +7,9 @@ English.
   animal has a page of its own, with where she was read last.
 - **Manure robots**: start a route with one tap, switch the schedule, stop, drive by hand, the robot's
   own panel, a logbook, widgets on the home screen, Siri and Shortcuts.
+- **Your own names**: Edit, beside a robot's routes, calls route A "Waiting area", in the app and the widgets.
+  Through [the buttons](buttons.md) or [a computer](farm.md) the name is kept there: on their screen, and for
+  everyone who connects through them.
 - **Safe**: a route's button during a route stops it; whether to finish that route is only ever
   answered by a person; the schedule is left the way it was found; a robot that is driven by hand
   stops when the finger or the connection is gone.

@@ -506,7 +506,7 @@ Farm::Question Farm::question(const std::string& method, const std::string& targ
     return Question{[this, key](bool late) { return late || settled() ? std::optional<Answer>(read("sources", key)) : std::nullopt; }, in(waitMs)};
   };
 
-  if (what == "machines" && !then.empty() && (get || post)) return command(key, method, then, tag, query.count("wait") ? waitMs : -1);
+  if (what == "machines" && !then.empty() && (get || post)) return command(key, method, then, body, tag, query.count("wait") ? waitMs : -1);
   if (get && then.empty()) {
     if (what.empty())
       return changed(waitMs, tag, [this] {
@@ -574,7 +574,7 @@ Farm::Question Farm::shown(const std::shared_ptr<Command>& c) const {
   }, in(c->waitMs + kSlackMs)};
 }
 
-Farm::Question Farm::command(const std::string& machine, const std::string& method, const std::string& what, const std::string& tag, int64_t waitMs) {
+Farm::Question Farm::command(const std::string& machine, const std::string& method, const std::string& what, const std::string& body, const std::string& tag, int64_t waitMs) {
   if (stopping_) return at(refuse(503, "closed", "the farm is closed"));
   const std::vector<View> machines = view();
   const View* v = named(machines, machine);
@@ -587,6 +587,7 @@ Farm::Question Farm::command(const std::string& machine, const std::string& meth
   c->machine = part->machine->id;
   c->method = method;
   c->what = what;
+  c->body = Json::parse(body);
   c->tag = tag;
   c->waitMs = waitMs >= 0 ? waitMs : get ? 0 : kCommandMs;
   const std::string id = v->id;

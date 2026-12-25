@@ -129,7 +129,7 @@ What a machine takes is in `can`. One that drives, such as a manure robot, has i
 {"id": "discovery", "name": "Barn", "kind": "manureRobot", "state": "idle", "online": true, "asks": null, "batteryVolt": 13.5, "...": "",
  "driving": {"schedule": true, "nextRun": "21:00", "nextRunAt": "2026-12-21T20:00:12.000Z", "route": null,
              "routes": [{"id": "A", "name": "Feed alley", "runs": "1 2 3"}, "..."]},
- "can": ["refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"], "running": null, "lastCommand": null}
+ "can": ["refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual"], "running": null, "lastCommand": null}
 ```
 
 | `POST /api/machines/Barn/...` | |
@@ -142,6 +142,7 @@ What a machine takes is in `can`. One that drives, such as a manure robot, has i
 | `schedule/on`, `schedule/off` | Whether it runs its routes by itself, on its own times |
 | `refresh` | Reads it now: it is let go between commands, so what it shows is as old as `updated` |
 | `routes/read` | Reads what its routes consist of |
+| `routes/A/name` | With `{"name": "Feed alley"}`: what the farm calls that route, for everyone who asks here. The robot is not told |
 | `manual/on`, `manual/charger`, `manual/off` | Driving it by hand, with the keys of its panel: only for a person who can see it |
 | `cancel` | Calls off what is `running`, until the route starts |
 

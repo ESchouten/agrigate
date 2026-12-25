@@ -7,6 +7,7 @@ import com.eschouten.agrigate.app.Connection
 import com.eschouten.agrigate.app.FarmApp
 import com.eschouten.agrigate.app.LogKind
 import com.eschouten.agrigate.app.MemoryStore
+import com.eschouten.agrigate.app.Outcome
 import com.eschouten.agrigate.app.Problem
 import com.eschouten.agrigate.host.DeviceHost
 import com.eschouten.agrigate.host.Platform
@@ -67,6 +68,17 @@ class ApiServerTest {
     val o = phone.command("barn", "routes/C/button")
     assertEquals("Voergang gestart. Het tijdpad gaat na de route weer aan.", o.message)
     for (app in listOf(barn, phone)) assertEquals(LogKind.Route, app.state.value.log.single().kind)
+  }
+
+  /** Given on one phone it is kept in the barn, and everyone there has it. */
+  @Test fun aNameForARouteFromAPhone() = runBlocking {
+    val (barn, port) = barn()
+    val phone = phone(port).opened()
+    val other = phone(port).opened()
+    val o = phone.name("barn", "A", "Wachtruimte")
+    barn.until { routeTitle("robot", "A") == "Wachtruimte" }
+    other.until { routeTitle("barn", "A") == "Wachtruimte" }
+    assertEquals(Outcome("named"), o)
   }
 
   /** The barn's computer keeps the robot's log; a phone reads it there. */

@@ -43,7 +43,6 @@ class Tr(val code: String) {
   val show: String get() = t("Tonen", "Show")
   val pin: String get() = t("Pincode", "PIN")
   val settings: String get() = t("Instellingen", "Settings")
-  val routes: String get() = t("Routes", "Routes")
   val name: String get() = t("Naam", "Name")
   val details: String get() = t("Details", "Details")
   val bluetooth: String get() = "Bluetooth"
@@ -474,6 +473,8 @@ class Tr(val code: String) {
   val routeEmpty: String get() = t("leeg op de robot", "empty on the robot")
   val tapToName: String get() = t("Tik om een naam te geven", "Tap to give it a name")
   fun routeTapToChange(r: String): String = t("Route $r · tik om te wijzigen", "Route $r · tap to change")
+  fun routeNameThere(address: String): String = t("Iedereen die via $address verbindt, ziet deze naam ook.", "Everyone who connects via $address sees this name too.")
+  val namesLater: String get() = t("Een naam geven kan zodra Agrigate daar is bijgewerkt.", "You can give them a name once the Agrigate there is updated.")
   val routesHelp: String get() = t(
     "De routes komen uit het menu HANDM. ROUTE van deze robot. Wat een route rijdt, stel je in op de robot zelf.",
     "The routes come from this robot's MANUAL ROUTE menu. What a route drives is set on the robot itself.",

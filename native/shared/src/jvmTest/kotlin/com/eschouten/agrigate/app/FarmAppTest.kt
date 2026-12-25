@@ -255,6 +255,24 @@ class FarmAppTest {
     app.close()
   }
 
+  /** Without a word to the robot, so also with Bluetooth off; it is there the next time. */
+  @Test fun aRouteGetsAName() = runBlocking {
+    val store = MemoryStore()
+    val app = simulated(simulator(), store = store)
+    app.front(true)
+    app.until { machine("robot") != null }
+    assertEquals(Outcome("named"), app.name("robot", "A", "Wachtruimte"))
+    assertEquals(listOf("Wachtruimte", "Route B", "Voergang"), listOf("A", "B", "C").map { app.state.value.routeTitle("robot", it) })
+    assertEquals("Een naam heeft hooguit 40 tekens.", app.name("robot", "B", "x".repeat(41)).message)
+    assertNull(app.state.value.robot.updated)
+    app.close()
+    val next = FarmApp(app.host, store)
+    assertTrue(next.name("robot", "C", "").ok)
+    assertEquals(listOf("Wachtruimte", "Route B", "Route C"), listOf("A", "B", "C").map { next.state.value.routeTitle("robot", it) })
+    assertTrue(next.state.value.log.isEmpty())
+    next.close()
+  }
+
   @Test fun theRoutesAreRead() = runBlocking {
     val app = simulated(simulator("--schedule", "off"))
     assertEquals("Routes gelezen", app.command("robot", "routes/read").message)

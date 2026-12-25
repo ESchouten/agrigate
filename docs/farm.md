@@ -110,7 +110,7 @@ There is one source per robot, gate or server:
 | `user`, `password` | What its server lets Agrigate in with. The PIN of a manure robot and the access code of another Agrigate are a `password` too |
 | `read` | Only these of what it can tell: `machines`, `animals`, `presence` (which animal is where). In the example the robots tell the last themselves, so the server is not asked for it as well |
 | `refreshSeconds` | How often a source that has to be asked is asked again (300). Which animal is where it is asked every 5 seconds, a file is read once an hour, a robot over Bluetooth at most every 15 minutes, and every 2 minutes while it drives; 0 is only when it is told to |
-| `routes` | Names for a manure robot's routes: `{"A": "Feed alley"}` |
+| `routes` | Names for a manure robot's routes: `{"A": "Feed alley"}`. One that is given in an app goes before them |
 
 To have it start with the computer, put `farm.json` in `/var/lib/agrigate/` and this in
 `/etc/systemd/system/agrigate.service`, then `sudo systemctl enable --now agrigate`:

@@ -72,9 +72,9 @@ class Api:
 
     # what a machine that drives can be told; each is done when the call returns, and gives the machine as it is then
 
-    def command(self, machine: str, what: str) -> dict:
+    def command(self, machine: str, what: str, body: dict | None = None) -> dict:
         """What the machine `can` do (api/openapi.yaml), by its path: "refresh", "routes/A/start", ..."""
-        return self.call("POST", f"/api/machines/{urllib.parse.quote(machine, safe='')}/{what}").get("machine")
+        return self.call("POST", f"/api/machines/{urllib.parse.quote(machine, safe='')}/{what}", body).get("machine")
 
     def start(self, machine: str, route: str, check: bool = False) -> dict:
         """Starts a route ("A"); check: everything but that, and the machine is put back."""
@@ -91,6 +91,10 @@ class Api:
     def schedule(self, machine: str, on: bool) -> dict:
         """Whether it runs its routes by itself, on its own times."""
         return self.command(machine, "schedule/" + ("on" if on else "off"))
+
+    def name_route(self, machine: str, route: str, name: str) -> dict:
+        """What the farm calls a route, for everyone who asks here from then on; "": it has no name."""
+        return self.command(machine, f"routes/{route}/name", {"name": name})
 
     def panel(self, machine: str, tag: str = "", wait: int = 0) -> dict:
         """The machine's own panel, after command(machine, "panel/open"): its display ("screen") and the "keys"

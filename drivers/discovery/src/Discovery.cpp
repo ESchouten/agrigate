@@ -30,6 +30,7 @@ constexpr int64_t kQuestionMs = 60000;    // after a stop the robot asks somethi
 constexpr int64_t kKeyMs = 1000;          // a key stays down this long after it was last said to be
 constexpr int64_t kOwedForMs = 6 * 3600000;   // what the robot is owed after a lost connection is forgotten then: someone may have meant it
 constexpr int64_t kSameMs = 2000;         // the time of the next run, by the second of the robot's clock
+constexpr size_t kNameBytes = 40;         // of a route: four of them are kept in the little memory of the buttons (firmware/)
 
 int64_t steadyMs() {
   using namespace std::chrono;
@@ -101,7 +102,7 @@ class Discovery : public Source {
     m.id = s.id;
     m.name = s.name;
     m.kind = driver.machine;
-    m.can = {"refresh", "start", "stop", "schedule", "answer", "routes", "panel", "manual"};
+    m.can = {"refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual"};
     Driving& d = m.driving.emplace();
     const Json& seen = memory["seen"];   // the last time, until it is read again
     if (!seen["schedule"].isNull()) d.schedule = seen["schedule"].isTrue();
@@ -110,8 +111,8 @@ class Discovery : public Source {
     m.batteryVolt = seen["batteryVolt"].number();
     report_.updated = (int64_t)seen["at"].num(0);
     for (const char* id : {"A", "B", "C", "D"}) {
-      const auto named = s.routes.find(id);
-      d.routes.push_back({id, named == s.routes.end() ? "" : named->second, memory["lasting"]["runs"][id].str()});
+      names_[id] = memory["lasting"]["names"][id].str();
+      d.routes.push_back({id, nameOf(id), memory["lasting"]["runs"][id].str()});
     }
     machines.push_back(std::move(m));
   }
@@ -298,6 +299,7 @@ class Discovery : public Source {
     const int number = what.empty() ? -1 : toupper((unsigned char)what[0]) - 'A';
     const std::string then = what.size() > 2 && what[1] == '/' ? what.substr(2) : "";
     const bool check = then == "check", button = then == "button";
+    if (number >= 0 && number < (int)driving().routes.size() && then == "name") return nameRoute(c, driving().routes[(size_t)number]);
     if (number < 0 || number > 3 || !(check || button || then == "start")) return unknown(*c);
     Task t{c, [number, check, button](Robot& r, std::string& done) {
       const Status s = r.status();
@@ -319,6 +321,23 @@ class Discovery : public Source {
       put({std::move(m)});
     };
     tasks_.push_back(std::move(t));
+  }
+
+  /** The farm's own name for a route, "" for none: kept here, for everyone who asks. The robot knows none. */
+  void nameRoute(const std::shared_ptr<Command>& c, Route& route) {
+    const Json& given = c->body["name"];
+    const std::string& to = given.str();
+    if (!given.isText() || to.size() > kNameBytes || std::any_of(to.begin(), to.end(), [](unsigned char ch) { return ch < ' '; }))
+      return c->refuse(400, "badRequest", tr("Een naam heeft hooguit 40 tekens.", "A name has at most 40 characters."));
+    names_[route.id] = to;
+    route.name = nameOf(route.id);
+    remember();
+    c->done("named");
+  }
+  std::string nameOf(const std::string& route) const {
+    if (const std::string& own = names_.at(route); !own.empty()) return own;
+    const auto named = settings.routes.find(route);
+    return named == settings.routes.end() ? "" : named->second;
   }
 
   /** A safety stop; a start that did not get to starting is called off. */
@@ -578,11 +597,13 @@ class Discovery : public Source {
   /** For the next time. */
   void remember() {
     const Driving& d = driving();
-    Json runs = Json::object({});
+    Json runs = Json::object({}), names = Json::object({});
     for (const Route& r : d.routes)
       if (!r.runs.empty()) runs.set(r.id, r.runs);
+    for (const auto& [route, name] : names_)
+      if (!name.empty()) names.set(route, name);
     keep(Json::object({
-        {"lasting", Json::object({{"images", hex(images_)}, {"runs", runs}})},
+        {"lasting", Json::object({{"images", hex(images_)}, {"runs", runs}, {"names", names}})},
         {"owed", owed_ < 0 ? Json() : Json::object({{"schedule", owed_ == 1}, {"at", owedAt_}})},
         {"seen", Json::object({{"schedule", d.schedule ? Json(*d.schedule) : Json()}, {"nextRun", known(d.nextRun)}, {"nextRunAt", d.nextRunAt}, {"batteryVolt", machines.front().batteryVolt}, {"at", report_.updated}})}}));
   }
@@ -679,6 +700,7 @@ class Discovery : public Source {
   int64_t lookedAt_ = 0, stoppedAt_ = 0;   // at the panel that was opened; a route was stopped
   int64_t dueAt_ = 0, triedAt_ = 0;        // a run that should have begun since it was last seen; the source's own read, however that went
   std::shared_ptr<Hold> hold_;
+  std::map<std::string, std::string> names_;   // that the routes were given
   // to remember: the version of its pictures, and the schedule that the robot is owed (Robot::owed()) and since when
   std::string images_;
   int owed_ = -1;

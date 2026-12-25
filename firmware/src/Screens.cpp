@@ -19,6 +19,7 @@ static constexpr int kTap = 173;     // and what a tap does
 static constexpr int kLow = 192;     // that alone, where the words need the room
 static constexpr int kHead = 148;    // how high the head is: the cards stand half on it
 static const char* const kName = "Agrigate";
+static constexpr char kLetters[] = {'A', 'B', 'C'};   // of the routes, a button each
 static constexpr int kStaleMs = 30 * 60000;   // a route seen this long ago may well be over
 
 /** "13,5 V" */
@@ -70,9 +71,18 @@ static std::string until(int wait) { return wait < 0 ? "" : wait < 100 ? of(tx::
 
 static std::string battery(const robot::Seen& s) { return s.machine.batteryVolt ? figure(*s.machine.batteryVolt, "V") : ""; }
 
+std::string routeName(const robot::Seen& s, char letter) {
+  if (s.machine.driving)
+    for (const agrigate::Route& r : s.machine.driving->routes)
+      if (r.id == std::string(1, letter) && textW(r.name, kSmall)) return r.name;
+  return "";
+}
+
 std::string homeText(const robot::Seen& s, const Note& note) {
   const Driving d = s.machine.driving.value_or(Driving());
-  return (tx::dutch ? "nl" : "en") + std::to_string((int)about(s)) + (d.schedule ? *d.schedule ? "+" : "-" : "?") + d.nextRun + "|" + until(s.wait()) + "|" + battery(s) + "|" + ago(s) + "|" + note.text;
+  std::string names;
+  for (const char letter : kLetters) names += routeName(s, letter) + "|";
+  return (tx::dutch ? "nl" : "en") + std::to_string((int)about(s)) + (d.schedule ? *d.schedule ? "+" : "-" : "?") + d.nextRun + "|" + until(s.wait()) + "|" + battery(s) + "|" + ago(s) + "|" + names + note.about + note.text;
 }
 
 /** How long ago it was read, and its battery: small, at the right; the x where they begin. */
@@ -106,19 +116,25 @@ void home(const robot::Seen& s, const Note& note) {
     text(tx::nextRun, next, in.empty() ? 57 : 46, kBody, kLessOn);
     if (!in.empty()) text(in, next, 69, kBold, kWordsOn);
   }
-  if (!note.text.empty()) text(fit(note.text, kBold, (rests ? end - 12 : kRight) - kMargin), kMargin, drives ? 112 : 99, kBold, note.good ? kWordsOn : kBadOn);
+  if (!note.text.empty()) {
+    const int room = (rests ? end - 12 : kRight) - kMargin;
+    const std::string about = note.about.empty() ? "" : fit(note.about, kBold, room - textW(" " + note.text, kBold)) + " ";
+    text(fit(about + note.text, kBold, room), kMargin, drives ? 112 : 99, kBold, note.good ? kWordsOn : kBadOn);
+  }
 
   if (drives) return key(0, 2, 148, Look::Main, "STOP", kBig, tx::anyButton);
   hold(0, tx::schedule);
   hold(1, tx::byHand);
   hold(2, tx::settings);
   if (asks) return anyKey(Look::Main, tx::answerIt);
-  for (int i = 0; i < 3; i++) key(i, kTap, Look::Main, std::string(1, "ABC"[i]), kBig);
+  const bool named = std::any_of(std::begin(kLetters), std::end(kLetters), [&s](char letter) { return !routeName(s, letter).empty(); });
+  for (int i = 0; i < 3; i++) key(i, kTap, Look::Main, std::string(1, kLetters[i]), named ? kTitle : kBig, fit(routeName(s, kLetters[i]), kSmall, kKeyW - 8));   // the names under them
 }
 
 void progress(const std::string& title, const std::string& now, int done, int total, bool cancellable) {
   Screen s("progress " + title, 164);
-  words(now, words(title, kTitleY, kTitle) + 2, kBold, kLessOn, kBarY);
+  const Font f = textW(title, kTitle) > kRight - kMargin ? kBold : kTitle;
+  words(now, words(fit(title, f, kRight - kMargin), kTitleY, f) + 2, kBold, kLessOn, kBarY);
   ui::share(done, total);
   if (cancellable) anyKey(Look::Plain, tx::cancelWord);
 }
