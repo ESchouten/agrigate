@@ -462,9 +462,9 @@ class ScreensTest {
     page("home").press("home-settings")
     page("settings").row("row-connection-${shell.app.state.value.settings.connections.single().id}").press()
     page("connection").row("row-log").press()
-    val log = page("source-log") { rows.size == 4 }
-    assertEquals(listOf("55", "43", "245", "Connected"), log.rows.map { it.title })
-    assertEquals("Identified · Selection gate 1:4 · responder 55", log.rows.first().subtitle)
+    val log = page("source-log") { rows.size == 7 }   // each cow identified, and out at once
+    assertEquals(listOf("55", "55", "43", "43", "245", "245", "Connected"), log.rows.map { it.title })
+    assertEquals(listOf("Went out · Selection gate 1:4 · responder 55", "Identified · Selection gate 1:4 · responder 55"), log.rows.take(2).map { it.subtitle })
     assertTrue(log.rows.first().value.matches(Regex("\\d\\d:\\d\\d:\\d\\d")))
   }
 
