@@ -282,7 +282,9 @@ class Fullsense : public IcarSource {
 
   // ---- the herd, from ICAR: its numbers are in schemes of the server's own. Only a user of the type
   // "Programma" may read it; any other still has the robots and the cows in them.
-  bool mayBeForbidden(const std::string& path) const override { return path == "/ICAR/locations"; }
+  const char* forbidden(const std::string& path) const override {
+    return path == "/ICAR/locations" ? ": only a user of the type \"Programma\" may read the herd and the milkings" : nullptr;
+  }
   Animal animal(const Json& item) const override {
     Animal a = icar::animal(item);
     a.lifeNumber = icar::lifeNumber(icar::idOf(item["alternativeIdentifiers"], "fw.registrationNumber"));

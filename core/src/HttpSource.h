@@ -34,9 +34,10 @@ class HttpSource : public Source {
   /** [optional]: an answer that is not there (an error status, no JSON) is left out and noted instead
    *  of failing the read. [hint]: what the user may do about one that is not there. */
   void get(const std::string& path, Answer then, bool optional = false, const char* hint = "") { ask({"GET", path, "", std::move(then), optional, hint}); }
-  /** Whether [path] is left out and noted, as an [optional] one, when the server says that this user may
-   *  not read it (403): for what only some of its users may. Any other error still fails the read. */
-  virtual bool mayBeForbidden(const std::string& /*path*/) const { return false; }
+  /** For what only some of a server's users may read: the [hint] for when this one may not (HTTP 403).
+   *  [path] is then left out and noted as an [optional] one is; any other error still fails the read.
+   *  nullptr: so does this one. */
+  virtual const char* forbidden(const std::string& /*path*/) const { return nullptr; }
   /** A write's answer may be empty: null. */
   void post(const std::string& path, const Json& body, Answer then) { ask({"POST", path, body.dump(), std::move(then), false, ""}); }
 

@@ -59,8 +59,9 @@ figures stay `null` and the states are still read.
 
 A user of the type "Gebruiker" may not read ICAR (HTTP 403 on `/ICAR/locations`). That is no error:
 the robots, their states and alarms and the cow in each are still read, there is no herd, and the
-figures stay `null`. The source's `message` says what was left out. For the herd too, use a user of
-the type "Programma". Any other error on the herd's lists is still one, and the herd read before stays.
+figures stay `null`. The `message` of what was read (`reads` of the source, and its log) says so. For
+the herd too, use a user of the type "Programma". Any other error there still fails the read, and the
+herd read before stays.
 
 | `displayStatus` | State |
 |---|---|

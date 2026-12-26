@@ -226,7 +226,7 @@ def test_no_icar_for_this_user():
     farm.routes["GET /ICAR/locations"] = (403, "")   # a user of the type "Gebruiker", not "Programma"
     with Farm([source(farm, read=["machines", "animals"])]) as f:
         source_, = f.sources()
-        assert source_["error"] is None and source_["reads"]["animals"]["message"] == "GET /ICAR/locations: HTTP 403"   # left out, and said
+        assert source_["error"] is None and '403: only a user of the type "Programma"' in source_["reads"]["animals"]["message"]   # left out, and said
         assert f.animals() == [] and f.machines()[0]["state"] == "working"   # the robots still are
 
 
