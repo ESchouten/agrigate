@@ -8,7 +8,7 @@ os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from farm_test import Farm, FarmError, drivers, run, until
 from agrigate import farm as its_farm, links
-from fake_robot import FakeRobot
+from fake_robot import FakeRobot, Run
 
 KNOWN = {"lasting": {"images": b"DIS0018T4".hex()}}   # its pictures: the first connection is short
 ADDRESS = "00:12:FF:A0:80:01"
@@ -397,19 +397,19 @@ def test_read_by_itself():
 
 
 def test_a_run_is_followed():
-    with by_itself(next_run="20:25:00") as (farm, later):
+    with by_itself(clock=Clock.time, runs=[Run("20:25:00", 1, 6), Run("23:00:00", 2, 20)]) as (farm, later):
         assert farm.machine("Barn")["driving"]["nextRun"] == "20:25"
         m = later(3 * 60 + 42, 0)
         assert m["driving"] == {**m["driving"], "schedule": True, "nextRun": None, "nextRunAt": None}   # that is over
-        Air.robot.mode = "driving"
-        assert later(60, 1)["state"] == "working"   # a minute after it was due
+        m = later(60, 1)
+        assert m["state"] == "working" and m["driving"]["route"] == "1"   # a minute after it was due
         later(110, 0)
         assert later(11, 1)["state"] == "working"   # every two minutes while it drives
         Air.refuse = 3
         assert later(121, 3)["state"] == "working"   # also when it was out of reach
-        Air.robot.mode, Air.robot.next_run = "home", "23:00:00"
         m = later(121, 1)
-        assert m["state"] == "idle" and m["driving"]["nextRun"] == "23:00"
+        assert m["state"] == "idle" and m["driving"]["schedule"] and m["driving"]["nextRun"] == "23:00"
+        assert [(run.route, run.end - run.begin) for run in Air.robot.driven] == [(1, 360)]
         later(121, 0)
         later(780, 1)   # every quarter again
         farm.start("Barn", "A")

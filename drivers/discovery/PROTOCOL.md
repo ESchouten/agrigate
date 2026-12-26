@@ -97,6 +97,11 @@ its charger, pointing at it. `manual/charger`: manual driving (above), then **En
 To check at the robot: that Enter on the manual screen opens it, what Esc does there, whether
 Start must be held or a tap starts the approach, and what the screen shows while it drives.
 
+### Its runs
+The simulated robot drives a schedule of runs by a clock (`FakeRobot(clock=, runs=)`) and keeps what it drove. How the
+driver follows them: `test_a_run_is_followed`. To check at the robot: whether the run no. goes up by one with every run,
+also one that was started at the robot itself, and what the route shows during the later parts of a combined route.
+
 ## 2. Transport
 
 * BLE, Nordic UART Service `6e400001-b5a3-f393-e0a9-e50e24dcca9e`; write to RX `…0002…` (write
