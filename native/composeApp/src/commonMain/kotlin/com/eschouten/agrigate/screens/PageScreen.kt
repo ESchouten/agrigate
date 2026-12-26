@@ -96,6 +96,7 @@ fun PageScreen(p: Page, back: () -> Unit) {
         Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(bottom = Space.xxl + if (p.buttons.isEmpty()) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp),
       ) {
+        item(key = "top") { Spacer(Modifier.height(1.dp)) }   // who is at the top stays there: what is new above the rest is seen
         p.header?.let { item(key = "header") { HeaderView(p, it, back) } }
         if (p.progress != null) item(key = "title") { Text(p.title, Modifier.column().padding(start = Space.xl, top = Space.xl, end = Space.xl).semantics { heading() }, style = MaterialTheme.typography.headlineMedium) }
         if (p.lead.isNotEmpty()) item(key = "lead") {
