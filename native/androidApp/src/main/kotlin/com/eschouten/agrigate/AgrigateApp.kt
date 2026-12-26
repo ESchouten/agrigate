@@ -3,6 +3,7 @@
 package com.eschouten.agrigate
 
 import android.app.Application
+import android.content.Intent
 import com.eschouten.agrigate.app.AndroidPlatform
 import com.eschouten.agrigate.app.AppStart
 import com.eschouten.agrigate.app.PrefsStore
@@ -27,8 +28,13 @@ class AgrigateApp : Application() {
   fun shell(demo: String? = null): Shell = shell ?: run {
     val app = AppStart.app(DeviceHost(Platform.Android), PrefsStore(this), demo)
     if (demo == null) app.redraw = { WidgetViews.refreshAll(this) }
-    Shell(app, ::allowBluetooth).also { shell = it }
+    Shell(app, ::share, ::allowBluetooth).also { shell = it }
   }
+
+  /** To a message, a mail, or whatever takes text. */
+  private fun share(text: String) = startActivity(
+    Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+  )
 
   private suspend fun allowBluetooth() {
     val asked = CompletableDeferred<Unit>().also { bluetoothAsked = it }

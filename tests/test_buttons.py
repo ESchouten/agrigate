@@ -410,6 +410,35 @@ def test_the_app_through_the_buttons():
             assert m.barn.robot.mode == "home" and not m.barn.robot.schedule   # as "no" left it
 
 
+def test_their_log_in_an_app():
+    """What the buttons did and where they crashed, in an app that reaches the robot through them."""
+    with on_wifi() as m:
+        ready(m)
+        until(lambda: api(m, "GET", "/api")[0] == 200)
+        with Farm([{"driver": "agrigate", "address": f"127.0.0.1:{m.port}", "password": "4321"}]) as app:
+            last, log = 0, ""
+
+            def more():
+                nonlocal last, log
+                there = app.call("GET", f"/api/sources/agrigate/device?after={last}")
+                last, log = there["last"], log + there["log"]
+                return there
+
+            until(lambda: app.sources()[0]["device"])
+            until(lambda: not more()["log"])
+            assert "---- start dev" in log and log.endswith("\n") and more()["crash"] is None
+            m.press(LEFT)
+            until(lambda: more() and "robot: routes/A/button: started" in log)
+            before = log
+            m.crash()
+            until(lambda: api(m, "GET", "/api")[0] == 200)
+            app.refresh()
+            there = until(lambda: (now := more())["crash"] and now)   # it goes on where it was
+            until(lambda: not more()["log"])
+            assert log.startswith(before) and log.count("---- start dev") == 2 and log.count("in task loopTask at 0x400d1234") == 1
+            assert there["crash"]["restarted"] and there["crash"]["text"].endswith("elf 1a2b3c4d5, backtrace: 0x400d1231 0x400d5678") and there["uptimeMs"] < 60000
+
+
 def test_what_the_farm_calls_its_routes():
     """Named in an app that reaches the robot through the buttons: on their keys, and in every other app."""
     with on_wifi() as m:

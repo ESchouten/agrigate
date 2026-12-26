@@ -148,6 +148,7 @@ internal fun Shell.connectionPage(s: FarmState, u: Ui, c: Connection): Page {
       machine?.takeIf { it.can("start") }?.let { m -> Row("routes", tr.manualRoutes, m.driving?.routes.orEmpty().joinToString { s.routeTitle(s.ref(m), it.id) }, glyph = Glyph.Play) { open(u, Screen.OfRoutes(s.ref(m))) } },
       Row("test", tr.testConnection, if (near) tr.testConnectionSub else tr.refreshAll, glyph = Glyph.Refresh, enabled = !busy, busy = busy) { if (machine?.can("refresh") == true) tell(c.id, "refresh") else refresh(loud = true) },
       Row("log", tr.logbook, tr.sourceLogHelp(animals = driver.reads.any { it != "machines" }), glyph = Glyph.Logbook) { open(u, Screen.OfLog(c.id, name)) },
+      if (source?.device == true) Row("device", tr.deviceLog, tr.deviceLogHelp, glyph = Glyph.Phone) { open(u, Screen.OfDevice(c.id, name)) } else null,
     )))
     if (driver.reads.size > 1) add(reads(c, driver))
     add(Press(Action(tr.remove, "connection-remove", primary = false, enabled = !busy, glyph = Glyph.Delete, danger = true) {

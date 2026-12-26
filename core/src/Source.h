@@ -139,8 +139,10 @@ class Source {
   const std::optional<Report>& setUp() const { return setUp_; }
   /** Does what a consumer asks of one of its machines, one that [Machine::can] do something. */
   virtual void command(const std::shared_ptr<Command>& c) { c->refuse(400, "unsupported", "it can only be read"); }
-  /** Another Agrigate: has sources of its own. [c]: what is asked of those, as it is in the API there. */
-  virtual void there(const std::shared_ptr<Command>& c) { c->refuse(404, "notFound", "it has no sources of its own"); }
+  /** Another Agrigate: has sources of its own, or is a small device with a log (below). [c]: what is asked of those, as it is in the API there. */
+  virtual void there(const std::shared_ptr<Command>& c) { c->refuse(404, "notFound", "it is no other Agrigate"); }
+  /** It is such a device: GET /api/device there tells what became of it. */
+  virtual bool device() const { return false; }
 
   // ---- the host's side (core/agrigate.h)
   /** The next task as JSON, "" when there is none now. */

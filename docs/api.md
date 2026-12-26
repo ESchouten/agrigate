@@ -119,7 +119,8 @@ Good to know:
 - **Why something shows, or does not**, is in the log of its source, `/api/sources/<id>/log`: when it answered and
   when not, what was read of it, every animal it told of, and what of it was passed over. It holds the last 500
   entries, until Agrigate starts again. Those of another Agrigate's own sources are at
-  `/api/sources/<id>/sources/<id there>/log`. The buttons keep none.
+  `/api/sources/<id>/sources/<id there>/log`. The buttons keep none of their robot, but one of what they did
+  themselves: `/api/device` there, `/api/sources/<id>/device` here.
 
 ## Tell a machine what to do
 

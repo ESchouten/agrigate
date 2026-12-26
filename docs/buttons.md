@@ -52,10 +52,16 @@ there may be no room in memory for the API; Settings > Link the app says so then
 
 ## What happened
 
-For whoever wants to see what the buttons did, without a USB cable:
+In the app that is [linked to the buttons](#with-wifi): Settings, the connection, **Log of the buttons**. It shows what
+they did and do, line by line with the time, and where they crashed the last time, and it shares all that as text. The
+phone and the buttons have to be on one network; in a barn without wifi that can be the phone's own hotspot, if that is
+the wifi set on the buttons.
+
+Without the app, and without a USB cable:
 
 | | |
 |---|---|
+| `GET /api/device` | What the app shows, as JSON ([the API](api.md)): the log a piece at a time, and the last crash. |
 | `GET /api/log` | The last 4 KB of the log, as text: what was done with the robot, the wifi and updates, the free memory. A restart or crash keeps it, a power cut does not. |
 | `GET /api/log/live` | The log so far, and then each new line as it comes. One listener at a time: a new one takes over. |
 | `GET /api/crash` | The last crash (a core dump), as a file. Each release carries the firmware's `.elf`, which turns its addresses into code. |

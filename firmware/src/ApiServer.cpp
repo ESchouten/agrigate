@@ -130,6 +130,16 @@ static void listen(const Waiting& w) {   // one at a time: a new one takes over
   wake();
 }
 
+/** The lines after [at], as many as one small answer holds, and the last crash. */
+static esp_err_t sendDevice(httpd_req_t* r, uint32_t at) {
+  using agrigate::Json;
+  char b[1024];
+  const size_t n = logged::readLines(at, b, sizeof b);
+  const std::string crash = logged::crash();
+  return reply(r, 200, Json::object({{"version", kVersion}, {"uptimeMs", (int64_t)millis()}, {"log", std::string(b, n)}, {"last", (int64_t)at},
+                                     {"crash", crash.empty() ? Json() : Json::object({{"text", crash}, {"restarted", logged::crashed()}})}}).dump());
+}
+
 /** The core dump as the crash left it in flash. */
 static esp_err_t sendCrash(httpd_req_t* r) {
   size_t at = 0, size = 0;
@@ -175,6 +185,10 @@ static esp_err_t handle(httpd_req_t* r) {
   if (const int code = gate.check(authorization(r), config().pin, millis()); code != 200)
     return reply(r, code, code == 429 ? R"({"error":"unauthorized","message":"Too many wrong PINs. Try again in a minute."})"
                                       : R"({"error":"unauthorized","message":"That is not the robot's PIN."})");
+  if (method == "GET" && path == "/api/device") {
+    const size_t after = target.find("after=");
+    return sendDevice(r, after == std::string::npos ? 0 : strtoul(target.c_str() + after + 6, nullptr, 10));
+  }
   if (method == "GET" && path == "/api/log") return sendLog(r);
   if (method == "GET" && path == "/api/crash") return sendCrash(r);
   const std::string given = body(r);

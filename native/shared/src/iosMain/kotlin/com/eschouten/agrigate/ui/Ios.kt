@@ -10,6 +10,7 @@ import com.eschouten.agrigate.host.Host
 import com.eschouten.agrigate.host.Platform
 import com.eschouten.agrigate.texts.useLanguage
 import kotlinx.coroutines.launch
+import platform.UIKit.UIPasteboard
 
 /** This iPhone or iPad. */
 val device: Host = DeviceHost(Platform.Ios)
@@ -22,7 +23,7 @@ fun sharedStore(): Store = DefaultsStore().also { useLanguage(AppSettings.load(i
 fun startApp(demo: String?, redraw: () -> Unit): Shell {
   val app = AppStart.app(device, sharedStore(), demo)
   if (demo == null) app.redraw = redraw
-  return Shell(app)
+  return Shell(app, { UIPasteboard.generalPasteboard.string = it })
 }
 
 /** Out of sight; [left] once every robot has back what it is owed. */

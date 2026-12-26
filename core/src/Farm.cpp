@@ -86,6 +86,7 @@ std::unique_ptr<Farm> Farm::open(const std::string& text, std::string& error) {
   auto farm = std::make_unique<Farm>();
   farm->name_ = settings["name"].str();
   farm->version_ = settings["version"].str();
+  farm->device_ = settings["device"].isTrue();
   farm->keep_ = (size_t)std::max(0.0, settings["keepEvents"].num((double)farm->keep_));
   for (const auto& machine : settings["same"].members()) farm->same_[machine.first] = machine.second.str();
   for (const Json& s : settings["sources"].items()) {
@@ -414,7 +415,7 @@ Json Farm::sourceJson(const Source& s) {
     reads.set(name(w), Json::object({{"updated", timeJson(r.updated)}, {"error", why}, {"message", known(r.message)}}));
   }
   return Json::object({{"id", s.settings.id}, {"name", known(s.settings.name)}, {"driver", s.driver.id}, {"make", s.driver.name},
-                       {"address", known(s.settings.address)}, {"online", s.online()}, {"error", error}, {"message", message}, {"reads", reads}});
+                       {"address", known(s.settings.address)}, {"online", s.online()}, {"device", s.device()}, {"error", error}, {"message", message}, {"reads", reads}});
 }
 
 Answer Farm::log(const Source& s, int64_t after) const {
@@ -455,7 +456,7 @@ Json Farm::about() {
     key += "," + std::to_string(s->report(Animals).updated) + "," + std::to_string(s->readings) + "," + std::to_string(s->report(Machines).updated) + (s->online() ? "+" : "-");
   const auto tag = [this](const char* what) { return Json(read(what, "").body["tag"]); };   // one answer in memory at a time
   if (std::exchange(herdKey_, key) != key) herdTag_ = tag("animals");
-  return tagged(Json::object({{"service", "agrigate"}, {"api", kApi}, {"name", known(name_)}, {"version", known(version_)}, {"lastEvent", seq_},
+  return tagged(Json::object({{"service", "agrigate"}, {"api", kApi}, {"name", known(name_)}, {"version", known(version_)}, {"device", device_}, {"lastEvent", seq_},
                               {"tags", Json::object({{"machines", tag("machines")}, {"animals", herdTag_}, {"sources", tag("sources")}})}}));
 }
 
@@ -579,7 +580,7 @@ Farm::Question Farm::question(const std::string& method, const std::string& targ
     if (!s || !s->log.kept()) return at(refuse(404, "notFound", s ? "no log is kept here" : "no source '" + key + "'"));
     return {[this, s, after = *after](bool late) { return late || s->log.last() > after ? std::optional<Answer>(log(*s, after)) : std::nullopt; }, in(waitMs)};
   }
-  if (get && what == "sources" && (then + "/").rfind("sources/", 0) == 0) {
+  if (get && what == "sources" && (then == "device" || (then + "/").rfind("sources/", 0) == 0)) {
     Source* s = source(key);
     if (!s) return at(refuse(404, "notFound", "no source '" + key + "'"));
     size_t rest = 0;   // of the target, after /api/sources/{source}/

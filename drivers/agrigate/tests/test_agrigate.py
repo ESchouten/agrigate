@@ -35,7 +35,7 @@ def test_everything_it_knows():
         herd = there.get("/api/animals")["animals"]
         assert herd and [{**a, "source": ""} for a in farm.animals()] == [{**a, "source": ""} for a in herd]
         s, = farm.sources()
-        assert s["online"] and s["error"] is None and s["make"] == "Agrigate"
+        assert s["online"] and s["error"] is None and s["make"] == "Agrigate" and not s["device"]
 
 
 def test_what_happens_there():
@@ -121,7 +121,7 @@ def test_its_logs():
         until(lambda: [e["animal"]["name"] for e in farm.call("GET", path)["entries"] if e["animal"]] == ["DINA 1"])
         here = until(lambda: (e := farm.log("agrigate")["entries"]) and e[-1]["animal"] and e)
         assert [e["kind"] for e in here[:1] + here[-1:]] == ["online", "identified"] and here[-1]["machine"]["name"] == "Robot 1"
-        for wrong in ("agrigate/sources/nothing/log", "nothing/log", "nothing/sources"):
+        for wrong in ("agrigate/sources/nothing/log", "nothing/log", "nothing/sources", "agrigate/device", "agrigate/sources/robot-1/device"):   # it is no small device
             assert refused(farm.call, "GET", "/api/sources/" + wrong) == "notFound"
 
 

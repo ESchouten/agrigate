@@ -121,6 +121,7 @@ class Farm {
   void tell();
 
   std::string name_, version_;
+  bool device_ = false;   // a small one, with a log of its own at /api/device
   std::map<std::string, std::string> same_;   // machines that another source knows too, by the id they would have: the one they have
   std::string herdKey_;   // what the herd's tag was made of
   Json herdTag_;

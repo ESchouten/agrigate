@@ -1,6 +1,6 @@
 // The API over wifi (api/openapi.yaml), answered by the core as in every other Agrigate; this only
-// passes requests on. Of the device itself: its log (/api/log, /api/log/live) and its last crash
-// (/api/crash). Whoever asks gives the robot's PIN: "Authorization: Bearer <PIN>".
+// passes requests on. Of the device itself: its log and where it crashed the last time, for an app
+// (/api/device) and as plain text and a file (/api/log, /api/log/live, /api/crash). Whoever asks gives the robot's PIN: "Authorization: Bearer <PIN>".
 #pragma once
 
 namespace server {

@@ -34,6 +34,7 @@ class AnotherAgrigate : public HttpSource {
   void there(const std::shared_ptr<Command>& c) override {
     aside(request("GET", "/api/" + c->what, "", (int)c->waitMs + kAnswerMs), [this, c](int status, const std::string& body) { handOn(*c, status, body); });
   }
+  bool device() const override { return device_; }
 
  private:
   void login() override {
@@ -46,6 +47,7 @@ class AnotherAgrigate : public HttpSource {
     if (!followed_) get("/api", [this](const Json& about) {
       if (about["service"].str() != "agrigate" || about["api"].num(0) < kOldest) return fail(Fault::Unexpected, "the Agrigate there is too old: update it");
       last_ = about["lastEvent"].str();
+      device_ = about["device"].isTrue();
       followed_ = true;
     });
     get("/api/machines", [this](const Json& answer) {
@@ -178,6 +180,7 @@ class AnotherAgrigate : public HttpSource {
 
   bool followed_ = false;   // from event last_ on
   bool alone_ = false;      // there is one machine there
+  bool device_ = false;     // buttons on a wall
   std::string last_, tag_, machinesTag_;   // the last event, and the tags of everything and of the machines
   bool renew_ = false;
   uint32_t told_ = 0;       // commands that were answered, but for the panel's keys
