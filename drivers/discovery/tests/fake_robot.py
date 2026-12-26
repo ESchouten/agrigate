@@ -229,6 +229,10 @@ class FakeRobot:
         else:
             f += text(3, 20, t["drive"][0]) + text(14, 4, t["drive"][1])
             f += text(14, 90, "1") + text(22, 90, "11") + text(30, 48, f"{self.pages.steps[1][(self.step or 2) - 1][0]:<12}") + text(38, 76, f"{self.step or 2:5}")
+        self._show(f)
+
+    def _show(self, f):
+        """Sends a page, or the part of it that changed; a slow robot in pieces."""
         if not self.slow:
             self._send(*f)
             return
@@ -340,7 +344,7 @@ class FakeRobot:
         elif self.mode == "pages":
             sends = self.pages.press(k)
             if sends is not None:
-                self._send(*sends)
+                self._show(sends)
                 return
             self.mode = "mainmenu"
         elif self.mode == "menu":
