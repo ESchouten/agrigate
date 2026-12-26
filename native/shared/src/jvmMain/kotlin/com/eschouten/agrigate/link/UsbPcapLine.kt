@@ -24,7 +24,7 @@ internal class UsbPcapLine(private val hub: String, private val program: String 
     stopped = CompletableDeferred()
     try {
       withContext(io) {
-        if (File(hub).isFile) play(File(hub).inputStream(), received)
+        if (File(hub).isFile) play(File(hub), received)
         else hubs().filterNot(running::containsKey).forEach { capture(it, received) }
       }
       opened()
@@ -59,9 +59,11 @@ internal class UsbPcapLine(private val hub: String, private val program: String 
     }
   }
 
-  private fun play(file: InputStream, received: (ByteArray) -> Unit) {
-    running[hub] = file
-    thread(isDaemon = true, name = "usb $hub") { file.use { handOn(hub, it, it, received) } }
+  /** Only its thread closes the file: closed under a read, that read goes on in whatever file is opened next. */
+  private fun play(file: File, received: (ByteArray) -> Unit) {
+    val own = AutoCloseable {}
+    running[hub] = own
+    thread(isDaemon = true, name = "usb $hub") { file.inputStream().use { handOn(hub, own, it, received) } }
   }
 
   private fun handOn(hub: String, own: AutoCloseable, stream: InputStream, received: (ByteArray) -> Unit) =
