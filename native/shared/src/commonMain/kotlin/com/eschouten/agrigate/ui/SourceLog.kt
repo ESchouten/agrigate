@@ -45,31 +45,37 @@ internal fun Shell.follow(source: String): Job = scope.launch {
 
 private fun FarmState.isAnother(source: String) = (settings.connection(source)?.driver ?: sources.firstOrNull { it.id == source }?.driver) == ANOTHER
 
-/** One source, and how it is: a tap opens its log. [of]: it is another Agrigate's, this one's source of that id. */
+/** One source, and how it is: a tap opens its log, of a small device that of its own. [of]: it is another Agrigate's, this one's source of that id. */
 internal fun Shell.sourceRow(u: Ui, source: Source, of: String? = null): Row {
   val name = source.name?.ifEmpty { null } ?: source.make
   return Row(
     "source-${source.id}", name, source.message?.takeIf { source.error != null } ?: if (source.online) tr.online else tr.notConnectedYet,
     glyph = Glyph.Server, tone = if (source.error != null) Tone.Error else null,
-  ) { open(u, Screen.OfLog(if (of == null) source.id else "$of/sources/${source.id}", name)) }
+  ) {
+    val id = if (of == null) source.id else "$of/sources/${source.id}"
+    open(u, if (source.device) Screen.OfDevice(id, name) else Screen.OfLog(id, name))
+  }
+}
+
+/** The lines of a log, each with when it was, the newest first: under their days, and a field to [search] them. */
+internal fun logBlocks(lines: List<Pair<Long, Row>>, now: Long, search: String, label: String, footer: String, searched: (String) -> Unit): List<Block> = buildList {
+  val words = search.lowercase().split(' ').filter { it.isNotEmpty() }
+  val found = lines.filter { (_, row) -> "${row.title} ${row.subtitle}".lowercase().let { text -> words.all { it in text } } }
+  add(Field("search", label, search, Field.Kind.Search, changed = searched))
+  if (found.isEmpty()) add(Empty(Glyph.Search, tr.nothingFound, "", "source-log-none"))
+  val days = found.groupBy({ (at, _) -> Fmt.dayTitle(at, now) }, { (_, row) -> row }).toList()
+  days.forEachIndexed { i, (day, all) -> add(Rows(day, all, footer = if (i == days.lastIndex) footer else "")) }
 }
 
 internal fun Shell.sourceLogPage(s: FarmState, u: Ui, of: Screen.OfLog, now: Long): Page {
   val log = u.log?.takeIf { it.source == of.source } ?: Following(of.source)
   val herd = s.animals.associateBy { it.key }
   val rows = log.lines.orEmpty().map { (moment(it.time) ?: now) to lineRow(u, it, herd, of.name) }
-  val words = log.search.lowercase().split(' ').filter { it.isNotEmpty() }
-  val found = rows.filter { (_, row) -> "${row.title} ${row.subtitle}".lowercase().let { text -> words.all { it in text } } }
   return Page("source-log", tr.logbookOf(of.name), buildList {
     log.error?.let { add(Note(Glyph.Error, it, Tone.Error, testId = "source-log-error")) }
     if (log.there.isNotEmpty()) add(Rows(tr.connectionsThere, log.there.map { sourceRow(u, it, of.source) }))
     when {
-      rows.isNotEmpty() -> {
-        add(Field("search", tr.searchLog, log.search, Field.Kind.Search) { text -> ui.update { it.copy(log = it.log?.copy(search = text)) } })
-        if (found.isEmpty()) add(Empty(Glyph.Search, tr.nothingFound, "", "source-log-none"))
-        val days = found.groupBy({ (at, _) -> Fmt.dayTitle(at, now) }, { (_, row) -> row }).toList()
-        days.forEachIndexed { i, (day, all) -> add(Rows(day, all, footer = if (i == days.lastIndex) tr.sourceLogKept(APP_NAME) else "")) }
-      }
+      rows.isNotEmpty() -> addAll(logBlocks(rows, now, log.search, tr.searchLog, tr.sourceLogKept(APP_NAME)) { text -> ui.update { it.copy(log = it.log?.copy(search = text)) } })
       log.lines != null -> add(Empty(Glyph.Logbook, tr.logbookEmpty, tr.sourceLogEmpty, "source-log-empty"))
       log.error == null -> add(Empty(Glyph.Pending, tr.waiting, "", "source-log-waiting"))
     }

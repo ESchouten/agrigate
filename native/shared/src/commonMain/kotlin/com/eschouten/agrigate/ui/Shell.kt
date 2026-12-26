@@ -57,6 +57,8 @@ internal sealed interface Screen {
   data object Logbook : Screen
   /** What became of a connection. [source]: its id; or of one of another Agrigate that with "/sources/" and the id there. */
   data class OfLog(val source: String, val name: String) : Screen
+  /** The log of a small device itself, which is that connection. */
+  data class OfDevice(val source: String, val name: String) : Screen
   data object Connect : Screen
 }
 
@@ -70,6 +72,7 @@ internal data class Ui(
   val connect: Connecting? = null,
   val panel: PanelState? = null,
   val log: Following? = null,
+  val device: Listening? = null,
   val served: Served = Served(),
   val linked: Linked = Linked(),
 )
@@ -82,8 +85,9 @@ data class Linked(val machines: Int? = null, val error: String? = null)
 
 fun interface Cancellable { fun cancel() }
 
-/** [allowBluetooth]: asks the person for what this device wants to be asked for. */
-class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = {}) {
+/** [allowBluetooth]: asks the person for what this device wants to be asked for. [shareText]: hands it to another
+ *  app, or copies it (all but Android); null: it can do neither. */
+class Shell(val app: FarmApp, internal val shareText: ((String) -> Unit)? = null, internal val allowBluetooth: suspend () -> Unit = {}) {
   internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediateOrDefault())
   internal val ui = MutableStateFlow(Ui())
   internal val platform get() = app.host.platform
@@ -117,6 +121,7 @@ class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = 
       is Screen.OfConnection -> s.settings.connection(screen.id)?.let { v.copy(page = connectionPage(s, u, it)) }
       Screen.Logbook -> v.copy(page = logPage(s, now))
       is Screen.OfLog -> v.copy(page = sourceLogPage(s, u, screen, now))
+      is Screen.OfDevice -> v.copy(page = devicePage(u, screen, now))
       Screen.Connect -> u.connect?.let { v.copy(key = "${v.key}-${it.step}", depth = v.depth + it.step.ordinal, page = connectPage(s, it)) }
     }?.copy(first = under) ?: display(s, u.copy(screens = u.screens.dropLast(1)), now)   // what it was of is gone
   }
@@ -132,20 +137,28 @@ class Shell(val app: FarmApp, internal val allowBluetooth: suspend () -> Unit = 
     if (left.any { it is Screen.OfPanel }) disconnectPanel()
     if (Screen.Connect in left) ui.value.connect?.work?.cancel()
     val log = screens.filterIsInstance<Screen.OfLog>().lastOrNull()?.source
+    val device = screens.filterIsInstance<Screen.OfDevice>().lastOrNull()?.source
     ui.update { u ->
-      u.copy(screens = screens, connect = u.connect.takeIf { Screen.Connect in screens }, search = if (Screen.Animals in left) "" else u.search, log = u.log?.takeIf { it.source == log } ?: log?.let(::Following))
+      u.copy(
+        screens = screens, connect = u.connect.takeIf { Screen.Connect in screens }, search = if (Screen.Animals in left) "" else u.search,
+        log = u.log?.takeIf { it.source == log } ?: log?.let(::Following), device = u.device?.takeIf { it.source == device } ?: device?.let(::Listening),
+      )
     }
     followLog()
   }
 
-  private var following: Pair<String, Job>? = null
+  private var following: Pair<Screen, Job>? = null
 
   /** The log that is open; none while the app is not in front. */
   private fun followLog(front: Boolean = true) {
-    val source = ui.value.log?.source.takeIf { front }
-    if (following?.first == source) return
+    val screen = ui.value.screens.lastOrNull { it is Screen.OfLog || it is Screen.OfDevice }.takeIf { front }
+    if (following?.first == screen) return
     following?.second?.cancel()
-    following = source?.let { it to follow(it) }
+    following = when (screen) {
+      is Screen.OfLog -> screen to follow(screen.source)
+      is Screen.OfDevice -> screen to listen(screen.source)
+      else -> null
+    }
   }
 
   /** The system's own back too. False when there is nothing to go back to. */

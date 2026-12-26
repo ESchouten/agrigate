@@ -54,6 +54,7 @@ extern char __start_rtc[], __stop_rtc[];
 [[noreturn]] static void end(int why) {   // 42: the firmware asked for it; 43: it crashed
   std::ofstream(inState("rtc")).write(__start_rtc, __stop_rtc - __start_rtc);
   std::ofstream(inState("why")) << why;
+  if (why == 43) std::ofstream(inState("crash")) << "loopTask";   // the core dump, which stays
   fflush(stderr);
   _exit(why);
 }
@@ -62,6 +63,15 @@ esp_reset_reason_t esp_reset_reason() {
   int why = 0;
   std::ifstream(inState("why")) >> why;
   return why == 43 ? ESP_RST_PANIC : why ? ESP_RST_SW : ESP_RST_POWERON;
+}
+esp_err_t esp_core_dump_get_summary(esp_core_dump_summary_t* crash) {
+  std::ifstream dump(inState("crash"));
+  if (!dump.getline(crash->exc_task, sizeof crash->exc_task)) return ESP_FAIL;
+  crash->exc_pc = 0x400d1234;
+  crash->exc_bt_info = {{0x400d1231, 0x400d5678}, 2, false};
+  memcpy(crash->app_elf_sha256, "1a2b3c4d5", 10);
+  crash->ex_info = {28, 0x10};
+  return ESP_OK;
 }
 
 // ---- the screen and the buttons

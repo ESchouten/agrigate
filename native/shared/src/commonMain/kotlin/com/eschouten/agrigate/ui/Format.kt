@@ -40,6 +40,9 @@ object Fmt {
   /** "06:12:09", for what goes by the second. */
   fun clockSeconds(at: Long) = "${hhmm(at)}:${local(at).second.toString().padStart(2, '0')}"
 
+  /** "2026-12-21 06:12:09", in a text that leaves the app. */
+  fun stamp(at: Long) = "${local(at).date} ${clockSeconds(at)}"
+
   /** "vandaag 06:12", "gisteren 21:00", "3 nov 07:45". */
   fun whenText(at: Long, now: Long): String = "${day(at, now)} ${hhmm(at)}"
 

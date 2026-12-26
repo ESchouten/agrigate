@@ -10,6 +10,7 @@ import com.eschouten.agrigate.api.Animals
 import com.eschouten.agrigate.api.Answer
 import com.eschouten.agrigate.api.Bluetooth
 import com.eschouten.agrigate.api.Done
+import com.eschouten.agrigate.api.DeviceLog
 import com.eschouten.agrigate.api.Driver
 import com.eschouten.agrigate.api.Drivers
 import com.eschouten.agrigate.api.Driving
@@ -88,6 +89,7 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
   private val herd = if (servers.isEmpty()) emptyList() else demoHerd(servers.first().id)
   private val milking = servers.filter { it.driver != CRV }.take(1).flatMap { demoMilking(it.id, herd) }
   private val closed = MutableStateFlow(false)
+  private val started = Clock.System.now() - 47.minutes
 
   private fun Connection.robot() = robots[address] ?: robots.values.first()   // the Agrigate in the barn has the first one
 
@@ -95,7 +97,7 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
   private fun sources() = own.map { c ->
     val robot = c.robot()
     val wrong = robot.seen.value.at != null && !allowed(c)
-    Source(c.id, c.name, c.driver, if (c.driver == ROBOT) "Discovery" else "Agrigate", c.address, robot.seen.value.at != null, if (wrong) "loginRejected" else null, if (wrong) tr.pinRefused else null, mapOf("machines" to Read(robot.seen.value.at)))
+    Source(c.id, c.name, c.driver, if (c.driver == ROBOT) "Discovery" else "Agrigate", c.address, robot.seen.value.at != null, if (wrong) "loginRejected" else null, if (wrong) tr.pinRefused else null, mapOf("machines" to Read(robot.seen.value.at)), device = c.driver == ANOTHER)
   } + servers.map { c ->
     val reads = (if (c.driver == CRV) listOf("animals") else listOf("machines", "animals")).associateWith { Read(ago(9.seconds)) }
     Source(c.id, c.name.ifEmpty { null }, c.driver, if (c.driver == CRV) "CRV" else "Lely T4C", c.address, true, reads = reads)
@@ -125,8 +127,20 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
   }
 
   /** Those of another Agrigate [id]: the robot in the barn. */
-  private fun there(id: String): List<Source> = sources().filter { it.id == id && it.driver == ANOTHER }.map { it.copy(id = "robot", name = "Demo", driver = ROBOT, make = "Discovery") }
+  private fun there(id: String): List<Source> = sources().filter { it.id == id && it.driver == ANOTHER }.map { it.copy(id = "robot", name = "Demo", driver = ROBOT, make = "Discovery", device = false) }
     .ifEmpty { throw FarmError("notFound", "$id is no other Agrigate") }
+
+  /** It is buttons on a wall, which crashed when they had been on for a day. */
+  private fun device(id: String, after: Long): DeviceLog {
+    there(id)
+    val crash = "in task loopTask at 0x400d8a21, exception 28 of address 0x00000010, elf 1a2b3c4d5, backtrace: 0x400d8a1e 0x400d9c42 0x4008f1d6"
+    val lines = listOf(
+      "(86390120) robot: routes/A/button", "(86391310) Bluetooth: connected after 1190 ms", "(86393020) robot: routes/A/button: started",
+      "(412) ---- start demo, reset reason 4", "(415) crash $crash", "(2210) API: http://192.168.43.17/api", "(2214) memory, wifi: 38140 free, 31732 in one piece, once down to 37420; the least stack left, of httpd: 1480",
+      "W (61003) wifi: signal is weak", "(902020) robot: refresh", "(904110) robot: refresh: read",
+    )
+    return DeviceLog("demo", (Clock.System.now() - started).inWholeMilliseconds, lines.drop(after.toInt()).joinToString("") { "$it\n" }, lines.size.toLong(), DeviceLog.Crash(crash, restarted = true))
+  }
 
   private fun tag(of: List<Any>) = of.hashCode().toUInt().toString(16)
   private fun about(): About {
@@ -161,6 +175,7 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
         parts == listOf("events") -> ok(Events(events().filter { it.seq > (url.parameters["after"]?.toLongOrNull() ?: 0) }, about().lastEvent))
         parts == listOf("sources") -> ok(Sources(sources(), about().tags.sources))
         parts.size == 3 && parts[0] == "sources" && parts[2] == "sources" -> ok(Sources(there(parts[1])))
+        parts.size == 3 && parts[0] == "sources" && parts[2] == "device" -> ok(device(parts[1], url.parameters["after"]?.toLongOrNull() ?: 0))
         parts.size > 2 && parts[0] == "sources" && parts.last() == "log" -> {   // one there is as the connection to it
           val after = url.parameters["after"]?.toLongOrNull() ?: 0
           withTimeoutOrNull(wait.seconds) { while (log(parts[1]).none { it.seq > after } && !closed.value) delay(50) }

@@ -58,6 +58,9 @@ void sayMemory(const char* where) {
 
 namespace logged {
 
+static esp_core_dump_summary_t last;   // the crash: large for the stack
+static bool known = false, justNow = false;
+
 void start(const char* version) {
   lock = xSemaphoreCreateMutex();
   ring.begin();
@@ -65,13 +68,31 @@ void start(const char* version) {
   const esp_reset_reason_t why = esp_reset_reason();
   put("\n");
   say("---- start %s, reset reason %d", version, int(why));
-  static esp_core_dump_summary_t crash;   // large for the stack
-  if ((why != ESP_RST_PANIC && why != ESP_RST_INT_WDT && why != ESP_RST_TASK_WDT && why != ESP_RST_WDT) || esp_core_dump_get_summary(&crash) != ESP_OK) return;
-  // the release's .elf turns the addresses into code: xtensa-esp32-elf-addr2line -pfiaC -e <elf> <addresses>
-  put("(%lu) crash in task %s at 0x%08lx, backtrace:", (unsigned long)millis(), crash.exc_task, (unsigned long)crash.exc_pc);
-  for (uint32_t i = 0; i < crash.exc_bt_info.depth; i++) put(" 0x%08lx", (unsigned long)crash.exc_bt_info.bt[i]);
-  put("%s\n", crash.exc_bt_info.corrupted ? " (corrupted)" : "");
+  known = esp_core_dump_get_summary(&last) == ESP_OK;
+  justNow = known && (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT);
+  if (!justNow) return;
+  const std::string where = crash();
+  put("(%lu) crash ", (unsigned long)millis());
+  for (size_t i = 0; i < where.size(); i += 200) put("%.200s", where.c_str() + i);
+  put("\n");
 }
+
+// The .elf of the release that crashed turns the addresses into code: xtensa-esp32-elf-addr2line -pfiaC -e <elf>
+// <addresses>. It is that one when its sha256 starts with what is said here.
+std::string crash() {
+  if (!known) return "";
+  char b[160];
+  snprintf(b, sizeof b, "in task %.15s at 0x%08lx, exception %lu of address 0x%08lx, elf %.16s, backtrace:", last.exc_task, (unsigned long)last.exc_pc,
+           (unsigned long)last.ex_info.exc_cause, (unsigned long)last.ex_info.exc_vaddr, (const char*)last.app_elf_sha256);
+  std::string all = b;
+  for (uint32_t i = 0; i < last.exc_bt_info.depth; i++) {
+    snprintf(b, sizeof b, " 0x%08lx", (unsigned long)last.exc_bt_info.bt[i]);
+    all += b;
+  }
+  return all + (last.exc_bt_info.corrupted ? " (corrupted)" : "");
+}
+
+bool crashed() { return justNow; }
 
 uint32_t first() {
   xSemaphoreTake(lock, portMAX_DELAY);
@@ -85,6 +106,13 @@ bool more(uint32_t at) { return ring.end != at; }
 size_t read(uint32_t& at, char* out, size_t max) {
   xSemaphoreTake(lock, portMAX_DELAY);
   const size_t n = ring.read(at, out, max);
+  xSemaphoreGive(lock);
+  return n;
+}
+
+size_t readLines(uint32_t& at, char* out, size_t max) {
+  xSemaphoreTake(lock, portMAX_DELAY);
+  const size_t n = ring.readLines(at, out, max);
   xSemaphoreGive(lock);
   return n;
 }

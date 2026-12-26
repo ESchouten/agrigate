@@ -329,6 +329,19 @@ paths:
                 properties:
                   events: { type: array, items: { $ref: "#/components/schemas/Event" } }
                   last: { type: integer, description: The `seq` of the last event there is; 0 when there is none yet }
+  /api/device:
+    get:
+      summary: What became of a small device itself
+      operationId: device
+      description: |
+        For who wants to know what the buttons on a wall did, or why they started again. The last 4 KB of their log are
+        kept, also over a restart or a crash, not over a power cut. An answer holds only some of it: ask again
+        after `last` until `log` is empty, and then now and then. `notFound` from an Agrigate that is no such device.
+      parameters: &lines
+        - { name: after, in: query, schema: { type: integer, default: 0 }, description: The `last` of the answer before }
+      responses:
+        "200": { $ref: "#/components/responses/Device" }
+        "404": { $ref: "#/components/responses/Refused" }
   /api/sources:
     get:
       summary: Where it all comes from, and what is wrong with it
@@ -396,6 +409,18 @@ paths:
       parameters: *news
       responses:
         "200": { $ref: "#/components/responses/Log" }
+        "404": { $ref: "#/components/responses/Refused" }
+        "502": { $ref: "#/components/responses/Refused" }
+  /api/sources/{source}/device:
+    parameters:
+      - { name: source, in: path, required: true, schema: { type: string } }
+    get:
+      summary: What became of a small device that is a source
+      operationId: deviceThere
+      description: "Of a source with `device`: its answer to `/api/device`, passed on; `notFound` for any other source."
+      parameters: *lines
+      responses:
+        "200": { $ref: "#/components/responses/Device" }
         "404": { $ref: "#/components/responses/Refused" }
         "502": { $ref: "#/components/responses/Refused" }
   /api/sources/{source}/setup:
@@ -492,6 +517,19 @@ components:
             properties:
               entries: { type: array, items: { $ref: "#/components/schemas/LogEntry" } }
               last: { type: integer, description: The `seq` of the last entry there is; 0 when there is none yet }
+    Device:
+      description: The device, some of its log, and its last crash
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [version, uptimeMs, log, last, crash]
+            properties:
+              version: { type: string, description: The program's }
+              uptimeMs: { type: integer, description: Since it started }
+              log: { type: string, description: "Whole lines, each with a newline. Most say at how many ms since the start: `(1234) robot: ..`, `W (1234) wifi: ..`; one with `---- start` is a new start" }
+              last: { type: integer, description: How far this is in the log }
+              crash: { $ref: "#/components/schemas/Crash" }
   schemas:
     Time: { type: [string, "null"], format: date-time, description: "`null` also from a device whose clock was never set" }
     Day: { type: [string, "null"], format: date }
@@ -515,12 +553,13 @@ components:
 
     About:
       type: object
-      required: [service, api, name, version, time, lastEvent, tags, tag]
+      required: [service, api, name, version, device, time, lastEvent, tags, tag]
       properties:
         service: { const: agrigate }
         api: { type: integer, description: "The generation of this API: 3, as long as it only grows" }
         name: { $ref: "#/components/schemas/Text", description: The farm's }
         version: { $ref: "#/components/schemas/Text", description: The program's }
+        device: { type: boolean, description: "A small device, such as the buttons on a wall: it has a log of its own, `/api/device`" }
         time: { $ref: "#/components/schemas/Time", description: Its clock }
         lastEvent: { type: integer, description: The `seq` of the last event; 0 when there is none yet }
         tags:
@@ -790,7 +829,7 @@ components:
 
     Source:
       type: object
-      required: [id, name, driver, make, address, online, error, message, reads]
+      required: [id, name, driver, make, address, online, device, error, message, reads]
       properties:
         id: { type: string, description: "As the settings give it; else its driver's, with a number when the farm has more of it (`t4c-2`)" }
         name: { $ref: "#/components/schemas/Text", description: As the settings name it }
@@ -798,6 +837,7 @@ components:
         make: { type: string, description: The driver's name }
         address: { $ref: "#/components/schemas/Text" }
         online: { type: boolean, description: It answers, or tells, now }
+        device: { type: boolean, description: "Another Agrigate on a small device: `/api/sources/{source}/device` has its log" }
         error: { $ref: "#/components/schemas/Fault" }
         message: { $ref: "#/components/schemas/Text", description: "What is wrong, for people" }
         reads:
@@ -839,6 +879,14 @@ components:
         updated: { $ref: "#/components/schemas/Time", description: The last time it went well }
         error: { $ref: "#/components/schemas/Fault" }
         message: { $ref: "#/components/schemas/Text", description: "What is wrong; without an `error`: what the read had to leave out" }
+
+    Crash:
+      type: [object, "null"]
+      description: The last one, which the device keeps until the next; `null` when there was none
+      required: [text, restarted]
+      properties:
+        text: { type: string, description: "The task, and addresses for the firmware's `.elf`" }
+        restarted: { type: boolean, description: That is why it started the last time }
 
     Driver:
       type: object

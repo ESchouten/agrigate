@@ -26,9 +26,10 @@ import kotlinx.coroutines.withTimeout
 
 class ScreensTest {
   private lateinit var shell: Shell
+  private val shared = mutableListOf<String>()
 
   private fun start(words: String, platform: Platform = Platform.Android, test: suspend () -> Unit) = runBlocking {
-    shell = Shell(AppStart.app(DeviceHost(platform), MemoryStore(), "ui=en delay=5 scan=5 $words"))
+    shell = Shell(AppStart.app(DeviceHost(platform), MemoryStore(), "ui=en delay=5 scan=5 $words"), { shared += it })
     shell.front(true).join()
     test()
   }
@@ -340,6 +341,27 @@ class ScreensTest {
     assertEquals("Connected", page("source-log") { rows.isNotEmpty() && title == "Log of Demo" }.rows.single().title)
     shell.back()
     assertEquals("Log of Barn", page("source-log") { has("row-source-robot") }.title)
+  }
+
+  /** The buttons on the wall tell what they did themselves, and where they crashed. */
+  @Test fun theLogOfTheButtons() = start("setup=done") {
+    page("home") { has("route-A") }.press("home-settings")
+    shell.app.change { it.copy(connections = listOf(Connection("barn", ANOTHER, "agrigate-1a2b.local", name = "Barn"))) }
+    page("settings") { has("row-connection-barn") }.row("row-connection-barn").press()
+    page("connection") { has("row-device") }.row("row-device").press()
+    val log = page("device-log") { rows.size == 10 }
+    assertEquals("Buttons Barn", log.title)
+    assertEquals("robot: refresh: read", log.rows.first().title)
+    assertEquals(listOf(Tone.Warn, Tone.Error, Tone.Neutral), log.rows.mapNotNull { it.tone })
+    assertTrue(log.note("device-crash")!!.run { title.startsWith("Crashed and started again") && "0x400d8a21" in text })
+    log.type("field-search", "routes started")
+    assertEquals("robot: routes/A/button: started", page("device-log") { rows.size == 1 }.rows.single().title)
+    page("device-log").tools.single().tap()
+    val text = shared.single().lines()
+    assertTrue(text[0].startsWith("Agrigate demo, Barn, 20") && text[1].startsWith("started again after a crash in task loopTask"))
+    assertTrue(text[2].endsWith(" robot: routes/A/button") && text.last { it.isNotEmpty() }.endsWith(" robot: refresh: read") && text.size == 13)
+    shell.back()
+    page("connection")
   }
 
   /** The web page has only its computer's farm, and that computer's access code. */

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -79,4 +80,5 @@ val Glyph.icon: ImageVector
     Glyph.Gate -> Icons.Rounded.Fence
     Glyph.Alarm -> Icons.Outlined.WarningAmber
     Glyph.Close -> Icons.Rounded.Close
+    Glyph.Share -> Icons.Rounded.Share
   }

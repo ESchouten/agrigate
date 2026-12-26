@@ -8,6 +8,7 @@ package com.eschouten.agrigate.app
 
 import com.eschouten.agrigate.api.Animal
 import com.eschouten.agrigate.api.Answer
+import com.eschouten.agrigate.api.DeviceLog
 import com.eschouten.agrigate.api.Done
 import com.eschouten.agrigate.api.Driver
 import com.eschouten.agrigate.api.Event
@@ -20,6 +21,7 @@ import com.eschouten.agrigate.api.SourceLog
 import com.eschouten.agrigate.api.about
 import com.eschouten.agrigate.api.animals
 import com.eschouten.agrigate.api.command
+import com.eschouten.agrigate.api.device
 import com.eschouten.agrigate.api.drivers
 import com.eschouten.agrigate.api.events
 import com.eschouten.agrigate.api.json
@@ -281,9 +283,11 @@ class FarmApp(
     publish()
   }
 
-  /** What became of a source after line [after]; and the sources of [another] Agrigate. FarmError "closed" while the farm is. */
+  /** What became of a source after line [after]; the sources of [another] Agrigate; and the log of one that is a small device.
+   *  FarmError "closed" while the farm is. */
   suspend fun log(source: String, after: Long, wait: Int): SourceLog = farm().log(source, after, wait)
   suspend fun sourcesOf(another: String): List<Source> = farm().sourcesOf(another)
+  suspend fun device(source: String, after: Long): DeviceLog = farm().device(source, after)
   private fun farm() = opened?.farm ?: throw FarmError("closed", "")
 
   /** The machines there are, and as they were last time those of a source that said nothing yet. */

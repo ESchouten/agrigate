@@ -307,6 +307,21 @@ class Tr(val code: String) {
     "Daar wordt geen logboek van bijgehouden. Misschien moet Agrigate daar worden bijgewerkt.",
     "No log of it is kept there. Agrigate may have to be updated there.",
   )
+  // of the buttons themselves
+  val deviceLog: String get() = t("Log van de knoppen", "Log of the buttons")
+  val deviceLogHelp: String get() = t("Wat het apparaat zelf doet, en waar het vastliep", "What the device itself does, and where it crashed")
+  fun deviceLogOf(connection: String): String = t("Knoppen $connection", "Buttons $connection")
+  val deviceLogEmpty: String get() = t("Nog niets in het log", "Nothing in the log yet")
+  val deviceLogKept: String get() = t(
+    "De knoppen bewaren zelf de laatste 4 KB, ook na een crash maar niet na een stroomuitval. Nieuwe regels komen hier vanzelf bij.",
+    "The buttons keep the last 4 KB themselves, also over a crash but not over a power cut. New lines are added here by themselves.",
+  )
+  fun crashedAt(time: String): String = t("Vastgelopen en opnieuw gestart: $time", "Crashed and started again: $time")
+  val crashedBefore: String get() = t("Eerder een keer vastgelopen", "Crashed once before")
+  val searchLines: String get() = t("Zoek in het log", "Search the log")
+  val share: String get() = t("Log delen", "Share the log")
+  val copy: String get() = t("Log kopiëren", "Copy the log")
+  val copied: String get() = t("Gekopieerd", "Copied")
   val connectionsThere: String get() = t("Verbindingen daar", "Connections there")
   val online: String get() = t("Verbonden", "Connected")
   val loginRejected: String get() = t("Inloggen geweigerd", "Login rejected")

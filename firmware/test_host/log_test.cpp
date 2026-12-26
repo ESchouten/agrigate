@@ -36,7 +36,19 @@ int main() {
   std::string all = readAll(r, pos);
   assert(all.size() <= LogRing::kSize && all.size() > LogRing::kSize - 100);
   assert(all[0] != 'x' && all.back() == '\n' && all[all.size() - 100] == '9');   // whole lines, the newest last
-  uint32_t old = 0;   // a reader that fell behind gets the oldest kept byte on
-  assert(readAll(r, old).size() == LogRing::kSize);
+  uint32_t old = 0;   // a reader that fell behind goes on at the oldest whole line
+  assert(readAll(r, old) == all);
+
+  char b[250];
+  pos = r.end - 300;   // three lines, of which two fit
+  assert(r.readLines(pos, b, sizeof b) == 200 && r.readLines(pos, b, sizeof b) == 100 && r.readLines(pos, b, sizeof b) == 0);
+  r.add("half", 4);
+  assert(r.readLines(pos, b, sizeof b) == 0 && pos == r.end - 4);
+  r.add(" a line\n", 8);
+  assert(r.readLines(pos, b, sizeof b) == 12 && pos == r.end);
+  r.magic = 0;   // the power was cut: what a reader had already is of another log
+  r.begin();
+  r.add("new\n", 4);
+  assert(r.readLines(pos, b, sizeof b) == 4 && pos == 4);
   printf("ok   log\n");
 }

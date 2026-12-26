@@ -14,7 +14,7 @@ enum class Tone { Ok, Warn, Idle, Error, Brand, Neutral }
 enum class Glyph {
   App, Check, Stop, Science, BluetoothOff, BluetoothSearching, Bluetooth, Lock, Pending, Visibility, Error,
   Schedule, Shield, Touch, Robot, Add, Widgets, Translate, Logbook, Restart, Badge, Delete, Dialpad,
-  Phone, Computer, Server, Play, Refresh, Forward, Backward, Settings, Search, Animal, Milk, Gate, Alarm, Close,
+  Phone, Computer, Server, Play, Refresh, Forward, Backward, Settings, Search, Animal, Milk, Gate, Alarm, Close, Share,
 }
 
 /** A button. */

@@ -57,6 +57,8 @@ import com.eschouten.agrigate.ui.Confirm
 import com.eschouten.agrigate.ui.Glyph
 import com.eschouten.agrigate.ui.Shell
 import java.awt.Desktop
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.awt.desktop.AppReopenedListener
 import java.io.File
 import java.io.FileOutputStream
@@ -88,7 +90,7 @@ fun main(args: Array<String>) {
   if (demo == null && !OneApp.first(FileStore.FOLDER, showing.value) { showing.value = true }) return
   if (ThisComputer.program != null) logTo(File(FileStore.FOLDER, "agrigate.log"))
   val store = FileStore()
-  val shell = Shell(AppStart.app(DeviceHost(Platform.Desktop, Simulator.wanted() ?: DeviceRadio, ThisComputer), store, demo))
+  val shell = Shell(AppStart.app(DeviceHost(Platform.Desktop, Simulator.wanted() ?: DeviceRadio, ThisComputer), store, demo), ::copy)
   val settings = shell.app.state.value.settings
   if (!settings.alwaysOn) showing.value = true
   log("started: ${AppVersion.NAME}" + if (ThisComputer.windows && ThisComputer.administrator) ", as an administrator" else "")
@@ -148,6 +150,8 @@ fun main(args: Array<String>) {
     }
   }
 }
+
+private fun copy(text: String) = Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
 
 private fun demoWords(args: Array<String>): String? {
   val i = args.indexOf("--demo")

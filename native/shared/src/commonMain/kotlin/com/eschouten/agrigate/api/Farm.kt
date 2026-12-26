@@ -41,6 +41,8 @@ suspend fun Farm.sources(wait: Int = 0): List<Source> = ask<Sources>("GET", "/ap
 suspend fun Farm.log(of: String, after: Long, wait: Int): SourceLog = ask("GET", "/api/sources/${of.encodeURLPath()}/log?after=$after&wait=$wait")
 /** Those of another Agrigate. */
 suspend fun Farm.sourcesOf(another: String): List<Source> = ask<Sources>("GET", "/api/sources/${another.encodeURLPath()}/sources").sources
+/** What became of another Agrigate that is a small device, after [after] in its log. */
+suspend fun Farm.device(of: String, after: Long): DeviceLog = ask("GET", "/api/sources/${of.encodeURLPath()}/device?after=$after")
 suspend fun Farm.drivers(): List<Driver> = ask<Drivers>("GET", "/api/drivers").drivers
 suspend fun Farm.refresh(wait: Int): List<Source> = ask<Sources>("POST", "/api/refresh?wait=$wait").sources
 

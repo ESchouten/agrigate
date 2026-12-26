@@ -31,13 +31,20 @@ struct LogRing {
     return end - kSize;
   }
 
-  // Copies up to max bytes from pos into out and moves pos past them. A pos the log has
-  // already written over moves up to the oldest byte still kept.
+  // Copies up to max bytes from pos into out and moves pos past them. A pos the log has already written
+  // over, or one from before a power cut, becomes that of the oldest whole line.
   size_t read(uint32_t& pos, char* out, size_t max) const {
-    if (end - pos > kSize) pos = end - kSize;
+    if (end - pos > kSize) pos = firstLine();
     size_t n = std::min<size_t>(end - pos, max);
     for (size_t i = 0; i < n; i++) out[i] = buf[(pos + i) % kSize];
     pos += uint32_t(n);
+    return n;
+  }
+
+  // The same, only whole lines: what is not finished yet waits.
+  size_t readLines(uint32_t& pos, char* out, size_t max) const {
+    size_t n = read(pos, out, max);
+    for (; n && out[n - 1] != '\n'; n--) pos--;
     return n;
   }
 };

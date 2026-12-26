@@ -186,8 +186,10 @@ struct esp_core_dump_summary_t {
   char exc_task[16];
   uint32_t exc_pc;
   struct { uint32_t bt[16], depth; bool corrupted; } exc_bt_info;
+  uint8_t app_elf_sha256[10];
+  struct { uint32_t exc_cause, exc_vaddr; } ex_info;
 };
-inline esp_err_t esp_core_dump_get_summary(esp_core_dump_summary_t*) { return ESP_FAIL; }
+esp_err_t esp_core_dump_get_summary(esp_core_dump_summary_t* crash);
 inline esp_err_t esp_core_dump_image_get(size_t*, size_t*) { return ESP_FAIL; }
 inline esp_err_t esp_flash_read(void*, void*, size_t, size_t) { return ESP_FAIL; }
 inline void esp_log_set_vprintf(int (*)(const char*, va_list)) {}

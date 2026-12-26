@@ -136,11 +136,18 @@ data class LogLine(
   val error: String? = null, val message: String? = null, val machine: Place? = null, val animal: Animal? = null, val state: MachineState? = null, val alarm: Alarm? = null,
 )
 
-/** Where it comes from; [error]: unreachable, loginRejected, unexpected; [message]: for people. */
+/** Of a small device itself: some of its [log], as far as [last], and the last crash, which it keeps. */
+@Serializable
+data class DeviceLog(val version: String = "", val uptimeMs: Long = 0, val log: String = "", val last: Long = 0, val crash: Crash? = null) {
+  /** [restarted]: that is why it started the last time. */
+  @Serializable data class Crash(val text: String = "", val restarted: Boolean = false)
+}
+
+/** Where it comes from; [error]: unreachable, loginRejected, unexpected; [message]: for people. [device]: a small one, with a log of its own. */
 @Serializable
 data class Source(
   val id: String = "", val name: String? = null, val driver: String = "", val make: String = "", val address: String? = null,
-  val online: Boolean = false, val error: String? = null, val message: String? = null, val reads: Map<String, Read> = emptyMap(),
+  val online: Boolean = false, val error: String? = null, val message: String? = null, val reads: Map<String, Read> = emptyMap(), val device: Boolean = false,
 ) {
   /** That [what] was read from it, since the farm is open. */
   fun read(what: String) = reads[what]?.updated != null

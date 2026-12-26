@@ -41,6 +41,7 @@ extension Glyph {
     case .gate: return "arrow.triangle.branch"
     case .alarm: return "exclamationmark.triangle"
     case .close: return "xmark"
+    case .share: return "square.and.arrow.up"
     default: return "questionmark"
     }
   }

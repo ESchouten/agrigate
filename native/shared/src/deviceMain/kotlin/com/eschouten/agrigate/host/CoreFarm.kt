@@ -16,6 +16,7 @@ import com.eschouten.agrigate.link.Line
 import com.eschouten.agrigate.link.Radio
 import com.eschouten.agrigate.link.UdpLine
 import com.eschouten.agrigate.link.WebSocketLine
+import com.eschouten.agrigate.link.reachable
 import com.eschouten.agrigate.texts.tr
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
@@ -190,6 +191,7 @@ internal class CoreFarm(
       val why = attempt {
         val answer = (if (whole) straight.value else http).request(task.text("url")) {
           method = HttpMethod.parse(task.text("method"))
+          url.host = reachable(url.host)
           task.headers().forEach { (name, value) -> header(name, value) }
           val limit = task.getValue("timeoutMs").jsonPrimitive.int.toLong()
           timeout {
