@@ -198,6 +198,7 @@ class Tr(val code: String) {
     "select" -> t("Route kiezen", "Choosing route")
     "start" -> t("Start indrukken", "Pressing Start")
     "answer" -> t("Vraag beantwoorden", "Answering question")
+    "steps" -> t("Routes lezen", "Reading routes")
     "home" -> t("Terugzetten", "Putting back")
     else -> t("Afronden", "Finishing")
   }
@@ -212,6 +213,7 @@ class Tr(val code: String) {
     "select" -> t("$title gekozen", "$title chosen")
     "start" -> t("Start ingedrukt", "Start pressed")
     "answer" -> t("Vraag over het tijdpad beantwoord", "Schedule question answered")
+    "steps" -> t("Routes gelezen", "Routes read")
     "home" -> t("Alles teruggezet", "Everything put back")
     else -> step
   }
@@ -226,6 +228,50 @@ class Tr(val code: String) {
     "De robot is bezig of staat niet op het beginscherm. Er is niets ingedrukt.",
     "The robot is busy or not on its home screen. Nothing was pressed.",
   )
+  // ---- the map ----------------------------------------------------------------------
+  val map: String get() = t("Plattegrond", "Barn map")
+  val mapSubtitle: String get() = t("De routes van de robot, en waar hij nu rijdt", "The robot's routes, and where it is now")
+  val noMap: String get() = t("Nog geen plattegrond", "No map yet")
+  val noMapHelp: String get() = t(
+    "Lees de routes van de robot een keer uit. De app tekent daar de plattegrond van je stal van, en laat zien waar de robot rijdt.",
+    "Read the robot's routes once. The app draws the map of your barn from them, and shows where the robot is.",
+  )
+  val readSteps: String get() = t("Routes uitlezen", "Read routes")
+  val readStepsQ: String get() = t("Alle routes uitlezen?", "Read all routes?")
+  val readStepsBody: String get() = t(
+    "De app bladert op het display door alle stappen, ongeveer 2 seconden per stap, en verandert niets aan de routes. Het tijdpad gaat zolang uit en daarna weer terug. De robot moet stilstaan op zijn beginscherm. Houd de app open en blijf in de buurt.",
+    "The app goes through all steps on the robot's display, about 2 seconds for each, and changes nothing of the routes. The schedule is off meanwhile, and put back. The robot has to stand still on its home screen. Keep the app open and stay near.",
+  )
+  val followLive: String get() = t("Live volgen", "Follow live")
+  val stopFollowing: String get() = t("Stoppen met volgen", "Stop following")
+  val mapIdle: String get() = t("De robot rijdt nu niet.", "The robot is not driving now.")
+  fun mapUnknown(route: Int): String = t("Route $route rijdt. Die staat nog niet op de kaart.", "Route $route is running. It is not on the map yet.")
+  fun mapStep(route: Int, step: Int, of: Int, what: String): String = t("Route $route, stap $step van $of: $what", "Route $route, step $step of $of: $what")
+  val mapInfo: String get() = t(
+    "Getekend uit de routes van de robot. De stap is echt; waar hij binnen een stap is, is een schatting.",
+    "Drawn from the robot's routes. The step is real; where it is within a step is an estimate.",
+  )
+  val mapFromEnd: String get() = t("Deze route begint niet bij de lader: hij is teruggerekend vanaf het eind.", "This route does not begin at the charger: it was laid back from its end.")
+  val mapNowhere: String get() = t("Waar deze route begint en eindigt is niet bekend: hij ligt daarom niet op zijn plaats.", "Where this route begins and ends is not known, so it is not in its place.")
+  fun mapOf(route: Int): String = t("Plattegrond van de stal met route $route", "Map of the barn with route $route")
+  val ownRoutes: String get() = t("Routes", "Routes")
+  fun ownRoute(route: Int): String = t("Route $route", "Route $route")
+  fun ownRouteLine(steps: Int, meters: Int): String = t("$steps stappen, $meters m", "$steps steps, $meters m")
+  /** What the robot does in a step. [meters], [degrees]: "" when it does not tell. */
+  fun step(kind: String, left: Boolean, meters: String, degrees: String, wall: String): String {
+    val side = if (left) t("links", "left") else t("rechts", "right")
+    val far = if (meters.isEmpty()) "" else ", $meters m"
+    return when (kind) {
+      "corner" -> t("draait $degrees° naar $side", "turns $degrees° to the $side")
+      "followWall" -> t("volgt de muur $side$far", "follows the wall on the $side$far")
+      "alongWall" -> t("rijdt op $wall m van de muur $side$far", "drives $wall m from the wall on the $side$far")
+      "straight" -> t("rijdt rechtuit$far", "drives straight on$far")
+      "water" -> t("vult water", "fills its tank")
+      "charger" -> t("gaat naar de lader", "goes to the charger")
+      else -> t("is bezig", "is busy")
+    }
+  }
+
   // ---- panel screen -----------------------------------------------------------------
   val panel: String get() = t("Paneel", "Panel")
   val liveDisconnect: String get() = t("Live · verbreken", "Live · disconnect")

@@ -187,6 +187,37 @@ class ScreensTest {
     page("home")
   }
 
+  @Test fun theMap() = start("setup=done") {
+    page("home") { has("screen-map") }.row("screen-map").press()
+    assertEquals("map-empty", page("map") { blocks.isNotEmpty() }.blocks.filterIsInstance<Empty>().single().testId)
+    page("map").blocks.filterIsInstance<Empty>().single().action!!.tap()
+    dialog<Confirm>().confirmed()
+    val read = page("map") { has("map-route-1") && buttons.any { it.enabled } }
+    assertEquals(listOf("1", "2", "3", "4"), read.rows.map { it.testId.substringAfterLast('-') })
+    assertTrue(read.row("map-route-1").checked)
+    fun Page.robots() = blocks.filterIsInstance<Drawn>().single().drawing.shapes.count { it is Filled && it.ink == Ink.Robot }
+    assertEquals(0, read.robots())
+    read.row("map-route-2").press()
+    page("map") { row("map-route-2").checked }.press("map-follow")
+    assertEquals("The robot is not driving now.", page("map") { note("map-status") != null }.note("map-status")!!.text)
+    page("map") { robots() == 1 }.press("map-unfollow")
+    page("map") { buttons.any { it.testId == "map-follow" } && note("map-status") == null }
+    shell.back()
+    page("home")
+  }
+
+  @Test fun theRobotOnTheMap() = start("setup=done delay=40") {
+    page("home") { has("screen-map") }.row("screen-map").press()
+    val ref = shell.app.state.value.machines.single().let(shell.app.state.value::ref)
+    assertEquals("read", shell.app.command(ref, "routes/steps/read").done)
+    assertEquals("started", shell.app.command(ref, "routes/A/start").done)
+    page("map") { buttons.any { it.testId == "map-follow" && it.enabled } }.press("map-follow")
+    val driving = page("map") { note("map-status")?.text?.startsWith("Route 1, step 4 of 10") == true }
+    assertEquals("Route 1, step 4 of 10: follows the wall on the left, 8.0 m", driving.note("map-status")!!.text)
+    val shapes = driving.blocks.filterIsInstance<Drawn>().single().drawing.shapes
+    assertTrue(shapes.any { it is Line && it.ink == Ink.Done } && shapes.any { it is Filled && it.ink == Ink.Robot })
+  }
+
   @Test fun drivingByHand() = start("setup=done") {
     page("home") { has("screen-by-hand") }.row("screen-by-hand").press()
     val closed = panel { connect != null }

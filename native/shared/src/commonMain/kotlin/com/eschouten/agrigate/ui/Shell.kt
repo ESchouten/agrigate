@@ -50,6 +50,8 @@ internal sealed interface Screen {
   /** [byHand]: with only the keys to drive it, called what they do there. */
   data class OfPanel(val ref: String, val byHand: Boolean = false) : Screen
   data class OfRoutes(val ref: String) : Screen
+  /** Of the barn, with where the robot is. */
+  data class OfMap(val ref: String) : Screen
   data object Animals : Screen
   data class OfAnimal(val key: String) : Screen
   data object Settings : Screen
@@ -71,6 +73,7 @@ internal data class Ui(
   val run: Run? = null,
   val connect: Connecting? = null,
   val panel: PanelState? = null,
+  val map: MapState? = null,
   val log: Following? = null,
   val device: Listening? = null,
   val served: Served = Served(),
@@ -115,6 +118,7 @@ class Shell(val app: FarmApp, internal val shareText: ((String) -> Unit)? = null
       is Screen.OfMachine -> s.machine(screen.ref)?.let { v.copy(page = machinePage(s, u, it, now, first = false)) }
       is Screen.OfPanel -> v.copy(panel = panelView(s, u, screen))
       is Screen.OfRoutes -> s.machine(screen.ref)?.let { v.copy(page = routesPage(s, it)) }
+      is Screen.OfMap -> s.machine(screen.ref)?.let { v.copy(page = mapPage(s, u, it, screen.ref, now)) }
       Screen.Animals -> v.copy(page = animalsPage(s, u))
       is Screen.OfAnimal -> s.animals.firstOrNull { it.key == screen.key }?.let { v.copy(page = animalPage(s, u, it, now)) }
       Screen.Settings -> v.copy(page = settingsPage(s, u, now))
@@ -134,14 +138,16 @@ class Shell(val app: FarmApp, internal val shareText: ((String) -> Unit)? = null
 
   private fun go(screens: List<Screen>) {
     val left = ui.value.screens.filter { it !in screens }
-    if (left.any { it is Screen.OfPanel }) disconnectPanel()
+    if (left.any { it is Screen.OfPanel || it is Screen.OfMap }) disconnectPanel()
     if (Screen.Connect in left) ui.value.connect?.work?.cancel()
     val log = screens.filterIsInstance<Screen.OfLog>().lastOrNull()?.source
+    val map = screens.filterIsInstance<Screen.OfMap>().lastOrNull()?.ref
     val device = screens.filterIsInstance<Screen.OfDevice>().lastOrNull()?.source
     ui.update { u ->
       u.copy(
         screens = screens, connect = u.connect.takeIf { Screen.Connect in screens }, search = if (Screen.Animals in left) "" else u.search,
         log = u.log?.takeIf { it.source == log } ?: log?.let(::Following), device = u.device?.takeIf { it.source == device } ?: device?.let(::Listening),
+        map = u.map?.takeIf { it.ref == map } ?: map?.let(::MapState),
       )
     }
     followLog()
@@ -149,14 +155,15 @@ class Shell(val app: FarmApp, internal val shareText: ((String) -> Unit)? = null
 
   private var following: Pair<Screen, Job>? = null
 
-  /** The log that is open; none while the app is not in front. */
+  /** The log or the map that is open; none while the app is not in front. */
   private fun followLog(front: Boolean = true) {
-    val screen = ui.value.screens.lastOrNull { it is Screen.OfLog || it is Screen.OfDevice }.takeIf { front }
+    val screen = ui.value.screens.lastOrNull { it is Screen.OfLog || it is Screen.OfDevice || it is Screen.OfMap }.takeIf { front }
     if (following?.first == screen) return
     following?.second?.cancel()
     following = when (screen) {
       is Screen.OfLog -> screen to follow(screen.source)
       is Screen.OfDevice -> screen to listen(screen.source)
+      is Screen.OfMap -> screen to followMap(screen.ref)
       else -> null
     }
   }

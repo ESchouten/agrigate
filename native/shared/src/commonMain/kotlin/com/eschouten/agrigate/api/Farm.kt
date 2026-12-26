@@ -48,5 +48,7 @@ suspend fun Farm.refresh(wait: Int): List<Source> = ask<Sources>("POST", "/api/r
 
 /** Tells a machine [what]: "routes/A/start", "schedule/off", some with a [body]. Answers when that is done. */
 suspend fun Farm.command(machine: String, what: String, body: String = ""): Done = ask("POST", "/api/machines/${machine.encodeURLPathPart()}/$what", body)
+suspend fun Farm.routeSteps(machine: String, tag: String, wait: Int): RouteSteps =
+  ask("GET", "/api/machines/${machine.encodeURLPathPart()}/routes/steps?wait=$wait&tag=${tag.encodeURLParameter()}")
 suspend fun Farm.panel(machine: String, tag: String, wait: Int): Panel =
   ask("GET", "/api/machines/${machine.encodeURLPathPart()}/panel?wait=$wait&tag=${tag.encodeURLParameter()}")

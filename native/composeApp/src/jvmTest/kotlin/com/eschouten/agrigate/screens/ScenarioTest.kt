@@ -16,7 +16,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
@@ -43,6 +42,7 @@ import com.eschouten.agrigate.app.MemoryStore
 import com.eschouten.agrigate.host.DeviceHost
 import com.eschouten.agrigate.host.Platform
 import com.eschouten.agrigate.texts.tr
+import com.eschouten.agrigate.ui.Note
 import com.eschouten.agrigate.ui.Shell
 import java.io.File
 import javax.imageio.ImageIO
@@ -219,10 +219,26 @@ class ScenarioTest {
     waitText("fact-schedule", "On")
   }
 
+  @Test fun barn_map() = scenario("setup=done") {
+    readMap()
+    tap("map-follow")
+    waitText("map-status", tr.mapIdle)
+    tapInList("map-route-2")
+    tap("back")
+    waitFor("home")
+  }
+
+  private fun ComposeUiTest.readMap() {
+    tapInList("screen-map")
+    tap("map-read")
+    tap("confirm-ok")
+    waitFor("map-drawing")
+    waitEnabled("map-follow")
+  }
+
   /** The robot's display, line by line. */
   private fun ComposeUiTest.lcdText(): String =
-    onAllNodes(hasAnyAncestor(hasTestTag("lcd")), useUnmergedTree = true).fetchSemanticsNodes()
-      .joinToString("\n") { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } ?: "" }
+    onAllNodesWithTag("lcd").fetchSemanticsNodes().firstOrNull()?.config?.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("\n").orEmpty()
 
   @Test fun settings_language() = scenario("setup=done", language = "nl") {
     tap("home-settings")
@@ -370,6 +386,14 @@ class ScenarioTest {
       waitFor("panel-disconnect")
       waitUntil(timeoutMillis = WAIT) { lcdText().isNotBlank() }
       shot("08-panel", l)
+    }
+    scenario("setup=done", l) { shell ->
+      readMap()
+      shell.app.state.value.run { ref(machines.single()) }.let { runBlocking { shell.app.command(it, "routes/A/start") } }
+      waitEnabled("map-follow")
+      tap("map-follow")
+      waitUntil(timeoutMillis = WAIT) { shell.display.value.page?.blocks.orEmpty().any { b -> b is Note && b.testId == "map-status" && " 6 " in b.text } }
+      shot("17-map", l)
     }
     scenario("setup=done", l) {
       tapInList("screen-by-hand")

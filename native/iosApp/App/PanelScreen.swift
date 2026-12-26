@@ -64,6 +64,20 @@ struct PanelScreen: View {
 private struct Lcd: View {
   let v: Shared.PanelView
   var body: some View {
+    if let d = v.drawing {
+      DrawingView(d: d, says: v.lines.map { !v.highlighted.isEmpty && $0.trimmingCharacters(in: .whitespaces) == v.highlighted ? "▸ \($0)" : $0 }.joined(separator: "\n"))
+        .padding(8)
+        .background(Color(hex: 0x4A4A4A), in: RoundedRectangle(cornerRadius: Radii.l - 3, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.l - 3, style: .continuous).stroke(Color(hex: 0x6A6A6A), lineWidth: 1.5))
+        .padding(3)
+        .background(Color(hex: 0x141211), in: RoundedRectangle(cornerRadius: Radii.l, style: .continuous))
+        .testId("lcd")
+    } else {
+      lines
+    }
+  }
+
+  private var lines: some View {
     VStack(alignment: .leading, spacing: 0) {
       ForEach(Array(v.lines.enumerated()), id: \.offset) { _, line in
         let selected = !v.highlighted.isEmpty && line.trimmingCharacters(in: .whitespaces) == v.highlighted

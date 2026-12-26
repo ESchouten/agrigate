@@ -48,6 +48,8 @@ data class PanelView(
   /** Its display, line by line, with the row that is selected ("" when none is). */
   val lines: List<String>,
   val highlighted: String,
+  /** The same as the robot draws it, instead of those lines; null: it does not tell. */
+  val drawing: Drawing?,
   val dimmed: Boolean,
   /** Of manual control and the way onto the charger; empty on other screens. */
   val cells: List<PanelCell>,
@@ -64,7 +66,7 @@ data class PanelView(
 
 private const val AGAIN_MS = 300L
 
-private fun Shell.connectPanel(ref: String, byHand: Boolean) {
+internal fun Shell.connectPanel(ref: String, byHand: Boolean) {
   if (ui.value.panel?.open != null) return
   val held = Held()
   held.job = scope.launch(start = CoroutineStart.LAZY) {
@@ -92,7 +94,7 @@ private fun Shell.connectPanel(ref: String, byHand: Boolean) {
 }
 
 private fun Shell.panels(change: (PanelState) -> PanelState) = ui.update { it.copy(panel = it.panel?.let(change)) }
-private fun Shell.id(ref: String) = app.state.value.machine(ref)?.id ?: ref
+internal fun Shell.id(ref: String) = app.state.value.machine(ref)?.id ?: ref
 
 /** The button for it, and leaving the screen. */
 internal fun Shell.disconnectPanel() {
@@ -104,7 +106,7 @@ internal fun Shell.disconnectPanel() {
   panels { PanelState(it.ref, it.byHand) }
 }
 
-private fun Shell.tellPanel(ref: String, what: String, quietly: Boolean = false) = scope.launch {
+internal fun Shell.tellPanel(ref: String, what: String, quietly: Boolean = false) = scope.launch {
   try {
     app.using(app.state.value.connection(ref)) { it.command(id(ref), what) }
   } catch (e: FarmError) {
@@ -164,7 +166,7 @@ internal fun Shell.panelView(s: FarmState, u: Ui, of: Screen.OfPanel): PanelView
   return PanelView(
     if (byHand) tr.byHand else tr.panel, s.machine(ref)?.name.orEmpty(),
     (panel.screen?.takeIf { connected } ?: "\n   ${if (connected) "" else if (connecting) s.machine(ref)?.running?.progress?.let { tr.syncing(it.toInt()) } ?: tr.connectingDots else tr.notConnected}").split('\n'),
-    panel.highlighted?.trim()?.takeIf { connected }.orEmpty(), !connected,
+    panel.highlighted?.trim()?.takeIf { connected }.orEmpty(), panel.display?.takeIf { connected }?.let(::drawing), !connected,
     cells(if (byHand && panel.charger == null) panel.copy(manual = panel.manual ?: Panel.Manual()) else panel),
     if (byHand) handKeys(ref, panel) else panel.keys.ifEmpty { KEYS }.map { key -> PanelKey(label(key), "key-${key.lowercase()}", connected) { down -> hold(ref, key, down) } }.chunked(3),
     more = if (byHand && panel.charger == null) Action(tr.toCharger, "panel-charger", primary = false, enabled = panel.manual != null) { tellPanel(ref, "manual/charger") } else null,

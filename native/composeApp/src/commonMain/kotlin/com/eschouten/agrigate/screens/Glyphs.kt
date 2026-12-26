@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Pending
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Settings
@@ -67,6 +68,7 @@ val Glyph.icon: ImageVector
     Glyph.Badge -> Icons.Outlined.Badge
     Glyph.Delete -> Icons.Outlined.DeleteOutline
     Glyph.Dialpad -> Icons.Rounded.Dialpad
+    Glyph.Map -> Icons.Outlined.Map
     Glyph.Phone -> Icons.Rounded.PhoneAndroid
     Glyph.Computer -> Icons.Rounded.Computer
     Glyph.Server -> Icons.Outlined.Dns
