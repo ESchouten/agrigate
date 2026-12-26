@@ -412,11 +412,11 @@ class FakeRobot:
             if self.stop_asks:
                 self.mode = "abort"
             else:
-                self.mode, self.schedule = "home", False
+                self.mode, self.step, self.schedule = "home", None, False
         elif self.mode == "abort" and k == "soft1":    # Ja = finish the route: drives on
             self.mode, self.stopped = "driving", False
         elif self.mode == "abort" and k == "soft2":    # Pauze (assumed: middle)
             self.mode = "paused"
         elif self.mode == "abort" and k == "soft3":    # Nee: route over, the schedule off (seen)
-            self.mode, self.schedule = "home", False
+            self.mode, self.step, self.schedule = "home", None, False
         self.draw()

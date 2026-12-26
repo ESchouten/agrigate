@@ -1,10 +1,11 @@
 // The robot's own routes, step by step, as its route editor (Routes, "Route wijzigen") shows them. It is gone
 // through as a person would: Up, Down, Enter and Esc, and no soft key, as those insert and delete there. Enter
-// is never pressed within a step: that would change it. What each page is, is told by its words, which are only
-// known in Dutch, as a wrong row of that menu does something else to the routes: of another robot nothing is read.
+// is never pressed within a step: that would change it. Every page is known by its layout and by the one before
+// it, whatever the robot's language (../PROTOCOL.md, "Its own routes, step by step").
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cstring>
 
 #include "DiscoveryRobot.h"
 
@@ -13,8 +14,10 @@ namespace {
 
 constexpr int kFreeMs = 6 * 60000;   // the schedule is off meanwhile: not when a run begins within this time
 constexpr int kMaxRoutes = 60, kMaxSteps = 250;
+constexpr int kRoutes = 1, kChange = 9;             // the row of "Routes" in the main menu, and of "Route wijzigen" in that one
+constexpr char kMoreAbove = 30, kMoreBelow = 31;    // the robot's signs for that, in the first and the last row of a list
 
-/** Without the robot's own signs (more above, more below) and the spaces around it. */
+/** Without the robot's own signs and the spaces around it. */
 std::string clean(std::string s) {
   for (char& c : s)
     if ((unsigned char)c < ' ') c = ' ';
@@ -23,76 +26,96 @@ std::string clean(std::string s) {
 }
 
 std::string title(const Screen& s) {
-  const auto lines = s.lines();
-  return lines.empty() ? "" : clean(lines.front());
+  const auto rows = s.rows();
+  return rows.empty() || rows.front().first >= 4 ? "" : clean(rows.front().second);
 }
 std::string selected(const Screen& s) { return clean(s.highlighted()); }
 
-/** The number that [text] ends with after [before] ("Route  12"); -1 for any other text. */
-int numbered(const std::string& text, const std::string& before) {
-  if (text.compare(0, before.size(), before) != 0) return -1;
-  const std::string rest = clean(text.substr(before.size()));
-  return rest.empty() || rest.size() > 3 || !std::all_of(rest.begin(), rest.end(), [](unsigned char c) { return isdigit(c); }) ? -1 : std::atoi(rest.c_str());
+/** What is between the title and the soft keys, from the top. */
+std::vector<std::string> body(const Screen& s) {
+  std::vector<std::string> all;
+  for (const auto& [y, text] : s.rows())
+    if (std::string row = clean(text); y >= 4 && y < 52 && !row.empty()) all.push_back(std::move(row));
+  return all;
 }
 
-/** "WANDVOLG_DST": as steps are called. */
-bool isType(const std::string& s) {
-  return s.size() >= 4 && std::all_of(s.begin(), s.end(), [](unsigned char c) { return isupper(c) || c == '_'; });
+/** A text with a number behind it ("Route  12", "ROUTE:  4", "HOEK 3"), or before it ("3  HOEK"). */
+struct Numbered { int nr = -1; std::string text; };
+Numbered numbered(const std::string& s, bool before = false) {
+  size_t n = 0;
+  while (n < s.size() && isdigit((unsigned char)(before ? s[n] : s[s.size() - 1 - n]))) n++;
+  if (n == 0 || n > 3 || n == s.size()) return {};
+  const size_t cut = before ? n : s.size() - n;
+  const std::string first = s.substr(0, cut), rest = s.substr(cut);
+  return {std::atoi((before ? first : rest).c_str()), clean(before ? rest : first)};
 }
 
-/** A row in the list of steps, "12 HOEK", or the title of a step, "HOEK 12" ([after]). */
-struct Named { int nr = -1; std::string type; };
-Named named(const std::string& text, bool after) {
-  const size_t space = after ? text.find_last_of(' ') : text.find(' ');
-  if (space == std::string::npos) return {};
-  std::string nr = text.substr(0, space), type = clean(text.substr(space));
-  if (after) std::swap(nr, type);
-  nr = clean(nr);
-  type = clean(type);
-  const int n = numbered(nr, "");
-  return n < 0 || !isType(type) ? Named{} : Named{n, type};
+/** The selected one in the list of routes: rows that are all the same word with a number. -1: on any other page. */
+int listedRoute(const Screen& s) {
+  const auto rows = body(s);
+  const std::string word = rows.empty() ? "" : numbered(rows.front()).text;
+  const bool all = std::all_of(rows.begin(), rows.end(), [&word](const std::string& row) { return numbered(row).text == word; });
+  return word.empty() || !all ? -1 : numbered(selected(s)).nr;
 }
 
-int listedRoute(const Screen& s) { return title(s) == "Route wijzigen" ? numbered(selected(s), "Route ") : -1; }
-bool inRoute(const Screen& s, int route) { return numbered(title(s), "ROUTE:") == route; }
-bool inStep(const Screen& s, int nr) { return named(title(s), true).nr == nr && s.lines().size() > 1; }
+/** A title and words, with nothing to choose. */
+bool isNotice(const Screen& s) {
+  return !title(s).empty() && numbered(title(s)).nr < 0 && !body(s).empty() && s.highlightedRow() < 0 && !s.isHome() && !s.isDriving() && !s.isQuestion() && !s.isStopQuestion();
+}
 
-/** False when a value of it cannot be read. [open]: it does not tell its distance ("Rit : e"). */
+/** What the page of a step tells. False when a value of it cannot be read. [open]: it does not tell its distance
+ *  ("Rit : e"). The words of a robot differ by language; the codes in the name of a step (_DST: so far, _END: until it
+ *  bumps, _L_) and Ultra, Gyro and Back are not translated in Dutch either, so they are taken to be the same in all. */
 bool parse(const Screen& s, RouteStep& step, bool& open) {
+  step = {RouteStep::Kind::Other, step.type};
   open = false;
-  step.side = step.type.find("_L_") != std::string::npos ? 'L' : step.type.find("_R_") != std::string::npos ? 'R' : 0;   // "ULTRA_L_DST" has no row for it
-  const auto lines = s.lines();
-  for (size_t i = 1; i < lines.size(); i++) {
-    const std::string line = clean(lines[i]);
-    const size_t colon = line.find(':');
+  const auto coded = [name = "_" + step.type + "_"](const char* code) { return name.find("_" + std::string(code) + "_") != std::string::npos; };
+  step.untilBump = coded("END") || coded("EIND");
+  step.side = coded("L") ? 'L' : coded("R") ? 'R' : 0;   // "ULTRA_L_DST" has no row for it
+  std::vector<std::optional<double>> own;   // in words of the language: the distance, or the angle and the radius of a corner
+  for (const std::string& row : body(s)) {
+    const size_t colon = row.find(':');
     if (colon == std::string::npos) continue;
-    const std::string label = clean(line.substr(0, colon));
-    std::string value = clean(line.substr(colon + 1));
+    const auto is = [&row](const char* label) { return row.compare(0, strlen(label), label) == 0; };
+    std::string value = clean(row.substr(colon + 1));
     value = value.substr(0, value.find_first_of(" <"));
     if (value.empty()) continue;
-    if (label == "Zijde") {
-      if (value[0] == 'L' || value[0] == 'R') step.side = value[0];
+    if (value == "L" || value == "R") {
+      step.side = value[0];
       continue;
     }
-    std::optional<double>* const into = label == "Rit" ? &step.distance : label == "Hoek" ? &step.angle : label == "Straal" ? &step.radius : label == "Ultra" ? &step.wall
-                                        : label == "Gyro.S" ? &step.gyro : label == "Back" || label == "BckDst" ? &step.back : nullptr;
-    if (!into) continue;
     char* end = nullptr;
-    const double number = std::strtod(value.c_str(), &end);
-    if (*end == 0) *into = number;
-    else if (label == "Rit") open = true;
+    std::optional<double> number = std::strtod(value.c_str(), &end);
+    if (*end) number.reset();
+    std::optional<double>* const into = is("Ultra") ? &step.wall : is("Gyro") ? &step.gyro : is("Back") || is("Bck") ? &step.back : nullptr;
+    if (!into) own.push_back(number);
+    else if (number) *into = number;
     else return false;
+  }
+  const bool drives = step.untilBump || coded("DST"), corner = own.size() == 2;
+  if (own.size() > 2 || (corner && !own[0])) return false;
+  if (corner) {
+    step.angle = own[0];
+    step.radius = own[1];
+    step.kind = RouteStep::Kind::Corner;
+  } else if (drives) {
+    step.kind = step.wall ? RouteStep::Kind::AlongWall : step.side ? RouteStep::Kind::FollowWall : RouteStep::Kind::Straight;
+  } else if (step.side || step.back) {
+    step.kind = RouteStep::Kind::Water;
+  }
+  if (own.size() == 1 && step.kind != RouteStep::Kind::Other) {
+    step.distance = own[0];
+    open = !own[0];
   }
   return true;
 }
 
 }  // namespace
 
-/** Its pages from the menu Routes on: only from there Esc is pressed on a screen with words above the soft keys. */
+/** On one of its pages, or a notice between them: only there Esc is pressed on a screen with words above all soft keys. */
 bool Robot::inEditor() const {
-  const std::string t = title(screen);
-  return !screen.isHome() && !screen.isMainMenu() &&
-         (t == "Routes" || t == "Route wijzigen" || t == "MELDING" || numbered(t, "ROUTE:") >= 0 || named(t, true).nr >= 0);
+  if (title(screen).empty() || screen.isHome() || screen.isRouteMenu() || screen.isManual() || screen.isDriving()) return false;
+  return numbered(title(screen)).nr >= 0 || !(screen.isQuestion() || screen.isStopQuestion());
 }
 
 /** On the home screen: it does not drive, and no run begins soon. */
@@ -108,24 +131,15 @@ bool Robot::isFree() {
   return now < 0 || next < 0 || (next - now + kDay) % kDay * 1000 >= kFreeMs;
 }
 
-bool Robot::toRow(const std::string& row) {
+/** To the row [nr] of a list or of the main menu, 0 for the first. */
+bool Robot::toRow(int nr) {
   waitUntil([](const Screen& s) { return s.highlightedRow() >= 0; }, 2000);
-  bool down = true, turned = false;
-  for (int i = 0; i < 30; i++) {
-    const std::string at = selected(screen);
-    if (at == row) return true;
-    if (at.empty()) return false;
-    int here = -1, there = -1;   // of those that are shown; one that is not is looked for downwards first
-    const auto lines = screen.lines();
-    for (size_t n = screen.isMainMenu() ? 0 : 1; n < lines.size(); n++) {
-      if (clean(lines[n]) == at) here = (int)n;
-      if (clean(lines[n]) == row) there = (int)n;
-    }
-    if (there >= 0) down = there > here;
-    if (tap(down ? Key::Down : Key::Up, [&at](const Screen& s) { return !selected(s).empty() && selected(s) != at; }, 1500)) continue;
-    if (turned || !t_.linkUp()) return false;
-    turned = true;
-    down = !down;
+  for (int i = 0, at = -1; i < 40 && screen.highlightedRow() >= 0; i++) {   // at -1: there are more above, how many is not known
+    if (screen.row(screen.topRow()).find(kMoreAbove) == std::string::npos) at = (screen.highlightedRow() - screen.topRow()) / 8;
+    if (at == nr) return true;
+    const int by = at < 0 || at > nr ? -1 : 1;
+    if (!tap(by > 0 ? Key::Down : Key::Up, [y = screen.highlightedRow(), was = selected(screen)](const Screen& s) { return s.highlightedRow() >= 0 && (s.highlightedRow() != y || selected(s) != was); }, 1500)) return false;
+    if (at >= 0) at += by;
   }
   return false;
 }
@@ -147,13 +161,11 @@ Result Robot::toRouteList() {
   if (r != Result::Ok) return r;
   if (!isFree()) return fail(Result::Busy, "De robot rijdt, of er begint zo een rit. Probeer het daarna.", "The robot is driving, or a run begins soon. Try it after that.");
   if (screen.schedule() == 1 && (r = switchSchedule(false)) != Result::Ok) return r;
-  if (!tap(Key::Back, [](const Screen& s) { return s.isMainMenu(); }) || !toRow("Routes")) return lost();
+  if (!tap(Key::Back, [](const Screen& s) { return s.isMainMenu(); }) || !toRow(kRoutes)) return lost();
   editing_ = true;
-  if (!tap(Key::Enter, [](const Screen& s) { return title(s) == "Routes" && s.highlightedRow() >= 0; }) || !toRow("Route wijzigen")) return lost();
-  if (!tapOnce(Key::Enter, [](const Screen& s) {
-        const auto lines = s.lines();
-        return title(s) == "Route wijzigen" && selected(s) == "Route wijzigen" && std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return clean(l) == "Reset wijzigen"; });
-      }, 8000)) return lost();
+  if (!tap(Key::Enter, [](const Screen& s) { return !title(s).empty() && s.highlightedRow() >= 0; }) || !toRow(kChange)) return lost();
+  // to change one, or to take that back: no other page has two rows, of which the first is called as the row that led there
+  if (!tapOnce(Key::Enter, [name = selected(screen)](const Screen& s) { return body(s).size() == 2 && body(s).front() == name && selected(s) == name; }, 8000)) return lost();
   return tapOnce(Key::Enter, [](const Screen& s) { return listedRoute(s) >= 0; }, 8000) ? Result::Ok : lost();
 }
 
@@ -177,7 +189,7 @@ Result Robot::listRoutes(std::vector<int>& all) {
 }
 
 /** [there]: false when the robot does not have it, or nothing in it. */
-Result Robot::readRoute(int route, std::vector<RouteStep>& steps, bool& there, const std::function<void(int)>& at) {
+Result Robot::readRoute(int route, std::vector<RouteStep>& steps, bool& there, const std::function<void(double)>& at) {
   steps.clear();
   there = false;
   const auto unread = [this, route](const std::string& nl, const std::string& en) {
@@ -191,33 +203,41 @@ Result Robot::readRoute(int route, std::vector<RouteStep>& steps, bool& there, c
     if (!nextRoute(down) || (down ? listedRoute(screen) > route : listedRoute(screen) < route)) return t_.linkUp() ? Result::Ok : fail(Result::Unexpected, "", "");
   }
   // it says first in which units it tells it all
-  if (!tapOnce(Key::Enter, [](const Screen& s) { return title(s) == "MELDING"; }, 8000)) return unread("de route ging niet open.", "it did not open.");
-  if (!tapOnce(Key::Enter, [route](const Screen& s) { return inRoute(s, route) && named(selected(s), false).nr == 1; }, 8000))
-    return inRoute(screen, route) && screen.highlightedRow() < 0 ? Result::Ok : unread("de stappen kwamen niet.", "its steps did not come.");
+  if (!tapOnce(Key::Enter, isNotice, 8000)) return unread("de route ging niet open.", "it did not open.");
+  if (!tapOnce(Key::Enter, [route](const Screen& s) { return numbered(title(s)).nr == route && numbered(selected(s), true).nr == 1; }, 8000))
+    return numbered(title(screen)).nr == route && screen.highlightedRow() < 0 ? Result::Ok : unread("de stappen kwamen niet.", "its steps did not come.");
   there = true;
-  while ((int)steps.size() < kMaxSteps) {
-    const Named row = named(selected(screen), false);
-    if (row.nr != (int)steps.size() + 1) return unread("onleesbare stap.", "a step that cannot be read.");
+  const std::string its = title(screen);
+  const auto row = [&its](const Screen& s) { return title(s) == its ? numbered(selected(s), true) : Numbered(); };
+  const auto unexpected = [&unread] { return unread("onverwacht scherm.", "an unexpected screen."); };
+  // Down to its end first, for what they are called. Below the last one nothing is selected.
+  for (bool last = false; !last;) {
+    const Numbered at = row(screen);
+    if (at.nr != (int)steps.size() + 1 || at.nr > kMaxSteps) return unread("onleesbare stap.", "a step that cannot be read.");
+    steps.push_back({RouteStep::Kind::Other, at.text});
     if (cancelNow()) return Result::Cancelled;
-    at(row.nr);
-    RouteStep step;
-    step.type = row.type;
-    if (row.type.compare(0, 5, "LADER") == 0) {   // that ends every route
-      steps.push_back(step);
-      break;
-    }
-    if (!tapOnce(Key::Enter, [&row](const Screen& s) { return inStep(s, row.nr); }, 8000)) return unread("een stap ging niet open.", "a step did not open.");
+    const bool lowest = body(screen).back() == selected(screen) && screen.highlighted().find(kMoreBelow) == std::string::npos;
+    const bool down = tap(Key::Down, [&](const Screen& s) { return title(s) == its && (selected(s).empty() || row(s).nr == at.nr + 1); }, 1500);
+    if (!down && !(lowest && row(screen).nr == at.nr)) return unexpected();
+    last = !down || selected(screen).empty();
+  }
+  // Every route ends on the charger: that step has nothing to read. Then up again, and into the others.
+  steps.back().kind = RouteStep::Kind::Charger;
+  for (int nr = (int)steps.size() - 1; nr > 0; nr--) {
+    if (cancelNow()) return Result::Cancelled;
+    at(1 - (double)nr / (double)steps.size());
+    for (int i = 0; i < 2 && row(screen).nr != nr; i++) tap(Key::Up, [&, was = row(screen).nr](const Screen& s) { return row(s).nr > 0 && row(s).nr != was; });
+    RouteStep& step = steps[(size_t)nr - 1];
+    if (row(screen).nr != nr || row(screen).text != step.type) return unexpected();
+    const auto inStep = [&its, nr](const Screen& s) { return title(s) != its && numbered(title(s)).nr == nr && !body(s).empty(); };
+    if (!tapOnce(Key::Enter, inStep, 8000)) return unread("een stap ging niet open.", "a step did not open.");
     bool open = false, read = parse(screen, step, open);
     for (int i = 0; i < 2 && (open || !read); i++) {   // the last of it may still be on its way
       idle(600);
-      if (inStep(screen, row.nr)) read = parse(screen, step, open);
+      if (inStep(screen)) read = parse(screen, step, open);
     }
-    if (!read || !inStep(screen, row.nr)) return unread("stap " + std::to_string(row.nr) + " is onleesbaar.", "step " + std::to_string(row.nr) + " cannot be read.");
-    steps.push_back(step);
-    if (!tap(Key::Back, [&](const Screen& s) { return inRoute(s, route) && named(selected(s), false).nr == row.nr; })) return unread("onverwacht scherm.", "an unexpected screen.");
-    // below the last step nothing is selected any more
-    if (!tap(Key::Down, [&](const Screen& s) { return inRoute(s, route) && (selected(s).empty() || named(selected(s), false).nr == row.nr + 1); })) return unread("onverwacht scherm.", "an unexpected screen.");
-    if (selected(screen).empty()) break;
+    if (!read || !inStep(screen)) return unread("stap " + std::to_string(nr) + " is onleesbaar.", "step " + std::to_string(nr) + " cannot be read.");
+    if (!tap(Key::Back, [&](const Screen& s) { return row(s).nr == nr; })) return unexpected();
   }
   return Result::Ok;
 }
@@ -225,8 +245,6 @@ Result Robot::readRoute(int route, std::vector<RouteStep>& steps, bool& there, c
 Result Robot::readSteps(std::vector<int> wanted, const std::vector<int>& known) {
   Result r = goHome();
   if (r != Result::Ok) return r;
-  if (screen.language() != "nl")
-    return fail(Result::Busy, "Routes uitlezen kan alleen bij een robot die in het Nederlands staat. Er is niets ingedrukt.", "Routes can only be read from a robot that is set to Dutch. Nothing was pressed.");
   if (!isFree()) return fail(Result::Busy, "De robot rijdt, of er begint zo een rit. Er is niets ingedrukt.", "The robot is driving, or a run begins soon. Nothing was pressed.");
   const bool wasOn = screen.schedule() == 1;
   const auto ended = [&](Result r) {
@@ -256,7 +274,7 @@ Result Robot::readSteps(std::vector<int> wanted, const std::vector<int>& known) 
   for (size_t i = 0; i < wanted.size(); i++) {
     std::vector<RouteStep> steps;
     bool there = false;
-    const auto at = [&](int nr) { readPercent_ = (int)((i * 20 + (size_t)std::min(nr, 19)) * 100 / (wanted.size() * 20)); };   // of 20 steps, about
+    const auto at = [&](double part) { readPercent_ = (int)(((double)i + part) * 100 / (double)wanted.size()); };
     r = again([&] { return readRoute(wanted[i], steps, there, at); }, wasOn);
     if (r == Result::Ok && !there && !cancelNow()) r = again([&] { return readRoute(wanted[i], steps, there, at); }, wasOn);   // looked for twice, too
     if (cancelNow() || !t_.linkUp() || r == Result::Busy) return ended(r);

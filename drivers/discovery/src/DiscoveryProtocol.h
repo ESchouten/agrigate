@@ -85,7 +85,9 @@ class Screen {
   /** One CAN record with d[0] == 3. */
   void feed(const uint8_t d[8]);
 
-  std::vector<std::string> lines() const;   // top to bottom
+  std::vector<std::pair<int, std::string>> rows() const;   // top to bottom, each with its y
+  std::vector<std::string> lines() const;   // the same without that
+  std::string row(int y, int fromX = 0) const;   // what is written at that y, its parts in order
   std::string text() const;                 // the same, one below the other
   std::string highlighted() const;          // the selected row, "" when there is none
   int highlightedRow() const;               // its y; -1 for none, or more than one
@@ -130,7 +132,6 @@ class Screen {
   enum class Paint { Clear, Set, Flip };
   bool paint(const Display::Area& a, Paint how);
   bool inverted(int y, int x) const { return y >= 0 && y < Display::kHeight && x >= 0 && x < Display::kWidth && inverted_[(size_t)(y * Display::kWidth + x)]; }
-  std::string row(int y, int fromX = 0) const;         // what is written there, its parts in order
   int rowItems(int y0, int y1, int x0, int x1) const;  // how many texts lie there
 
   Items items_;                                        // (y, x) -> text
@@ -149,10 +150,10 @@ class Screen {
 struct Status {
   int schedule = -1;              // 1 on, 0 off, -1 unknown
   std::string clock, nextRun, route, action;
-  int step = -1;                  // of the route that runs, also one of its own schedule, which stays on the home screen
+  int step = -1;                  // of the route that runs
   int batteryMv = -1;
   bool busy = true;               // it is not on its home screen or in the route menu
-  bool driving = false;           // a route runs
+  bool driving = false;           // a route runs, on its own screen or, one of its schedule, on the home screen
   bool stopQuestion = false;      // it was stopped, and asks whether to finish it
   std::string language;           // Screen::language()
 };

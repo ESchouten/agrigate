@@ -88,13 +88,10 @@ int64_t until(const std::string& clock, const std::string& time) {
 
 /** A step of its own routes, as the API gives it. */
 Json json(const RouteStep& s) {
-  const auto is = [&s](const char* begins) { return s.type.rfind(begins, 0) == 0; };
-  const auto ends = [&s](const std::string& with) { return s.type.size() > with.size() && s.type.compare(s.type.size() - with.size(), with.size(), with) == 0; };
+  static const char* const kinds[] = {"other", "water", "followWall", "alongWall", "straight", "corner", "charger"};
   const auto meters = [](std::optional<double> mm) { return mm ? Json(*mm / 1000) : Json(); };
-  return Json::object({{"type", s.type},
-                       {"kind", is("WATER") ? "water" : is("WANDVOLG") ? "followWall" : is("ULTRA") ? "alongWall" : is("RECHTUIT") ? "straight" : is("HOEK") ? "corner" : is("LADER") ? "charger" : "other"},
-                       {"side", s.side == 'L' ? Json("left") : s.side == 'R' ? Json("right") : Json()},
-                       {"distance", s.distance}, {"untilBump", ends("_END") || ends("_EIND")}, {"angle", s.angle}, {"radius", meters(s.radius)}, {"wall", meters(s.wall)}, {"gyro", s.gyro}, {"back", s.back}});
+  return Json::object({{"type", s.type}, {"kind", kinds[(int)s.kind]}, {"side", s.side == 'L' ? Json("left") : s.side == 'R' ? Json("right") : Json()},
+                       {"distance", s.distance}, {"untilBump", s.untilBump}, {"angle", s.angle}, {"radius", meters(s.radius)}, {"wall", meters(s.wall)}, {"gyro", s.gyro}, {"back", s.back}});
 }
 
 Json bluetooth() {
@@ -402,7 +399,7 @@ class Discovery : public Source {
     Task t{c, [calledOff](Robot& r, std::string& done) {
       done = "stopped";
       const Result result = r.status().stopQuestion ? Result::Ok : r.stopRoute();
-      return result == Result::Busy && calledOff ? Result::Ok : result;
+      return result == Result::Busy && calledOff && !r.status().driving ? Result::Ok : result;
     }};
     t.plan = [this] { return asks() ? Steps{} : Steps{Step::Stop}; };
     t.then = [this] { stoppedAt_ = now; };
@@ -651,8 +648,8 @@ class Discovery : public Source {
     m.stateRaw = s.action.find_first_not_of("- ") == std::string::npos ? "" : s.action;   // dashes: nothing
     if (!s.language.empty()) m.language = s.language;
     m.asks = s.stopQuestion ? "finishRoute" : "";
-    d.route = s.driving || s.step > 0 ? s.route : "";
-    d.step = std::max(s.step, 0);
+    d.route = s.driving ? s.route : "";
+    d.step = s.driving ? std::max(s.step, 0) : 0;
     m.state = s.driving ? State::Working : s.stopQuestion ? State::Assistance : s.busy ? State::Unknown : State::Idle;
     report_.updated = now;
     dueAt_ = 0;

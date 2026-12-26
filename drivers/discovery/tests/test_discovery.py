@@ -387,32 +387,47 @@ def test_its_own_routes():
     memory = links.kept("discovery " + ADDRESS)["memory"]
     with barn(memory=memory, schedule=False) as farm:   # all of them, with one that it does not have any more
         assert [r["number"] for r in steps(farm)["routes"]] == [2]
-        del Air.robot.pages.steps[2]
+        Air.robot.pages.steps = {route: Air.robot.pages.steps[4] for route in (3, 4)}
         farm.call("POST", "/api/machines/Barn/routes/steps/read?wait=0")
         until(lambda: farm.machine("Barn")["lastCommand"], 58)
         assert farm.machine("Barn")["lastCommand"]["done"] == "read", farm.machine("Barn")["lastCommand"]
-        assert [(r["number"], len(r["steps"])) for r in steps(farm)["routes"]] == [(1, 10), (4, 2)] and pressed() == []
-        assert steps(farm)["routes"][0]["steps"][5]["untilBump"] is True and Air.robot.mode == "home" and not Air.robot.schedule
+        assert [(r["number"], len(r["steps"])) for r in steps(farm)["routes"]] == [(3, 2), (4, 2)] and pressed() == []
+        assert Air.robot.mode == "home" and not Air.robot.schedule
+
+
+def test_its_own_routes_in_every_language():
+    water, wall = dict(kind="water", side="left", distance=0.0, back=0.5), dict(kind="followWall", side="left", distance=20.0)
+    corner, straight, charger = dict(kind="corner", angle=90.0, radius=0.0), dict(kind="straight", distance=3.0, gyro=0.0), dict(kind="charger")
+    one = [water, wall, corner, straight, corner, {**wall, "untilBump": True}, corner, straight, corner, charger]
+    two = [water, dict(kind="alongWall", side="left", distance=12.0, wall=1.0), {**corner, "angle": 180.0}, dict(kind="straight", gyro=0.0), {**corner, "angle": 180.0}, charger]
+    none = dict(side=None, distance=None, untilBump=False, angle=None, radius=None, wall=None, gyro=None, back=None)
+    for lang, route, steps in ("en", 2, two), ("xx", 1, one):
+        with barn(lang=lang, schedule=True) as farm:
+            farm.call("POST", "/api/machines/Barn/routes/steps/read?wait=0", {"routes": [route]})
+            until(lambda: farm.machine("Barn")["lastCommand"], 58)
+            assert farm.machine("Barn")["lastCommand"]["done"] == "read", farm.machine("Barn")["lastCommand"]
+            read, = farm.call("GET", "/api/machines/Barn/routes/steps")["routes"]
+            names = [name for name, _ in Air.robot.pages.steps[route]]
+            assert read == {"number": route, "steps": [{"type": name, **none, **step} for name, step in zip(names, steps, strict=True)]}, (lang, read)
+            until(lambda: not connected())
+            assert Air.robot.mode == "home" and Air.robot.schedule and Air.robot.pages.entered == []
 
 
 def test_its_own_routes_are_not_read():
-    for robot, why in ((dict(lang="en"), "Dutch"), (dict(next_run="20:24:00"), "begins soon"), (dict(step=4), "driving")):
-        with barn(**robot) as farm:
-            try:
-                farm.command("Barn", "routes/steps/read")
-                raise AssertionError("it was read")
-            except FarmError as e:
-                assert e.error == "busy" and why in str(e), e
-            assert Air.robot.pressed == [], Air.robot.pressed
-            if robot.get("step"):   # a run of its own schedule stays on the home screen
-                assert farm.machine("Barn")["driving"]["step"] == 4 and farm.machine("Barn")["driving"]["route"] == "01"
+    with barn(next_run="20:24:00") as farm:
+        assert refused(farm.command, "Barn", "routes/steps/read") == "busy" and Air.robot.pressed == []
+    with barn(schedule=True) as farm:   # a menu that is not as it should be: whatever that row is, nothing is done there
+        Air.robot.pages.t["items"] = Air.robot.pages.t["items"][1:]
+        assert refused(farm.command, "Barn", "routes/steps/read") == "unexpected"
+        until(lambda: not connected())
+        assert Air.robot.mode == "home" and Air.robot.schedule and Air.robot.pages.entered == [] and not [k for k in Air.robot.pressed if k.startswith("soft")]
     with barn(schedule=True) as farm:   # called off halfway: as it was found
-        farm.call("POST", "/api/machines/Barn/routes/steps/read?wait=0", {"routes": [1]})
+        farm.call("POST", "/api/machines/Barn/routes/steps/read?wait=0", {"routes": [4]})
         until(lambda: Air.robot.pages.at == "step", 20)
         farm.command("Barn", "cancel")
         until(lambda: farm.machine("Barn")["lastCommand"], 20)
         assert farm.machine("Barn")["lastCommand"]["error"] == "cancelled" and Air.robot.mode == "home" and Air.robot.schedule
-        farm.call("POST", "/api/machines/Barn/routes/steps/read?wait=0", {"routes": [1]})
+        farm.call("POST", "/api/machines/Barn/routes/steps/read?wait=0", {"routes": [4]})
         until(lambda: Air.robot.mode == "pages" and Air.robot.pages.at == "steps", 20)
         Air.link.drop()   # the line is gone in the middle of it: the next connection puts it back
         until(lambda: Air.robot.mode == "home" and Air.robot.schedule, 30)
@@ -420,9 +435,22 @@ def test_its_own_routes_are_not_read():
 
 
 def test_the_step_it_is_at():
-    with barn(mode="driving", step=3) as farm:
+    for lang in "nl", "en", "xx":
+        with barn(mode="driving", step=3, lang=lang) as farm:
+            m = farm.command("Barn", "refresh")
+            assert m["state"] == "working" and m["driving"]["route"] == "1" and m["driving"]["step"] == 3 and m["stateRaw"] == Air.robot.pages.steps[1][2][0], m
+
+
+def test_a_run_of_its_schedule():
+    with barn(step=4) as farm:   # it stays on its home screen, where the same keys would do something else
         m = farm.command("Barn", "refresh")
-        assert m["state"] == "working" and m["driving"]["route"] == "1" and m["driving"]["step"] == 3
+        assert m["state"] == "working" and (m["driving"]["route"], m["driving"]["step"]) == ("01", 4), m
+        for what in "routes/A/start", "routes/A/button", "routes/read", "routes/steps/read", "schedule/off", "manual/on", "stop":
+            assert refused(farm.command, "Barn", what) == "busy", what
+        until(lambda: not connected())
+        assert Air.robot.pressed == [] and Air.robot.schedule
+    with barn(step=4, schedule=False) as farm:   # one that was broken off: that may be left of it
+        assert farm.command("Barn", "refresh")["state"] == "idle" and farm.start("Barn", "A")["state"] == "working"
 
 
 def test_by_hand():
@@ -478,13 +506,13 @@ def test_a_run_is_followed():
         assert farm.machine("Barn")["driving"]["nextRun"] == "20:25"
         m = later(3 * 60 + 42, 0)
         assert m["driving"] == {**m["driving"], "schedule": True, "nextRun": None, "nextRunAt": None}   # that is over
-        Air.robot.mode = "driving"
+        Air.robot.step = 1
         assert later(60, 1)["state"] == "working"   # a minute after it was due
         later(110, 0)
         assert later(11, 1)["state"] == "working"   # every two minutes while it drives
         Air.refuse = 3
         assert later(121, 3)["state"] == "working"   # also when it was out of reach
-        Air.robot.mode, Air.robot.next_run = "home", "23:00:00"
+        Air.robot.step, Air.robot.next_run = None, "23:00:00"
         m = later(121, 1)
         assert m["state"] == "idle" and m["driving"]["nextRun"] == "23:00"
         later(121, 0)

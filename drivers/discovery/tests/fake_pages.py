@@ -1,9 +1,10 @@
 """The simulated robot's menu Routes: a new route, the time path, and every other page that a recording of the
-maker's own app on a real robot shows. Texts and places are those of the recording (Dutch; English and "xx" are made up).
+maker's own app on a real robot shows. Texts and places are those of the recording (Dutch; English and "xx", nonsense, are made up).
 
 Not from a real robot, as a recording does not tell: the numbers of the pictures of the corners (CORNERS), and the layout of
 the pages to change a route.
 """
+import codecs
 
 # (the numbers of the pictures are made up)
 CORNERS = {side: [[20 + 12 * i + 3 * page + col for col in range(3)] for page in range(4)] for i, side in enumerate("RL")}
@@ -23,9 +24,9 @@ TEXTS = {
                stopped="Status:\rRitDst :", hand="Hand stop", cancel="ANNUL", keep="Nieuwe route\ropslaan?", yes="Ja", no="Nee", delete="Delete route",
                path="TIJD ROUTE WATER", on="AAN", off="UIT", saving="OPSLAAN....", same="Er zijn de-\rzelfde\rtijdstippen!", day="Het tijdpad bevat\r 19 % rijtijd.\r {} Routes per dag",
                block="Blokkade route", spray="Sproei route", wheel="Wiel correctie", all="Alle afstanden +/- %", correction="correctie:  0.0 %",
-               change="Route wijzigen", reset="Reset wijzigen", units="Afstanden in meters,\rhoeken in graden.", side="Zijde", run="Rit", turn="Hoek", curve="Straal", wall="Ultra", gyro="Gyro.S", reverse="Back"),
+               change="Route wijzigen", reset="Reset wijzigen", route="Route", units="Afstanden in meters,\rhoeken in graden.", side="Zijde", run="Rit", turn="Hoek", curve="Straal"),
     "en": dict(routes="Routes", items=["New route", "Delete route", "Timepath", "Block route", "Route analysis", "Speed route", "Speed action",
-                                       "Beep freq route", "Copy route", "Change route", "Wheel correction", "Backup route", "Spray route"],
+                                       "Beep freq route", "Copy route", "Modify route", "Wheel correction", "Backup route", "Spray route"],
                new="New route", number="Routenumber:", first="Put Discovery\rin charger first!", charger="CHARGER", notice="MESSAGE", alarm="ALARM",
                bumps="NOTE: bump points!\rProgram as many\rbump points as\rpossible.\rDiscovery stops!", what=["New actions", "Existing route"],
                choose="Select action", actions=["Fill water", "Follow wall L", "Follow wall R", "Straight", "Corner R -->", "Corner L <--", "Ultrasonic L", "Charger", "Wait"],
@@ -33,10 +34,19 @@ TEXTS = {
                stopped="Status:\rRunDst :", hand="Hand stop", cancel="CANCEL", keep="Save new\rroute?", yes="Yes", no="No", delete="Delete route",
                path="TIME ROUTE WATER", on="ON", off="OFF", saving="SAVING....", same="There are\requal times!", day="The timepath has\r 19 % driving.\r {} Routes a day",
                block="Block route", spray="Spray route", wheel="Wheel correction", all="All distances +/- %", correction="correction: 0.0 %",
-               change="Change route", reset="Reset changes", units="Distances in metres,\rangles in degrees.", side="Side", run="Run", turn="Angle", curve="Radius", wall="Ultra", gyro="Gyro.S", reverse="Back"),
+               change="Modify route", reset="Modify reset", route="Route", units="Distances in metres,\rangles in degrees.", side="Side", run="Run", turn="Angle", curve="Radius"),
 }
-TEXTS["xx"] = {k: "".join("x" if c.isalpha() and c.islower() else "X" if c.isalpha() else c for c in v) if isinstance(v, str) else
-               ["".join("x" if c.isalpha() and c.islower() else "X" if c.isalpha() else c for c in w) for w in v] for k, v in TEXTS["nl"].items()}
+TEXTS["xx"] = {k: [codecs.encode(i, "rot13") for i in v] if isinstance(v, list) else codecs.encode(v, "rot13") for k, v in TEXTS["nl"].items()}
+# What its Dutch does not translate either: taken to be the same in every language. So are the codes behind the name of a step (_DST).
+SAME = dict(wall="Ultra", gyro="Gyro.S", reverse="Back")
+CALLED = {"WATERVULLEN": "FILL_WATER", "WANDVOLG": "WALLFLW", "HOEK": "CORNER", "RECHTUIT": "STRAIGHT", "LADER": "CHARGER"}
+
+
+def called(step, lang):
+    """The name of that step, in Dutch, in another language of the robot."""
+    word, _, code = step.partition("_")
+    return "_".join(filter(None, [word if lang == "nl" else CALLED.get(word, word) if lang == "en" else codecs.encode(word, "rot13"), code]))
+
 
 # What route 1 and 2 are made of, as the route editor tells it: a barn that is made up, two alleys of 20 m.
 STEPS = {
@@ -53,12 +63,12 @@ class Pages:
     """On the page [at]. It answers with what the robot would send: [press] gives None when it is left for the main menu."""
 
     def __init__(self, lang, can, text):
-        self.t, self.can, self.text = TEXTS[lang], can, text
+        self.t, self.can, self.text = TEXTS[lang] | SAME, can, text
         self.path = [[0, 0, 1, False, True], [2, 0, 3, False, True], [3, 0, 1, False, True], [6, 0, 1, True, True], [9, 0, 2, True, True]]   # hour, minute, route, water, on
         self.blocked, self.sprayed = [False, False, False, True, False, False], [True, True, True, False, True, True]
         self.new = []             # the actions of the route that is being made: name, angle or None
         self.saved = {}           # the routes that were made here
-        self.steps = {route: list(steps) for route, steps in STEPS.items()}
+        self.steps = {route: [(called(name, lang), values) for name, values in steps] for route, steps in STEPS.items()}
         self.entered = []         # keys that change a route: Enter within a step, a soft key on the pages to change one
         self.routes()
 
@@ -76,15 +86,15 @@ class Pages:
         if self.at == "action":
             return t["choose"], 14, 17, [f" {i}" for i in t["actions"]]
         if self.at == "delete":
-            return t["delete"], 14, 15, [f"   Route  {n:2}" for n in range(1, 7)]
+            return t["delete"], 14, 15, [f"   {t['route']}  {n:2}" for n in range(1, 7)]
         if self.at in ("block", "spray"):
-            return t[self.at], 10, 18, [f"  Route  {i + 1:2}  {t['yes'] if on else t['no']:>4}" for i, on in enumerate(self.blocked if self.at == "block" else self.sprayed)]
+            return t[self.at], 10, 18, [f"  {t['route']}  {i + 1:2}  {t['yes'] if on else t['no']:>4}" for i, on in enumerate(self.blocked if self.at == "block" else self.sprayed)]
         if self.at == "change":
             return t["change"], 14, 17, [f" {t['change']}", f" {t['reset']}"]
         if self.at == "changelist":
-            return t["change"], 14, 15, [f"   Route  {n:2}" for n in sorted(self.steps)]
+            return t["change"], 14, 15, [f"   {t['route']}  {n:2}" for n in sorted(self.steps)]
         if self.at == "steps":
-            return f"ROUTE: {self.route:2}", 14, 17, [f" {i + 1:<3}{name}" for i, (name, _) in enumerate(self.steps[self.route])]
+            return f"{t['route'].upper()}: {self.route:2}", 14, 17, [f" {i + 1:<3}{name}" for i, (name, _) in enumerate(self.steps[self.route])]
         return None
 
     def shown(self):

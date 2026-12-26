@@ -261,7 +261,7 @@ Result Robot::goHome() {
   for (int i = 0, escapes = 0; i < 12; i++) {
     if (screen.isHome()) {
       editing_ = false;
-      return Result::Ok;
+      return !status().driving ? Result::Ok : fail(Result::Busy, "De robot rijdt een rit van zijn tijdpad. Er is niets ingedrukt.", "The robot is driving a run of its schedule. Nothing was pressed.");
     }
     if (screen.isMainMenu()) {
       mainMenuToHome();
@@ -403,6 +403,8 @@ Result Robot::route(int route, bool check, bool wasOn) {
 }
 
 Result Robot::stopRoute() {
+  if (screen.isHome() && status().driving)   // what Start/Stop does to such a run is not known: there it switches the schedule
+    return fail(Result::Busy, "De robot rijdt een rit van zijn tijdpad. Er is niets ingedrukt: stop hem bij de robot zelf.", "The robot is driving a run of its schedule. Nothing was pressed: stop it at the robot itself.");
   if (!screen.isDriving()) return fail(Result::Busy, "De robot rijdt geen route. Er is niets ingedrukt.", "The robot is not driving a route. Nothing was pressed.");
   if (!tap(Key::StartStop, [](const Screen& s) { return !s.isDriving(); })) return fail(Result::Unexpected, "De robot rijdt nog na Stop.", "The robot still drives after Stop.");
   onStep(Step::Stop);

@@ -267,12 +267,18 @@ std::string Screen::row(int y, int fromX) const {
   return trim(text);
 }
 
+std::vector<std::pair<int, std::string>> Screen::rows() const {
+  std::vector<std::pair<int, std::string>> all;
+  for (auto it = items_.begin(); it != items_.end(); it = items_.lower_bound({it->first.first + 1, 0})) {
+    std::string text = row(it->first.first);
+    if (!text.empty()) all.emplace_back(it->first.first, std::move(text));
+  }
+  return all;
+}
+
 std::vector<std::string> Screen::lines() const {
   std::vector<std::string> all;
-  for (auto it = items_.begin(); it != items_.end(); it = items_.lower_bound({it->first.first + 1, 0})) {
-    std::string line = row(it->first.first);
-    if (!line.empty()) all.push_back(std::move(line));
-  }
+  for (auto& [y, text] : rows()) all.push_back(std::move(text));
   return all;
 }
 
@@ -458,29 +464,25 @@ Status parseStatus(const Screen& s) {
   const auto lines = s.lines();
   const auto clock = std::find_if(lines.begin(), lines.end(), startsWithClock);
   if (clock != lines.end()) st.clock = clock->substr(0, 8);
-  const auto battery = [&st](const std::string& v) {
-    if (!v.empty() && v.size() <= 6 && std::all_of(v.begin(), v.end(), [](unsigned char c) { return std::isdigit(c); })) st.batteryMv = std::stoi(v);
+  const auto number = [](const std::string& v) {   // -1 for anything else
+    return !v.empty() && v.size() <= 6 && std::all_of(v.begin(), v.end(), [](unsigned char c) { return std::isdigit(c); }) ? std::stoi(v) : -1;
   };
-  const auto step = [&st](const std::string& v) {
-    if (!v.empty() && v.size() <= 3 && std::all_of(v.begin(), v.end(), [](unsigned char c) { return std::isdigit(c); })) st.step = std::stoi(v);
-  };
-  if (s.isHome()) {   // by position, whatever its labels say; the last row but one is the number of the run
+  // by position, whatever its labels say
+  if (s.isHome()) {   // the last row but one is the number of the run
     st.nextRun = s.valueAt(14);
     st.route = s.valueAt(22);
     st.action = s.valueAt(30);
-    step(trim(s.valueAt(38)));
-    battery(s.valueAt(54));
-    return st;
-  }
-  for (auto& l : lines) {   // the driving screen, by its labels
-    const size_t colon = l.find(':');
-    if (colon == std::string::npos) continue;
-    const std::string label = lower(trim(l.substr(0, colon))), value = trim(l.substr(colon + 1));
-    if (label == "vlg rit" || label == "nextrun") st.nextRun = value;
-    else if (label == "route") st.route = value;
-    else if (label == "actie" || label == "action") st.action = value;
-    else if (st.driving && (label == "actienr" || label == "act.nr")) step(value);
-    else if (label == "accu" || label == "battery") battery(value);
+    st.step = number(s.valueAt(38));
+    st.batteryMv = number(s.valueAt(54));
+    st.driving = st.schedule == 1 && st.step >= 0;   // a run of its schedule: the home screen stays, with the step it is at
+  } else if (st.driving) {
+    std::vector<std::string> values;
+    for (auto& l : lines)
+      if (const size_t colon = l.find(':'); colon != std::string::npos) values.push_back(trim(l.substr(colon + 1)));
+    values.resize(4);   // the route, the number of the run, the action, its number
+    st.route = values[0];
+    st.action = values[2];
+    st.step = number(values[3]);
   }
   return st;
 }

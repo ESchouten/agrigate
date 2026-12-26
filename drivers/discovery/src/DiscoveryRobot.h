@@ -61,9 +61,11 @@ enum class Step {
 /** A step of one of its own routes, as its route editor shows it: in meters and degrees (to the right), but for
  *  [radius] and [wall], how far from it, in millimeters. */
 struct RouteStep {
-  std::string type;   // "WANDVOLG_DST"
+  enum class Kind { Other, Water, FollowWall, AlongWall, Straight, Corner, Charger } kind = Kind::Other;
+  std::string type;   // as the robot calls it, "WANDVOLG_DST"
+  bool untilBump = false;
   char side = 0;      // 'L' or 'R'
-  std::optional<double> distance, angle, radius, wall, gyro, back;
+  std::optional<double> distance{}, angle{}, radius{}, wall{}, gyro{}, back{};
 };
 
 /** Of what is said to people. */
@@ -96,7 +98,7 @@ class Robot {
   std::function<void(int route, const std::vector<RouteStep>&)> onRoute = [](int, const std::vector<RouteStep>&) {};
   /** How far that is, 0 to 100; -1: it does not. */
   int readPercent() const { return readPercent_; }
-  /** A safety stop: one tap on Start/Stop while a route runs, as on the robot's own panel. It stops at
+  /** A safety stop: one tap on Start/Stop on the driving screen, as on the robot's own panel. It stops at
    *  once and may ask whether to finish the route. That is not answered here: yes drives on. */
   Result stopRoute();
   /** The user's answer to that: yes, or no, which leaves the schedule off. */
@@ -162,12 +164,12 @@ class Robot {
   // DiscoveryRoutes.cpp
   bool inEditor() const;
   bool isFree();
-  bool toRow(const std::string& row);
+  bool toRow(int nr);
   bool tapOnce(Key k, const Pred& until, uint32_t ms);
   Result toRouteList();
   bool nextRoute(bool down);
   Result listRoutes(std::vector<int>& all);
-  Result readRoute(int route, std::vector<RouteStep>& steps, bool& there, const std::function<void(int)>& at);
+  Result readRoute(int route, std::vector<RouteStep>& steps, bool& there, const std::function<void(double)>& at);
 
   Result fail(Result r, const char* nl, const char* en);
 
