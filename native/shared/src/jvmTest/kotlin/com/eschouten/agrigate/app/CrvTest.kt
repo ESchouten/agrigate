@@ -57,12 +57,13 @@ class CrvTest {
       "auth" -> {
         state = Regex("state=([^&]+)").find(e.requestURI.rawQuery)!!.groupValues[1]
         e.responseHeaders.add("Set-Cookie", "A=1; Path=/")
-        e.responseHeaders.add("Set-Cookie", "B=2; Path=/")
+        // an iPhone hands over all of them in one text
+        e.responseHeaders.add("Set-Cookie", "B=2; Expires=Thu, 01 Jan 2099 00:00:00 GMT; Path=/, C=3; Path=/")
         "<form id=\"kc-form-login\" action=\"$address/auth/realms/CRV/login-actions/authenticate?a=1&amp;b=2\">"
       }
       "authenticate" -> {
         status = 302
-        val good = e.requestHeaders.getFirst("Cookie") == "A=1; B=2" && e.requestURI.rawQuery == "a=1&b=2" && "username=boer%40example.com&password=een%20geheim%26meer&" in body
+        val good = e.requestHeaders.getFirst("Cookie") == "A=1; B=2; C=3" && e.requestURI.rawQuery == "a=1&b=2" && "username=boer%40example.com&password=een%20geheim%26meer&" in body
         e.responseHeaders.add("Location", if (good) "$LANDING#state=$state&code=c0de" else "$address/wrong")
         ""
       }

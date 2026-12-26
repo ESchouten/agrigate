@@ -29,8 +29,8 @@ Every machine and animal of a farm in one place, whatever their make: in one app
 Only the manure robot can be told what to do; everything else is read, never changed. The `discovery`,
 `t4c` and `astronaut` drivers were checked on real farms; the FULLSENSE driver on answers saved from a
 real server, the VC3 driver on a capture from a real farm, the DairyPlan driver on a file made up from
-its layout and seen to work on one farm, the ICAR driver on a public test server, the CRV driver on
-answers saved from a real farm, its login on a made-up server (see each driver's page).
+its layout and seen to work on one farm, the ICAR driver on a public test server, the CRV driver
+for one round at a real farm (see each driver's page).
 
 Another make is one file: [a new driver](docs/drivers.md).
 

@@ -26,6 +26,7 @@ import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.http.HttpMethod
+import io.ktor.http.setCookie
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -201,7 +202,7 @@ internal class CoreFarm(
         body = answer.bodyAsBytes()
         if (whole) body = buildJsonObject {
           put("location", answer.headers["Location"].orEmpty())
-          putJsonArray("cookies") { answer.headers.getAll("Set-Cookie").orEmpty().forEach { add(it) } }
+          putJsonArray("cookies") { answer.setCookie().forEach { add("${it.name}=${it.value}") } }
           put("body", body.decodeToString())
         }.toString().encodeToByteArray()
         status = answer.status.value
