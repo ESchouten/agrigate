@@ -272,13 +272,17 @@ class FarmApp(
     }
   }
 
+  private val looking = Mutex()   // one look at a time: an older one would put back what was before a newer one
+
   private suspend fun look(farm: Farm) {
-    do {
-      val answered = state.value.answered
-      val sources = farm.sources()
-      val machines = farm.machines()
-      val now = _state.updateAndGet { s -> if (s.answered != answered) s else s.copy(machines = merged(machines, sources, s), sources = sources) }
-    } while (now.answered != answered)
+    looking.withLock {
+      do {
+        val answered = state.value.answered
+        val sources = farm.sources()
+        val machines = farm.machines()
+        val now = _state.updateAndGet { s -> if (s.answered != answered) s else s.copy(machines = merged(machines, sources, s), sources = sources) }
+      } while (now.answered != answered)
+    }
     if (now() - keptAt > KEEP_MS) keep()
     publish()
   }
