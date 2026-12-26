@@ -1,13 +1,13 @@
 """Offline tests: the driver's conversation with a robot (../src/DiscoveryRobot.h, through host_main.cpp) against
 the simulated one (fake_robot.py), and the screens of a real one through replay.cpp.
 Run: python3 drivers/discovery/tests/test_core.py"""
-import os, struct, subprocess, sys, tempfile, time
+import os, re, struct, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DRIVER = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-from fake_robot import FakeRobot, encrypt_pin
+from fake_robot import KEY, FakeRobot, can_records, encrypt_pin, parse
 
 SRC = os.path.join(DRIVER, "src")
 BIN = os.path.join(tempfile.mkdtemp(), "robot")
@@ -16,7 +16,7 @@ IMAGES = b"DIS0018T4"   # the version of its pictures: a robot whose pictures ar
 
 def build():
     subprocess.check_call(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", SRC,
-                           *(os.path.join(SRC, f"Discovery{part}.cpp") for part in ("Protocol", "Pin", "Robot")),
+                           *(os.path.join(SRC, f"Discovery{part}.cpp") for part in ("Protocol", "Pin", "Robot", "Routes")),
                            os.path.join(HERE, "host_main.cpp"), "-o", BIN])
 
 
@@ -58,11 +58,96 @@ def check(name, cond, err):
         print(err); sys.exit(1)
 
 
-def replay():
-    """The screens of a real robot, in Dutch and English, through the driver's Screen."""
+class Display:
+    """What the driver's Screen says is on the display: (y, x) -> text or picture, and what is inverted."""
+
+    def __init__(self, lines):
+        self.texts, self.pictures, self.inverted, self.frames = {}, {}, [], []
+        for line in lines:
+            kind, y, x, rest = (line + " ").split(" ", 3)
+            y, x, rest = int(y), int(x), rest[:-1]
+            if kind == "text":
+                self.texts[y, x] = rest
+            elif kind == "picture":
+                self.pictures[y, x] = int(rest)
+            else:
+                (self.inverted if kind == "inverted" else self.frames).append((y, x, *map(int, rest.split())))
+
+    def row(self, y):
+        """The texts of a row, and which part of it is inverted."""
+        return re.sub(" +", " ", " ".join(t for (at, _), t in sorted(self.texts.items()) if at == y)), [(x, w) for top, x, _, w in self.inverted if top == y]
+
+
+def displays(exe, robot, walk):
+    """Presses the keys of [walk] on a simulated robot; what its display shows after each, as the driver draws it."""
+    robot = FakeRobot(**robot)
+    sent, out = bytearray(), []
+    robot.on = sent.extend
+    robot.draw()
+    for i, key in enumerate([None, *walk]):
+        if key:
+            robot._can(struct.pack("<HH", 0, next(n for n, k in KEY.items() if k == key)) + bytes(4), 4)
+        records = [d.hex() for m in parse(sent) for d, _ in can_records(m.payload)]
+        out += [f"===== {i} =====", "raw: " + " ".join(records)]
+    shown = subprocess.run([exe, "display"], input="\n".join(out) + "\n", capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    return robot, [Display(s.strip("\n").split("\n")[1:]) for s in ("\n" + shown).split("\n== ")[1:]]
+
+
+def pages(exe):
+    """Its other pages, by the keys that a person presses, as the maker's own app shows them."""
+    # HANDM. ROUTE: ">" goes to the first route of the row, Up changes it, Save keeps it
+    robot, d = displays(exe, dict(schedule=False), ["enter", "down", "soft3", "up", "soft3", "soft3", "soft3", "soft2"])
+    row = [s.row(24) for s in d[2:]]
+    check("the route menu: a row is selected", row[0] == ("B -> 2 3 -", [(19, 90)]), row)
+    check("the route menu: the field that is changed is not inverted, its row still is", row[1] == ("B -> 2 3 -", [(19, 36), (67, 42)]), row)
+    check("the route menu: it is changed in its place", row[2] == ("B -> 3 3 -", [(19, 36), (67, 42)]), row)
+    check("the route menu: on to the next ones", row[3] == ("B -> 3 3 -", [(19, 54), (85, 24)]) and row[4] == ("B -> 3 3 -", [(19, 72), (103, 6)]), row)
+    check("the route menu: and out of the row again, kept", row[5] == row[6] == ("B -> 3 3 -", [(19, 90)]) and robot.saved_parts[1] == [3, 3, 0], row)
+    # a new route: water, a corner of 25 degrees, along a wall until it is stopped, and it is kept
+    to_routes = ["back", "up", "up", "enter"]
+    walk = [*to_routes, "enter", "soft1", "enter", "enter", "down", "down", "down", "down", "enter", "down", "soft2", "soft1"]
+    robot, d = displays(exe, dict(schedule=False), walk)
+    check("the menu Routes: more below it", d[4].row(50) == ("Route analyse \x1f", []) and d[4].row(18)[1] == [(14, 102)], d[4].texts)
+    check("a new route: its number, and into the charger first", d[5].texts[18, 94] == "14" and "START" in d[5].texts.values() and "LADER" in d[5].texts.values(), d[5].texts)
+    check("the choice of actions", d[8].row(18)[0] == "Watervullen" and d[12].row(50) == ("Hoek R --> \x1f", [(14, 102)]), d[12].texts)
+    corners = [p for p in d[13].pictures.items() if p[0][0] == 13]
+    check("the corners: three pictures, their page inverted, a key under each", d[13].texts[3, 4] == "1-4" and (1, 1, 11, 26) in d[13].inverted
+          and [x for (_, x), _ in corners] == [1, 43, 86] and d[13].texts[42, 69] == "90" and d[13].row(54)[0] == "x x x", (d[13].texts, corners))
+    check("the next page of corners has others", d[14].texts[3, 4] == "2-4" and not set(d[14].pictures.values()) & set(d[13].pictures.values()), d[14].pictures)
+    check("a corner of 25 degrees was chosen", d[15].texts[22, 4] == "HOEK   :" and robot.pages.angle == 25, d[15].texts)
+    walk = [*to_routes, "enter", "soft1", "enter", "enter", "down", "enter", "start_stop", "start_stop", "soft1", "back", "soft2", "soft1"]
+    robot, d = displays(exe, dict(schedule=False), walk)
+    check("along a wall: the title is inverted while it drives", d[10].inverted == [] and d[11].inverted == [(1, 1, 11, 126)], d[11].inverted)
+    check("stopped by hand: keep it, not, or on by hand", d[12].row(54)[0] == "SAVE ANNUL HAND" and d[12].texts[22, 88] == "815", d[12].texts)
+    check("the new route is kept", robot.pages.saved == {14: [("Wandvolgen L", None)]} and robot.pages.at == "routes", robot.pages.saved)
+    # the time path: ">" goes along hour, minute, route, water and on/off
+    walk = [*to_routes, "down", "down", "enter", "soft3", "up", "soft3", "soft3", "soft3", "up", "soft3", "up", "soft3", "soft2"]
+    robot, d = displays(exe, dict(schedule=False), walk)
+    check("the time path: a row for every run, its water a picture", d[7].texts[3, 12] == "TIJD ROUTE WATER" and d[7].row(14) == ("00:00 01 AAN", [(5, 116)])
+          and d[7].pictures == {(15, 85): 50, (23, 85): 50, (31, 85): 50, (39, 85): 51} and d[7].row(38)[0] == "06:00 01 AAN\x1f", (d[7].texts, d[7].pictures))
+    check("the time path: the hour", d[8].row(14) == ("00:00 01 AAN", [(17, 104)]) and d[9].row(14)[0] == "01:00 01 AAN", d[9].texts)
+    check("the time path: water on, and nothing else", d[13].pictures[15, 85] == 51 and d[12].pictures[15, 85] == 50 and d[13].row(14)[0] == "01:00 01 AAN", d[13].pictures)
+    check("the time path: the run off", d[15].row(14)[0] == "01:00 01 UIT" and robot.pages.path[0] == [1, 0, 1, True, False], d[15].texts)
+    check("the time path: a new run below it, with water", d[17].row(22) == ("00:00 -- AAN", [(17, 104)]) and d[17].pictures[23, 85] == 51, d[17].texts)
+    for lang in ("nl", "en", "xx"):   # nothing of it is taken for a screen that the driver presses keys on
+        robot = FakeRobot(schedule=False, lang=lang)
+        lines = []
+        for at in ("routes", "new", "bumps", "what", "action", "delete", "path", "same", "day", "block", "spray", "wheel", "change", "changelist"):
+            robot.pages.go(at)
+            lines += [f"===== {at} =====", "raw: " + " ".join(c[4:12].hex() for c in robot.pages.whole(robot.pages.draw()))]
+        kinds = subprocess.run([exe], input="\n".join(lines) + "\n", capture_output=True, text=True, encoding="utf-8", check=True).stdout
+        check(f"{lang}: none of them is taken for home, a menu or manual control", not any(f" | {k} | " in kinds for k in ("home", "routemenu", "mainmenu", "manual")), kinds)
+
+
+def build_replay():
     exe = os.path.join(tempfile.mkdtemp(), "replay")
     subprocess.check_call(["g++", "-std=c++17", "-Wall", "-I", SRC, os.path.join(HERE, "replay.cpp"),
                            os.path.join(SRC, "DiscoveryProtocol.cpp"), "-o", exe])
+    return exe
+
+
+def replay(exe):
+    """The screens of a real robot, in Dutch and English, through the driver's Screen."""
     with open(os.path.join(HERE, "captures", "2026-11-05-handbediening-en-talen.txt")) as f:
         out = subprocess.run([exe], stdin=f, capture_output=True, text=True, check=True).stdout.split("\n")
     out = [l for l in out if l]
@@ -284,5 +369,7 @@ if __name__ == "__main__":
         runs = list(pool.map(lambda c: drive(c[1], cmd=c[2], **c[4]), CASES))
     for (name, _, _, ok, _), (r, e) in zip(CASES, runs):
         check(name, ok(r, e), e)
-    replay()
+    exe = build_replay()
+    replay(exe)
+    pages(exe)
     print("all core tests passed")

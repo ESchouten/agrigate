@@ -14,9 +14,17 @@ constexpr char kImages[] = "DIS0018T4";
 
 std::string Seen::text() const {
   std::string t = screen + '\n' + highlighted + '\n' + images;
-  for (const int n : {syncPercent, owed, (int)cancellable, (int)status.stopQuestion, (int)status.driving}) t += ' ' + std::to_string(n);
+  for (const int n : {syncPercent, readPercent, status.step, owed, (int)cancellable, (int)status.stopQuestion, (int)status.driving}) t += ' ' + std::to_string(n);
   if (manual) t += "\nmanual " + std::to_string(manual->left) + std::to_string(manual->right) + std::to_string(manual->forward);
   if (charger) t += "\ncharger " + std::to_string(charger->left) + std::to_string(charger->right);
+  if (display) {
+    const auto add = [&t](std::initializer_list<int> all) { for (const int n : all) t += ' ' + std::to_string(n); };
+    t += "\ndisplay";
+    for (const auto& i : display->texts) { add({i.y, i.x}); t += ' ' + i.text; }
+    for (const auto* areas : {&display->inverted, &display->frames}) { t += '\n'; for (const auto& i : *areas) add({i.y, i.x, i.h, i.w}); }
+    t += '\n';
+    for (const auto& i : display->pictures) add({i.y, i.x, i.number});
+  }
   return t;
 }
 
@@ -32,6 +40,9 @@ Connection::Connection(const std::string& pin, Lang lang, const std::string& ima
   robot_.onStep = [this](Step s) {
     look();
     tell([&] { news_.steps.push_back(s); }, true);
+  };
+  robot_.onRoute = [this](int route, const std::vector<RouteStep>& steps) {
+    tell([&] { news_.routes.emplace_back(route, steps); }, true);
   };
   robot_.onOwed = [this] { look(); };
   thread_ = std::thread([this] { run(); });
@@ -98,6 +109,7 @@ void Connection::pump(uint32_t ms) {
     data.swap(inbox_);
   }
   if (!data.empty()) onData(data.data(), data.size());
+  else if (watched_ != drawn_) look();   // it may show the same for as long as it likes
 }
 
 uint32_t Connection::now() {
@@ -140,10 +152,12 @@ void Connection::look() {
   Seen s;
   s.status = robot_.status();
   s.screen = screen.text();
+  if ((drawn_ = watched_)) s.display = screen.display();
   if (screen.isManual()) s.manual = screen.manual();
   if (screen.isCharger()) s.charger = screen.charger();
   if (!s.manual && !s.charger) s.highlighted = screen.highlighted();   // there the boxes are settings
   s.syncPercent = robot_.syncPercent();
+  s.readPercent = robot_.readPercent();
   s.cancellable = acting_ && cancellable_ && robot_.cancellable();
   s.images.assign((const char*)images_, sizeof images_);
   s.owed = robot_.owed();

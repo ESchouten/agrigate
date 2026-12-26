@@ -1,6 +1,6 @@
 """The simulated robot over stdin and stdout, for the app on the computer (Simulator.kt) and its tests.
 
-    python3 drivers/discovery/tests/fake_robot_server.py [--mode home|menu|driving] [--schedule on|off] [--version HEX] [--lang nl|en]
+    python3 drivers/discovery/tests/fake_robot_server.py [--mode home|menu|driving] [--schedule on|off] [--version HEX] [--lang nl|en] [--step-seconds N]
 
 Both ways: u16 length + bytes, as the Bluetooth line would carry them. When stdin closes, one line of JSON
 on stderr tells what happened (the keys pressed, mode, answer, images_sent, drive), for a test.
@@ -21,6 +21,7 @@ def main():
     ap.add_argument("--schedule", default="on")
     ap.add_argument("--version", default=b"DIS0018T4".hex())
     ap.add_argument("--lang", default="nl")
+    ap.add_argument("--step-seconds", type=float, default=0, help="while it drives: so long for each step of its route")
     a = ap.parse_args()
     out = sys.stdout.buffer
 
@@ -28,7 +29,7 @@ def main():
         out.write(struct.pack("<H", len(data)) + data)
         out.flush()
 
-    robot = FakeRobot(send, schedule=a.schedule == "on", mode=a.mode, version=bytes.fromhex(a.version), lang=a.lang)
+    robot = FakeRobot(send, schedule=a.schedule == "on", mode=a.mode, version=bytes.fromhex(a.version), lang=a.lang, step_s=a.step_seconds)
     inp = sys.stdin.buffer
     while True:
         hdr = inp.read(2)

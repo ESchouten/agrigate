@@ -230,7 +230,8 @@ Result Robot::connect() {
 void Robot::payBack() {
   const int want = scheduleAtConnect_ = owed_;
   if (screen.isManual() || screen.isCharger()) exitManual();
-  if (screen.isRouteMenu() || screen.isMainMenu()) goHome();
+  editing_ = inEditor();
+  if (editing_ || screen.isRouteMenu() || screen.isMainMenu()) goHome();
   if (screen.isHome() && screen.schedule() >= 0 && screen.schedule() != want) switchSchedule(want == 1);
   track();
 }
@@ -240,7 +241,7 @@ Result Robot::finish() {
   holdEnd();
   // Out of the charger's screen only when a key from here led there: a robot that was found on it may be on its way.
   if (screen.isManual() || (screen.isCharger() && owed_ >= 0)) exitManual();
-  if (screen.isRouteMenu() || screen.isMainMenu()) goHome();
+  if ((editing_ && inEditor()) || screen.isRouteMenu() || screen.isMainMenu()) goHome();
   if (scheduleAtConnect_ < 0 || !screen.isHome()) return Result::Ok;
   if (screen.schedule() >= 0 && screen.schedule() != scheduleAtConnect_) return switchSchedule(scheduleAtConnect_ == 1);
   track();
@@ -258,9 +259,14 @@ Result Robot::goHome() {
   // a screen that is still being drawn can look like another one
   if (!screen.isHome() && !screen.drawn() && !screen.isDriving() && !screen.isStopQuestion()) settle();
   for (int i = 0, escapes = 0; i < 12; i++) {
-    if (screen.isHome()) return Result::Ok;
+    if (screen.isHome()) {
+      editing_ = false;
+      return Result::Ok;
+    }
     if (screen.isMainMenu()) {
       mainMenuToHome();
+    } else if (editing_ && inEditor()) {
+      tap(Key::Back, [was = screen.text()](const Screen& s) { return s.text() != was && !s.lines().empty(); });
     } else if (screen.isManual()) {   // it stands still there: no key is held
       holdEnd();
       tap(Key::Back, [](const Screen& s) { return !s.isManual(); });

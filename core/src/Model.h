@@ -37,6 +37,7 @@ struct Route {
 struct Driving {
   std::optional<bool> schedule;   // whether it does, on its own times
   std::string nextRun, route;     // [route]: the one that runs now
+  int step = 0;                   // of that route, the number of the one it is at; 0: not known
   int64_t nextRunAt = 0;          // [nextRun], that is on the machine's own clock, as a time
   std::vector<Route> routes;
 };

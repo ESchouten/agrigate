@@ -158,14 +158,21 @@ Enter 128, Start/Stop 256.
 | op | data | meaning |
 |---|---|---|
 | 1 | – | clear the screen |
-| 30 | `y x font` | start of text |
+| 30 | `y x inv` | start of text (`inv` below) |
 | 31 | 6 characters | more text, until a 0 byte. `\r` = next line, 8 px lower |
-| 32 | `y x font c` | one character |
+| 32 | `y x inv c` | one character; 0x10 and 0x11 are arrows to the right and left, 0x1E and 0x1F up and down |
 | 13 | `y x h w` | clear an area |
 | 33 | `y x h w c` | rectangle (outline) |
-| 37 | `y x h w c` | **invert (XOR)**: the **selected row** (skip the title bar `1 1 11 126`). The same area again = gone; the main menu sends the old and the new row on Up/Down. A row drawn again (op 30) loses its inversion |
-| 36 | `y x nr` | picture from the image set (manual screen: robot nr 13 at 16,49; arrow at 53,58: 16 forward, 15 backward) |
+| 37 | `y x h w c` | **invert (XOR)**: the **selected row** (skip the title bar `1 1 11 126`). The same area again = gone; the main menu sends the old and the new row on Up/Down. What is drawn over it is drawn as its own `inv` says, only as wide as it is |
+| 36 | `y x nr` | picture from the image set (manual screen: robot nr 13 at 16,49; arrow at 53,58: 16 forward, 15 backward; the tab at 15,123: 70 home screen, 71 route menu, 72 manual) |
 | 15, 34–35, 40–54 | | lines, input dialogs (not needed) |
+
+Text is opaque: every letter fills its 6×8 cell, bright on dark, or dark on bright when `inv` is 1. In a list the
+robot sends the field that is being changed again with the other `inv`, so the row stays selected around it (`B ->
+[2] 3 -`): the selection of a row is therefore what is inverted in its pixels, not whether an op 37 was sent for it.
+`Screen::display()` keeps the screen that way; the API gives it as `display` of the panel. Texts are Latin-1, the
+API's UTF-8. A picture whose number the apps do not know is shown as a box with that number: those of the corners
+(page `1-4 Hoek -->`) and the ticks in the time path are still to be read at a robot.
 
 A text lies in an area when `x ≤ tx < x+w` and `y−2 ≤ ty < y+h`.
 
@@ -205,3 +212,30 @@ Ritnr  :    11              route afmaken?
 Actie  : WANDVOLG_DST                [HAND]
 Actienr:     1              Ja    Pauze    Nee
 ```
+
+### Its own routes, step by step
+`routes/steps/read` (`src/DiscoveryRoutes.cpp`) reads the routes in the robot's route editor. These pages were seen
+in **Dutch** only and are known by their words, so a robot in another language is refused before a key is pressed.
+
+```
+Routes            Route wijzigen     Route wijzigen    ROUTE:  1            ULTRA_L_DST 2
+ Nieuwe route      Route wijzigen       Route   1       1  WATERVULLEN      Rit   :  12.0
+ ...               Reset wijzigen       Route   2       2  ULTRA_L_DST      Ultra :  1000
+ Route wijzigen                                         3  HOEK
+```
+
+1. Home screen, no run within 6 minutes and not driving, otherwise `busy`. Schedule OFF, then Esc → main menu →
+   Routes → "Route wijzigen" → the first row again → the list of routes → **Enter** → a notice → **Enter** → its steps.
+2. For every step **Enter** (its page), read, **Esc**. **Never Enter on the page of a step, and never a soft key**:
+   those change the route. Before each key the page has to be the one that is expected, otherwise it stops there.
+3. Esc until the home screen, and the schedule back as it was; also after a cancel or an error.
+
+A step has the rows `Zijde` (L/R), `Rit` (m; `e` = not known), `Hoek` and `Gyro.S` (degrees), `Straal` and `Ultra`
+(mm), `Back`/`BckDst` (m), as far as it uses them. `ULTRA_L_DST` has its side in its name. A type that ends in `_END`
+or `_EIND` lasts until the robot bumps into something. Every route ends with a step `LADER…`.
+
+`Actienr` is the number of the step in this list. During a run of the schedule the robot keeps its home screen:
+a number at Actienr there (row y 38) means that it drives.
+
+To check at the robot, first with one short route (`{"routes": [4]}`): that every page is the one that is expected, that
+the schedule is back afterwards and after a cancel, and the numbers of the pictures of the corners and the time path.
