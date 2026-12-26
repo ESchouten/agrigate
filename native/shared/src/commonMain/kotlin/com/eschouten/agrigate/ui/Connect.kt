@@ -50,6 +50,8 @@ internal data class Connecting(
   val step: ConnectStep, val draft: Connection = Connection("", ""), val same: String? = null, val known: Boolean = false, val work: Job? = null,
   val searched: Boolean = false, val found: List<Found> = emptyList(), val trouble: String? = null,
   val seen: Running? = null, val outcome: Outcome? = null, val said: String = "",
+  /** What a service has to be told of the farm shows only once it did not find that by itself. */
+  val asksFarm: Boolean = false,
   /** Instead of the draft: this computer's own programs. [findsThem]: where they are is not asked. */
   val here: List<Part> = emptyList(), val findsThem: Boolean = true,
   /** What this computer does from then on. */
@@ -157,11 +159,16 @@ private fun Shell.attempt() = work {
           Outcome(problem = problem(e.error), message = e.message.orEmpty())
         }
         draft.driver == ROBOT -> trial.command(draft.id, "refresh")
-        else -> trial.refresh().also { if (it.ok) said = trial.using(null) { farm -> tr.foundThere(trial.state.value.machines.size, farm.animals().size) } }
+        else -> trial.refresh().also {
+          if (it.ok) said = trial.using(null) { farm ->
+            val animals = farm.animals().size
+            if ("machines" in app.state.value.driver(draft.driver).reads) tr.foundThere(trial.state.value.machines.size, animals) else tr.hereConnected(animals)
+          }
+        }
       }
       val learned = trial.state.value.settings.connection(draft.id) ?: draft
       if (draft.driver == ROBOT && outcome.ok) said = when (trial.state.value.machine(draft.id)?.driving?.schedule) { true -> tr.readyScheduleOn; false -> tr.readyScheduleOff; null -> tr.ready }
-      connecting { copy(draft = learned, outcome = outcome, said = said) }
+      connecting { copy(draft = learned, outcome = outcome, said = said, asksFarm = asksFarm || outcome.problem == Problem.Failed) }
     } finally {
       following.cancel()
     }
@@ -189,7 +196,8 @@ private fun Shell.attemptHere() = work {
   }
 }
 
-private fun Connection.trimmed() = copy(name = name.trim(), address = address.trim(), user = user.trim(), password = password.trim())
+private fun Connection.trimmed() =
+  copy(name = name.trim(), address = address.trim(), user = user.trim(), password = password.trim(), farm = farm.mapValues { it.value.trim() })
 
 /** Whether this computer has to go on reading it, which it does not do by itself yet: another Agrigate reads
  *  for itself, and a robot in reach is only spoken to when somebody wants something. */
@@ -231,13 +239,14 @@ internal fun FarmState.driver(id: String): Driver = drivers.firstOrNull { it.id 
 internal fun kindOf(d: Driver): Pair<Glyph, String> = when {
   d.id == ANOTHER -> Glyph.Computer to tr.kindAnother
   d.over == "bluetooth" -> Glyph.Robot to tr.overBluetooth(d.machine ?: MachineKind.Unknown)
+  d.home != null -> Glyph.Animal to tr.kindService
   d.over == "http" -> Glyph.Server to tr.kindServer
   d.over == "udp" -> Glyph.Milk to tr.kindLive
   else -> Glyph.Computer to tr.kindHere
 }
 
 /** A program of this very computer, which needs no address: it is looked for. */
-internal val Driver.here get() = address == "optional" && over != "bluetooth"
+internal val Driver.here get() = address == "optional" && over != "bluetooth" && home == null
 private val Driver.herd get() = "animals" in reads
 
 internal fun passwordLabel(d: Driver) = when (d.login) {
@@ -263,7 +272,7 @@ private fun Shell.kindPage(s: FarmState): Page {
   fun row(d: Driver): Row {
     val (glyph, what) = kindOf(d)
     return Row(d.id, if (d.id == ANOTHER) tr.anotherAgrigate else d.name, what, glyph = glyph, testId = "connect-kind-${d.id}") {
-      connecting { (if (draft.driver == d.id) this else copy(draft = Connection(s.settings.newId(d.id), d.id), same = null)).copy(here = emptyList()) }
+      connecting { (if (draft.driver == d.id) this else copy(draft = Connection(s.settings.newId(d.id), d.id), same = null, asksFarm = false)).copy(here = emptyList()) }
       step(if (d.over == "bluetooth") ConnectStep.Find else ConnectStep.Details)
       if (d.over == "bluetooth") search()
     }
@@ -277,12 +286,12 @@ private fun Shell.kindPage(s: FarmState): Page {
     step(ConnectStep.Here)
   }
   val (others, farms) = elsewhere.partition { it.id == ANOTHER }
-  val (robots, milking) = farms.partition { it.over == "bluetooth" }
+  val (robots, rest) = farms.partition { it.over == "bluetooth" }
   return Page(
     "connect-kind", tr.whatConnect, lead = tr.whatConnectHelp, progress = 1 / 3f,
     blocks = listOf(
       tr.groupManure to robots.map(::row),
-      tr.groupMilking to milking.sortedBy { it.over }.map(::row) + listOfNotNull(together.takeIf { missing.isNotEmpty() }),
+      tr.groupMilking to rest.sortedWith(compareBy({ it.home != null }, { it.over })).map(::row) + listOfNotNull(together.takeIf { missing.isNotEmpty() }),
       tr.groupElsewhere to others.map(::row),
     ).filter { it.second.isNotEmpty() }.map { (title, rows) -> Rows(title, rows, cards = true) },
   )
@@ -320,9 +329,11 @@ private fun Shell.detailsPage(s: FarmState, c: Connecting): Page {
   val near = driver.over == "bluetooth"
   val blocks = buildList {
     if (!web && s.settings.onboarded) add(Field("name", tr.nameInApp, c.draft.name, hint = c.draft.device?.name?.ifEmpty { null } ?: tr.exampleBarn) { text -> draft { copy(name = text) } })
-    if (!web && !near) add(Field("address", tr.address, c.draft.address, Field.Kind.Address, addressHint(driver), addressHelp(driver)) { text -> draft { copy(address = text) } })
-    if (driver.login.startsWith("user")) add(Field("user", tr.user, c.draft.user, help = if (driver.login == "userOrKey") tr.userOrKeyHelp else "") { text -> draft { copy(user = text) } })
-    if (driver.login != "none") add(Field(if (near) "pin" else "password", passwordLabel(driver), c.draft.password, passwordKind(driver), help = when { near -> tr.btPinHelp; web -> tr.codeHelp; driver.login == "token" -> tr.tokenHelp; else -> "" }) { text -> draft { copy(password = text) } })
+    if (!web && !near && driver.home == null) add(Field("address", tr.address, c.draft.address, Field.Kind.Address, addressHint(driver), addressHelp(driver)) { text -> draft { copy(address = text) } })
+    if (driver.login.startsWith("user")) add(Field("user", tr.user, c.draft.user, help = when { driver.home != null -> tr.serviceUserHelp(driver.name); driver.login == "userOrKey" -> tr.userOrKeyHelp; else -> "" }) { text -> draft { copy(user = text) } })
+    if (driver.login != "none") add(Field(if (near) "pin" else "password", passwordLabel(driver), c.draft.password, passwordKind(driver), hint = if (c.draft.login.isEmpty()) "" else tr.loggedIn,
+      help = when { near -> tr.btPinHelp; web -> tr.codeHelp; driver.home != null -> tr.passwordOnce(APP_NAME); driver.login == "token" -> tr.tokenHelp; else -> "" }) { text -> draft { withPassword(text) } })
+    if (c.asksFarm || c.draft.farm.isNotEmpty()) for (what in driver.farm) add(Field("farm-$what", tr.farmField(what), c.draft.farm[what].orEmpty(), help = tr.farmFieldHelp(what, driver.name)) { text -> draft { copy(farm = farm + (what to text)) } })
     sameMachine(s, driver, c.same) { other -> connecting { copy(same = other) } }?.let { add(Rows("", listOf(it))) }
     if (c.busy) add(if (near) underway(c.seen) else Underway(tr.connecting + "...", 0.5f, emptyList()))
     c.outcome?.let { o ->
@@ -334,7 +345,8 @@ private fun Shell.detailsPage(s: FarmState, c: Connecting): Page {
       }, Tone.Error, tr.thatFailed, "connect-result"))
     }
   }
-  val complete = web || near || c.draft.address.isNotBlank()
+  val complete = web || near || if (driver.home == null) c.draft.address.isNotBlank()
+  else c.draft.user.isNotBlank() && (c.draft.password.isNotBlank() || c.draft.login.isNotEmpty())
   return Page(
     "connect-details", if (web) tr.accessCode else if (near) tr.pin else if (driver.id == ANOTHER) tr.anotherAgrigate else driver.name, blocks,
     lead = if (web || near) "" else kindOf(driver).second, progress = if (web) null else if (asksBackground(s, c)) 2 / 3f else 1f,

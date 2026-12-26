@@ -34,6 +34,7 @@ extends:
 | HTTP, with the herd in the ICAR ADE standard | `IcarSource` ([core/src/IcarSource.h](../core/src/IcarSource.h)) | `login()`, and what the server has of its own. When that is nothing, the [`icar`](../drivers/icar/API.md) driver reads it already |
 | a line on which it tells by itself (UDP, USB traffic) | `LineSource` ([core/src/Source.h](../core/src/Source.h)) | `line()`: what to open; `incoming()`: what a message means; `tick()`: what to send now, if anything |
 | a file a program on the computer keeps | `FileSource` | `read()`: the whole file |
+| a service on the internet, that is asked little and lets in only after a login of several steps | `Source` itself | `start()`, `question()` and `answered()`, with a pace of its own: [crv](../drivers/crv) |
 | a machine that is only spoken to when there is something to say (a robot over Bluetooth) | `Source` itself | `line()` while there is something to say, `command()`: see [Machines that take commands](#machines-that-take-commands) |
 
 The smallest useful one, a server with a list of milking robots:
@@ -93,6 +94,9 @@ What is left to the driver, and what is not:
   over, and why.
 - A server may also tell by itself, on a WebSocket next to its requests: `line()`, `connected()`,
   `incoming()` as for a device that tells, on the `HttpSource` ([fullsense](../drivers/fullsense)).
+- What a login gave in the place of the password goes to `keepLogin()`, and a herd that has to be there at once the next time
+  to `store()`; they come back as `settings.login` and `settings.stored`. A driver whose herd is known from elsewhere
+  (`completes`) fills in what the farm's other sources do not know of the same animals ([crv](../drivers/crv)).
 - What a driver only reads it never changes: what it sends on a line is no more than the source needs
   to keep telling. The one exception is `setup()`: a server that wants a user of Agrigate's own gets
   that user, once, when it is asked for (`agrigate setup`).

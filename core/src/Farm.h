@@ -73,7 +73,16 @@ class Farm {
   std::vector<View> view() const;
   /** The one of [machines] that [key] names, by its id or a name that no other has; null when there is none. */
   static const View* named(const std::vector<View>& machines, const std::string& key);
-  const Animal* find(const Sighting& s) const;
+  struct Known {
+    const Source* source = nullptr;
+    const Animal* animal = nullptr;
+  };
+  Known find(const Sighting& s) const;
+  /** The herd: every animal once, by the source that knows her best. */
+  std::vector<Known> herd() const;
+  /** [a] with what the sources that complete a herd know more of her. */
+  Animal whole(const Known& k) const;
+  static bool same(const Known& k, const Animal& more);
   Json seen(const Sighting& s) const;
   Json machineJson(const View& v) const;
   Json eventJson(const Told& e) const;

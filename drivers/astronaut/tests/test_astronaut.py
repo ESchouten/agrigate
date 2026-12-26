@@ -46,7 +46,7 @@ class Robot(Bench):
 
 
 def test_listed():
-    assert {"id": "astronaut", "name": "Lely Astronaut", "reads": ["presence"], "over": "udp", "port": 6000, "address": "required", "login": "none", "machine": "milkingRobot", "setup": False, "bluetooth": None} in drivers()
+    assert {"id": "astronaut", "name": "Lely Astronaut", "reads": ["presence"], "over": "udp", "port": 6000, "address": "required", "login": "none", "machine": "milkingRobot", "setup": False, "bluetooth": None, "home": None, "farm": []} in drivers()
 
 
 def test_where_it_is_reached():

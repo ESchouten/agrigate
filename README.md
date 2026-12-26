@@ -23,12 +23,14 @@ Every machine and animal of a farm in one place, whatever their make: in one app
 | Fullwood M²erlin | Milking robots, which cow is in them as it happens, the herd | The farm's FULLSENSE server on the local network | [`fullsense`](drivers/fullsense/API.md) |
 | GEA selection gate (Autoselect) | Which cow passes the gate, as it happens (experimental) | Read along on the computer that runs DairyPlan C21 | [`vc3`](drivers/vc3/API.md) |
 | GEA DairyPlan C21 | The herd (experimental) | Its file, on the computer that runs it | [`dairyplan`](drivers/dairyplan/API.md) |
+| CRV (herd book) | The herd: inseminations, pregnancy, heats, calvings (experimental) | CRV's own server, over the internet, with the farm's login | [`crv`](drivers/crv/API.md) |
 | Any with the ICAR ADE standard | The herd, the milking robots' figures (experimental) | Its server, on the local network or the internet | [`icar`](drivers/icar/API.md) |
 
 Only the manure robot can be told what to do; everything else is read, never changed. The `discovery`,
 `t4c` and `astronaut` drivers were checked on real farms; the FULLSENSE driver on answers saved from a
 real server, the VC3 driver on a capture from a real farm, the DairyPlan driver on a file made up from
-its layout and seen to work on one farm, the ICAR driver on a public test server (see each driver's page).
+its layout and seen to work on one farm, the ICAR driver on a public test server, the CRV driver
+for one round at a real farm (see each driver's page).
 
 Another make is one file: [a new driver](docs/drivers.md).
 

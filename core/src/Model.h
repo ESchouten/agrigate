@@ -116,6 +116,8 @@ struct Animal {
 
   /** After the source's last word: its lists oldest first, and "do not breed" only as long as it holds. */
   void settle();
+  /** What is not known of her here, as [more] has it: the same animal, by another source. */
+  void complete(const Animal& more);
 };
 
 // ---- as the API's words and JSON

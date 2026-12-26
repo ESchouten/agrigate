@@ -21,6 +21,7 @@ A SOURCE is a driver and its address, or a farm that is read elsewhere:
     t4c://reader@192.168.1.10                        or asks the password of a user of that server
     astronaut://10.4.1.101                           a milking robot itself
     vc3  dairyplan  dairyplan:D:\\Stal                on this computer itself; its folder, if it is not found
+    crv://name@example.com                           a service on the internet: asks the password once
     http://192.168.1.5:8099                          an Agrigate elsewhere (token: --token or AGRIGATE_TOKEN)
     farm.json                                        the settings of a farm (docs/farm.md)
 Several sources are one farm: `agrigate follow vc3 dairyplan` names the cows at the gate from the herd.
@@ -49,15 +50,24 @@ KEYS = {"u": "up", "d": "down", "e": "enter", "s": "startStop", "b": "back", "p"
 def source(text: str) -> dict:
     """"t4c://reader@10.4.1.1" as the settings have it, its password asked for (or AGRIGATE_PASSWORD)."""
     kind, _, rest = text.partition(":")
-    user, _, address = rest.removeprefix("//").rpartition("@")
     known = next((d for d in drivers() if d["id"] == kind), None)
     if not known:
         raise ValueError(f"no driver '{kind}': one of " + ", ".join(d["id"] for d in drivers()))
+    if known["home"]:
+        return service(known, rest.removeprefix("//"))
+    user, _, address = rest.removeprefix("//").rpartition("@")
     password = ""
     if known["login"] != "none":
         password = os.environ.get("AGRIGATE_PASSWORD") or getpass.getpass(ASKS["user" if user else known["login"]].format(user=user, address=address))
     # spoken to over Bluetooth only when there is something to say
     return {"driver": kind, "address": address, "user": user, "password": password, **({"refreshSeconds": 0} if known["over"] == "bluetooth" else {})}
+
+
+def service(known: dict, user: str) -> dict:
+    """One on the internet: it wants the password once."""
+    logged_in = "token" in (links.kept(f"{known['id']} {user}".strip()).get("login") or "")
+    password = os.environ.get("AGRIGATE_PASSWORD") or ("" if logged_in else getpass.getpass(ASKS["user"].format(user=user)))
+    return {"driver": known["id"], "user": user, "password": password}
 
 
 def farm_of(args, recording: list | None = None) -> Api:
