@@ -172,7 +172,9 @@ paths:
         - { $ref: "#/components/parameters/Tag" }
       responses:
         "200": { description: The routes that were read, content: { application/json: { schema: { $ref: "#/components/schemas/RouteSteps" } } } }
-        default: { $ref: "#/components/responses/Error" }
+        "400": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/Refused" }
+        "502": { $ref: "#/components/responses/Refused" }
   /api/machines/{machine}/routes/steps/read:
     parameters: [{ $ref: "#/components/parameters/Machine" }]
     post:
