@@ -182,6 +182,7 @@ with Farm([{"driver": "discovery", "password": "<the robot's PIN>", "name": "Bar
 | `astronaut` | | as it happens: number, name, responder, visits and refusals | |
 | `vc3` | | as it happens, by responder, and out at once; a gate is known by its first cow | |
 | `dairyplan` | | | number, name, group, responder, reproduction, number of inseminations |
+| `crv` | | | life number, number, name, birth date, production, reproduction, lactation, calvings, inseminations with the bulls, pregnancy checks, heats, dry-off; no responder or group. Next to another source it completes that one's animals ([how](../drivers/crv/API.md#next-to-another-source)) |
 | `icar` | the milking robots that milked since it was started, and their figures of the last 24 hours; no state or alarms | | what the server has of the standard; no group; day counts counted by the driver |
 
 The makes behind the drivers are on the [front page](../README.md#what-it-can-read-and-control). A new make

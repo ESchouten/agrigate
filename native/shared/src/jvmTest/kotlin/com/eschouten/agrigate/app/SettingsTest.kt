@@ -7,6 +7,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
 class SettingsTest {
@@ -30,6 +32,24 @@ class SettingsTest {
     assertNull(store.getSecret("pin.other"))
     assertEquals("4321", store.getSecret("pin.abcd1234"))
     assertEquals(one, AppSettings.load(store))
+  }
+
+  @Test fun whatASourceGaveToKeep() {
+    val store = MemoryStore()
+    val crv = Connection("one", "crv", user = "boer@example.com", login = "een token", stored = "{\"animals\":[]}", farm = mapOf("ubn" to "0000000"))
+    val both = AppSettings(listOf(crv, crv.copy(id = "two", login = "nog een token", stored = "{\"round\":null}")))
+    both.save(store)
+    assertFalse("token" in store.getString("settings")!!)
+    assertEquals(listOf("{\"animals\":[]}", "{\"round\":null}"), listOf("crv/herd.json", "crv/herd-2.json").map { store.getFile(it) })
+    assertEquals(both, AppSettings.load(store))
+    val source = Json.parseToJsonElement(both.core("2.0")).jsonObject.getValue("sources").jsonArray.first().jsonObject
+    assertEquals(Json.parseToJsonElement("""{"login": "een token", "stored": {"animals": []}, "farm": {"ubn": "0000000"}}"""), JsonObject(source.filterKeys { it in setOf("login", "stored", "farm") }))
+    // another password: the login is no longer good; the first that goes: its file is the other's now
+    assertEquals("" to "nieuw", crv.withPassword("nieuw").run { login to password })
+    both.without("one").save(store, both)
+    assertNull(store.getSecret("login.one"))
+    assertEquals(listOf("{\"round\":null}", null), listOf("crv/herd.json", "crv/herd-2.json").map { store.getFile(it) })
+    assertEquals(both.without("one"), AppSettings.load(store))
   }
 
   @Test fun aConnectionThatGoesTakesWhatItsMachinesWereAlong() {

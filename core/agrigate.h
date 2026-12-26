@@ -28,7 +28,9 @@
  *   {"do":"request","id","method","url","headers":{..},"body","timeoutMs"}
  *       an HTTP request, the headers exactly as written. Then agrigate_answer: its id (0 when it has
  *       none), the status and the body, or status 0 and why there is no answer. The loop goes on
- *       meanwhile: do it on another thread, as more of them may be under way.
+ *       meanwhile: do it on another thread, as more of them may be under way. A redirect is not followed
+ *       when it has "whole": true, and the body is then JSON: {"location": that header or "", "cookies":
+ *       ["a=1; Path=/", ..] (each Set-Cookie), "body": the text}. "secret": true: not for a recording.
  *   {"do":"file","address","file"}
  *       read a file on this computer: the address is the file or its folder; without one it is
  *       "file" ("Folder\\Name.dat") on one of the drives. A program may have it open, so read a
@@ -58,6 +60,15 @@
  *       settings. Without it all works, but a machine may take longer the next time. It comes with
  *       every change of what a machine shows: where that would wear a flash memory out, keep there only
  *       its "lasting", that seldom changes, and give {"lasting": {..}} back after a power cut.
+ *   {"do":"login","login"}
+ *       the source let Agrigate in with the password and gave this in its place: keep it, as the secret that a
+ *       password is, and forget the password. From then on give it as its "login" in the settings, with a
+ *       "password" only when there is a new one. "": forget both, they are of no use any more. (Where the
+ *       password is in a file of the user's own, give it along: the login goes first.)
+ *   {"do":"store","stored":{..}}
+ *       store what was read, in the place of the last one, in a file of its own: it is as large as the herd.
+ *       Give it back as its "stored" in the settings: the animals are then there at once, before the
+ *       source is asked. Without it they come when it answers.
  *   {"do":"end"}                                  agrigate_stop was called: the loop is over
  */
 #ifndef AGRIGATE_H
@@ -95,7 +106,8 @@ typedef struct agrigate_farm agrigate_farm;
  *        "refreshSeconds": of this source,
  *        "routes": {"A": "Feed alley"}      what the farm calls a machine's routes, for those that were
  *            given no name there ("routes/A/name" in the API),
- *        "memory": what the source gave to keep the last time}],
+ *        "farm": {"ubn": ".."}   what its driver has to be told of the farm, if anything (GET /api/drivers),
+ *        "memory", "login", "stored": what the source gave to keep the last time}],
  *    "same": {"robot-1": "t4c.101"}      machines that two sources know, by the ids they would have:
  *        the first is the second, one machine with that id}
  * NULL when they are not right; *error (may be NULL) then says why. */

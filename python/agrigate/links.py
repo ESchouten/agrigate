@@ -32,11 +32,32 @@ _keeping = threading.Lock()
 
 def kept(source: str) -> dict:
     """What is kept for a source ("discovery 00:12:FF:..") until the next time: "memory", what its driver
-    wants to know then, and "address", where it was found."""
+    wants to know then, "login", what it gave in the place of the password, and "address", where it was found."""
     try:
         return json.loads(KEPT.read_text(encoding="utf-8")).get(source, {})
     except (OSError, ValueError):
         return {}
+
+
+def stored(name: str) -> dict | None:
+    """What was read the last time, of a source that has it stored ("crv/herd.json")."""
+    try:
+        return json.loads((KEPT.parent / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _write(path: Path, text: str) -> None:
+    """Whole, or as it was: also when the power goes. Only for its own user: a login may be in it."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new = path.with_suffix(".new")
+        new.unlink(missing_ok=True)
+        with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(new, path)
+    except OSError:
+        pass   # the next connection takes longer, no more
 
 
 def keep(source: str, **what) -> None:
@@ -46,21 +67,15 @@ def keep(source: str, **what) -> None:
         except (OSError, ValueError):
             everything = {}
         everything[source] = {**everything.get(source, {}), **what}
-        try:
-            KEPT.parent.mkdir(parents=True, exist_ok=True)
-            new = KEPT.with_suffix(".new")
-            new.write_text(json.dumps(everything, indent=1), encoding="utf-8")
-            os.replace(new, KEPT)   # whole, or as it was: also when the power goes
-        except OSError:
-            pass   # the next connection takes longer, no more
+        _write(KEPT, json.dumps(everything, indent=1))
 
 
 class Carrier:
     """Carries the bytes of one source, on a thread of its own. tell: the core's side of it
     (agrigate_next, agrigate_answer, ... of this source)."""
 
-    def __init__(self, tell, name: str, recording: list | None = None):
-        self._tell, self.name, self._recording = tell, name, recording
+    def __init__(self, tell, name: str, recording: list | None = None, store: str = ""):
+        self._tell, self.name, self._recording, self._store = tell, name, recording, store
         self._line = None
         self._thread = self.start(self._carry)
 
@@ -87,13 +102,17 @@ class Carrier:
                 self._line.close()
             elif do == "keep":
                 keep(self.name, memory=task["memory"])
+            elif do == "login":
+                keep(self.name, login=task["login"])
+            elif do == "store":
+                _write(KEPT.parent / self._store, json.dumps(task["stored"], ensure_ascii=False, indent=1))
 
     def join(self) -> None:
         self._thread.join()
 
     def _fetch(self, task: dict) -> None:
         status, body = (request if task["do"] == "request" else file)(task)
-        if self._recording is not None and task["do"] == "request":
+        if self._recording is not None and task["do"] == "request" and not task.get("secret"):
             self._recording.append({"request": f"{task['method']} {task['url']}", "status": status, "answer": shown(body)})
         self._tell("answer", task.get("id", 0), status, body, len(body))
 
@@ -137,7 +156,10 @@ def request(task: dict) -> tuple[int, bytes]:
                 server.putheader("Content-Length", str(len(body)))
             server.endheaders(body or None)
             answer = server.getresponse()
-            return answer.status, answer.read()
+            said = answer.read()
+            if task.get("whole"):
+                said = json.dumps({"location": answer.getheader("Location", ""), "cookies": answer.headers.get_all("Set-Cookie", []), "body": said.decode(errors="replace")}).encode()
+            return answer.status, said
         finally:
             server.close()
     except (OSError, http.client.HTTPException) as e:   # no route, refused, too late, not HTTP

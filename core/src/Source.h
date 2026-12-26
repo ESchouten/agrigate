@@ -46,10 +46,13 @@ struct Report {
 struct Settings {
   std::string id;   // in the API: as the settings say, else the driver's, with a number when the farm has more of it; its machines' ids are made of it
   std::string address, user, password, name;
+  std::string login;                 // what the source gave to keep in the password's place the last time (Source::keepLogin)
+  std::map<std::string, std::string> farm;   // what the driver has to be told of the farm, if anything (Driver::farm)
   std::array<bool, kWhats> read{};   // of what the driver reads: what is wanted
   int64_t refreshMs = 300000;        // 0: only when it is asked for
   std::map<std::string, std::string> routes;   // what the farm calls a machine's routes, for those that were given no name there
   std::string memory;                // what the source gave to keep the last time (Source::keep), JSON
+  Json stored;                       // and what it had read then (Source::store)
   std::string language;              // of what is said to people: "en" or "nl"
   size_t keepLog = 500;              // entries of its log
 };
@@ -86,6 +89,10 @@ struct Driver {
   bool setup = false;    // the server wants a user of Agrigate's own (Source::setup)
   std::unique_ptr<Source> (*make)(const Driver&, const Settings&) = nullptr;
   Json (*bluetooth)() = nullptr;   // how its machines are found and spoken to (core/agrigate.h, "bluetooth")
+  const char* home = nullptr;      // a service on the internet: the one address there is of it, so that nobody has to give it
+  std::vector<const char*> farm = {};   // what it may have to be told of the farm, when the service does not say so itself: the names in the settings' "farm"
+  /** It knows the herd from elsewhere: an animal that another source knows too is that one's, and is completed from here. */
+  bool completes = false;
 };
 
 /** Every driver in this build (Drivers.cpp). */
@@ -149,12 +156,21 @@ class Source {
   std::function<void()> wake = [] {};
   /** Something changed that a consumer may wait for (the farm tells them, and makes it false). */
   bool news = false;
+  /** How many reads went well: what it knows may be something else after each. */
+  size_t readings = 0;
+  /** Its animals have their official numbers, at least some of them. */
+  bool lifeNumbers = false;
 
  protected:
   /** The time, by the host's clock. */
   int64_t now = 0;
   /** Has the host keep [memory] for the next time (Settings::memory). */
   void keep(Json memory) { kept_ = std::move(memory); }
+  /** Has the host keep [login], a secret, in the password's place for the next time (Settings::login); "": what there
+   *  was, also the password, is of no use any more. */
+  void keepLogin(std::string login) { login_ = std::move(login); }
+  /** Has the host store what was read, to be there at once the next time (Settings::stored). */
+  void store(Json read) { stored_ = std::move(read); }
   /** Something of what it reads that is good to know when it does not show what it should: for its log. */
   void note(const std::string& text) { log.note(now, text); news = true; }
   /** What it knows now of its machines, all of them; what changed is an event. */
@@ -248,7 +264,8 @@ class Source {
   std::vector<Json> asides_;   // asked next to the read, not yet with the host; then by their id:
   std::map<int, std::function<void(int, const std::string&)>> asideThen_;
   int asideId_ = 0;
-  Json kept_;              // for the host to keep, not yet with it
+  Json kept_, stored_;     // for the host to keep, not yet with it
+  std::optional<std::string> login_;
   std::vector<Json> out_;   // to send, or to close
   bool opening_ = false, open_ = false, stopping_ = false;
   int64_t lineAt_ = 0, openedAt_ = 0, received_ = 0, heard_ = 0;

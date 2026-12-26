@@ -43,7 +43,16 @@ data class Connection(
   val device: Device? = null,
   /** What its driver wants to know the next time. */
   val memory: JsonObject? = null,
-)
+  /** What its driver has to be told of the farm, when the service does not say so itself ([com.eschouten.agrigate.api.Driver.farm]). */
+  val farm: Map<String, String> = emptyMap(),
+  /** What the source gave in the place of the password, that is then forgotten. A secret too. */
+  @Transient val login: String = "",
+  /** What was read of it (JSON), to be there at once the next time. Kept as a file. */
+  @Transient val stored: String = "",
+) {
+  /** Another password: what was given for the one before is of no use any more. */
+  fun withPassword(text: String) = copy(password = text, login = "")
+}
 
 /** On a computer: the farm's machines are shown in Home Assistant, by way of its MQTT broker. */
 @Serializable
@@ -112,6 +121,9 @@ data class AppSettings(
         if (c.read.isNotEmpty()) putJsonArray("read") { c.read.forEach { add(it) } }
         if (c.driver == ROBOT && !alwaysOn) put("refreshSeconds", 0)
         c.memory?.let { put("memory", it) }
+        if (c.farm.isNotEmpty()) putJsonObject("farm") { c.farm.forEach { (what, value) -> put(what, value) } }
+        if (c.login.isNotEmpty()) put("login", c.login)
+        if (c.stored.isNotEmpty()) runCatching { json.parseToJsonElement(c.stored) }.onSuccess { put("stored", it) }
       }
     }
     putJsonObject("same") { same.forEach { (one, other) -> put(one, other) } }
@@ -119,12 +131,20 @@ data class AppSettings(
 
   /** Saves it; of the secrets only those that [before] had otherwise. */
   fun save(store: Store, before: AppSettings = AppSettings()) {
-    for (c in connections) if (before.connection(c.id)?.password.orEmpty() != c.password) store.putSecret(secret(c.id), c.password.ifEmpty { null })
-    for (c in before.connections) if (connection(c.id) == null) store.putSecret(secret(c.id), null)
+    for (id in (connections + before.connections).map { it.id }.distinct()) {
+      val (now, old) = connection(id) to before.connection(id)
+      if (now?.password.orEmpty() != old?.password.orEmpty()) store.putSecret(secret(id), now?.password?.ifEmpty { null })
+      if (now?.login.orEmpty() != old?.login.orEmpty()) store.putSecret(login(id), now?.login?.ifEmpty { null })
+    }
+    val (files, there) = files() to before.files()
+    for (name in files.keys + there.keys) if (files[name].orEmpty() != there[name].orEmpty()) store.putFile(name, files[name]?.ifEmpty { null })
     if (code != before.code) store.putSecret(CODE, code.ifEmpty { null })
     if (homeAssistant.password != before.homeAssistant.password) store.putSecret(HOME_ASSISTANT, homeAssistant.password.ifEmpty { null })
     store.putString(KEY, json.encodeToString(this))
   }
+
+  /** What was read of the connections, by the name of its file. */
+  private fun files() = fileNames(connections).entries.associate { (id, name) -> name to connection(id)?.stored.orEmpty() }
 
   companion object {
     /** Where a computer shares its farm, unless it is told otherwise. */
@@ -133,14 +153,23 @@ data class AppSettings(
     private const val CODE = "code"
     private const val HOME_ASSISTANT = "homeAssistant"
     private fun secret(id: String) = "pin.$id"
+    private fun login(id: String) = "login.$id"
+
+    /** By the connection's id: "crv/herd.json", and "crv/herd-2.json" of a second one with that driver. */
+    fun fileNames(connections: List<Connection>): Map<String, String> =
+      connections.groupBy { it.driver }.flatMap { (driver, all) -> all.mapIndexed { i, c -> c.id to "$driver/herd${if (i == 0) "" else "-${i + 1}"}.json" } }.toMap()
 
     /** An access code to begin with: short enough to type on a phone. */
     fun newCode() = Random.nextInt(100_000, 1_000_000).toString()
 
     fun load(store: Store): AppSettings {
       val saved = store.getString(KEY)?.let { runCatching { json.decodeFromString<AppSettings>(it) }.getOrNull() } ?: return AppSettings()
+      val files = fileNames(saved.connections)
       return saved.copy(
-        connections = saved.connections.map { it.copy(password = store.getSecret(secret(it.id)).orEmpty()) }, code = store.getSecret(CODE).orEmpty(),
+        connections = saved.connections.map {
+          it.copy(password = store.getSecret(secret(it.id)).orEmpty(), login = store.getSecret(login(it.id)).orEmpty(), stored = store.getFile(files.getValue(it.id)).orEmpty())
+        },
+        code = store.getSecret(CODE).orEmpty(),
         homeAssistant = saved.homeAssistant.copy(password = store.getSecret(HOME_ASSISTANT).orEmpty()),
       )
     }

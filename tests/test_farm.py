@@ -108,6 +108,45 @@ def test_a_responder_that_is_another_animals_number():   # FULLSENSE: collars wi
     assert farm.get("/api/animals/41")["name"] == "JANNA" and farm.get("/api/animals/7")["name"] == "JANNA" and farm.get("/api/animals/15")["name"] == "DINA"
 
 
+def test_a_herd_completed_by_another_source():   # CRV knows the inseminations, the robot's server who is in the barn
+    def known(life, **more):
+        return {"id": life[-1], "number": "9" + life[-1], "lifeNumber": life, **more}
+    stored = {"user": "farmer@example.com", "customerNumber": "NL_000000", "ubn": "0000000", "locationId": "00000", "read": "2026-11-23T04:00:00.000Z", "round": "2026-11-23T04:00:00.000Z", "lists": "2026-11-23T04:00:00.000Z", "animals": [
+        known("NL 100000001", name="D. 1", production="dry", reproduction="pregnant", expectedCalving="2027-06-23", pregnantDays=67, dryOffDate="2026-04-20", daysSinceInsemination=67,
+              inseminations=[{"date": "2026-09-16", "type": "ai", "sireName": "GERRIT", "sireCode": "39943"}, {"date": "2026-08-27", "type": "diy", "sireName": "PIET", "sireCode": "11111"}],
+              pregnancyChecks=[{"date": "2026-10-22", "result": "pregnant"}]),
+        known("NL 100000002", reproduction="pregnant", expectedCalving="2027-08-30", pregnantDays=3),
+        known("NL 100000009", name="YOUNG 9", production="young")]}
+    crv = {"driver": "crv", "user": "farmer@example.com", "login": "{}", "stored": stored}
+    farm = Bench(crv, SERVER)
+    assert [(a["number"], a["source"]) for a in farm.get("/api/animals")["animals"]] == [("91", "crv"), ("92", "crv"), ("99", "crv")]   # the server did not answer yet
+    tag = farm.get("/api")["tags"]["animals"]
+    serve(farm, 1, T0, {
+        "v2/herds": {"data": [{"herdName": "Barn", "ucnNumber": "12345"}]},
+        "Animals/active": {"data": [{"id": 4, "lifeNumber": "NL 100000001", "name": "DINA 1", "userNumber": 15, "responderNumber": "1000015"},
+                                    {"id": 7, "lifeNumber": "NL 100000002", "name": "JANNA 2", "userNumber": 41, "responderNumber": "1000041"},
+                                    {"id": 8, "lifeNumber": "", "name": "NEW 3", "userNumber": 91, "responderNumber": "1000091"}]},
+        "status?animalIds=4&animalIds=7&animalIds=8": {"data": [{"animalId": 4, "productionStatus": "In Lactation", "productionStatusId": 1, "lactationNumber": 6},
+                                                                 {"animalId": 7, "reproductionStatus": "Open", "reproductionStatusId": 1, "productionStatus": "In Lactation", "lactationNumber": 2}]}})
+    animals = farm.get("/api/animals")["animals"]
+    # each animal once; the server's word goes first, CRV has what it does not say
+    assert [(a["number"], a["name"], a["source"]) for a in animals] == [("15", "DINA 1", "t4c"), ("41", "JANNA 2", "t4c"), ("91", "NEW 3", "t4c"), ("99", "YOUNG 9", "crv")]
+    dina, janna = animals[:2]
+    assert farm.get("/api")["tags"]["animals"] != tag
+    assert (dina["id"], dina["responder"], dina["production"], dina["lactation"]) == ("4", "1000015", "milking", 6)
+    assert (dina["reproduction"], dina["expectedCalving"], dina["pregnantDays"], dina["dryOffDate"], dina["daysSinceInsemination"]) == ("pregnant", "2027-06-23", 67, "2026-04-20", 67)
+    assert [(n["date"], n["type"], n["sireName"]) for n in dina["inseminations"]] == [("2026-08-27", "diy", "PIET"), ("2026-09-16", "ai", "GERRIT")] and len(dina["pregnancyChecks"]) == 1
+    # who is open at the server has no calving to expect, whatever CRV thought
+    assert (janna["reproduction"], janna["expectedCalving"], janna["pregnantDays"]) == ("open", None, None)
+    # by a number, the server's animal first; and a cow at a robot with all that is known of her
+    assert farm.get("/api/animals/91")["name"] == "NEW 3" and farm.get("/api/animals/NL%20100000001")["source"] == "t4c"
+    farm = Bench(crv, HERD, ROBOT)
+    farm.tasks(T0, 1), farm.answer(T0, 200, dpdairy([dict(number=91, responder=1000015, status=5, name="DINA"), dict(number=15, responder=1000016, name="OTHER")]), 1)   # it has no life numbers
+    assert [(a["number"], a["source"]) for a in farm.get("/api/animals")["animals"]] == [("91", "dairyplan"), ("15", "dairyplan"), ("92", "crv"), ("99", "crv")]
+    farm.opened(T0, 2), farm.received(T0 + 1000, cow(1000015, 91, "DINA"), 2)
+    assert farm.machines()[0]["animal"]["expectedCalving"] == "2027-06-23"
+
+
 def test_events_are_numbered_upwards_also_after_a_restart():
     last = 0
     for start in (T0, T0 + 60_000):

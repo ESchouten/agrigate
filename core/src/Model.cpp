@@ -43,6 +43,13 @@ void oldestFirst(std::vector<Event>& events) {
   std::stable_sort(events.begin(), events.end(), [](const Event& a, const Event& b) { return a.date < b.date; });
 }
 
+/** Those of a day there is none of yet. */
+template <class Event>
+void addNew(std::vector<Event>& events, const std::vector<Event>& more) {
+  for (const Event& e : more)
+    if (std::none_of(events.begin(), events.end(), [&e](const Event& own) { return own.date == e.date; })) events.push_back(e);
+}
+
 template <class Event, class Fields>
 Json list(const std::vector<Event>& events, Fields fields) {
   Json all = Json::array();
@@ -62,6 +69,41 @@ void Animal::settle() {
   // "Do not breed" holds until a calving or an insemination after it, whatever status the server kept
   if (doNotBreedDate < calvingDate || (!inseminations.empty() && doNotBreedDate < inseminations.back().date)) doNotBreedDate.clear();
   if (!doNotBreedDate.empty() && reproduction != Reproduction::Pregnant) reproduction = Reproduction::DoNotBreed;
+}
+
+void Animal::complete(const Animal& more) {
+  if (production == Production::Unknown) production = more.production;
+  if (reproduction == Reproduction::Unknown && more.reproduction != Reproduction::Unknown) {
+    reproduction = more.reproduction;
+    reproductionRaw = more.reproductionRaw;
+  }
+  // of an event that is not known here the count of days is the other's too
+  const auto newer = [](const auto& own, const auto& others) { return !others.empty() && (own.empty() || own.back().date < others.back().date); };
+  if (newer(inseminations, more.inseminations)) {
+    daysSinceInsemination = more.daysSinceInsemination;
+    inseminationsThisLactation = more.inseminationsThisLactation;
+  }
+  if (newer(heats, more.heats)) daysSinceHeat = more.daysSinceHeat;
+  const bool pregnant = reproduction == Reproduction::Pregnant;   // else what is expected there is not so here
+  for (const auto& t : kTexts)
+    if ((this->*t.second).empty() && t.second != &Animal::reproductionRaw && (pregnant || t.second != &Animal::expectedCalving)) this->*t.second = more.*t.second;
+  for (const auto& f : kFigures)
+    if (!(this->*f.second) && (pregnant || f.second != &Animal::pregnantDays)) this->*f.second = more.*f.second;
+  for (const Insemination& n : more.inseminations) {
+    const auto same = std::find_if(inseminations.begin(), inseminations.end(), [&n](const Insemination& own) { return own.date == n.date; });
+    if (same == inseminations.end()) {
+      inseminations.push_back(n);
+      continue;
+    }
+    if (same->type == InseminationType::Unknown) same->type = n.type;
+    if (!same->sireName.empty() || !same->sireCode.empty() || !same->sireLifeNumber.empty()) continue;   // one bull, by one source
+    same->sireName = n.sireName;
+    same->sireCode = n.sireCode;
+    same->sireLifeNumber = n.sireLifeNumber;
+  }
+  addNew(pregnancyChecks, more.pregnancyChecks);
+  addNew(heats, more.heats);
+  settle();
 }
 
 Json json(const Alarm& a) {

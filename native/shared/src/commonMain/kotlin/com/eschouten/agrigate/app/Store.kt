@@ -15,6 +15,12 @@ interface Store {
 
   /** null removes it. */
   fun putSecret(key: String, value: String?) = putString("secret.$key", value)
+
+  /** Something large, by its [name] ("crv/herd.json"). On a computer it is a file of that name. */
+  fun getFile(name: String): String? = getString("file.$name")
+
+  /** null removes it. */
+  fun putFile(name: String, text: String?) = putString("file.$name", text)
 }
 
 class MemoryStore(initial: Map<String, String> = emptyMap()) : Store {

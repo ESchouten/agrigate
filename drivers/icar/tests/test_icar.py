@@ -87,7 +87,7 @@ def source(server, read=("machines", "animals"), path="", user="", password="t-1
 
 def test_driver_is_listed():
     assert {"id": "icar", "name": "ICAR ADE", "reads": ["machines", "animals"], "over": "http", "port": None, "address": "required",
-            "login": "userOrKey", "machine": None, "setup": False, "bluetooth": None} in drivers()
+            "login": "userOrKey", "machine": None, "setup": False, "bluetooth": None, "home": None, "farm": []} in drivers()
 
 
 def check_herd(server):

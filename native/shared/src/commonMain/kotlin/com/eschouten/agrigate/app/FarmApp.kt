@@ -138,13 +138,18 @@ class FarmApp(
     publish()
   }
 
-  /** The farm found out something of a connection: where the machine is, or what to remember of it. */
-  private fun learned(c: Connection) {
+  /** The farm found out something of a connection: where the machine is, or what to remember of it. [by]: as it was opened. */
+  private fun learned(c: Connection, by: Connection?) {
     val before = state.value.settings
     _state.update { s ->
       val own = s.settings.connection(c.id)
       if (own == null || (own.address.isNotEmpty() && own.address != c.address)) s
-      else s.copy(settings = s.settings.with(own.copy(address = c.address, device = c.device, memory = c.memory)))
+      else {
+        val more = own.copy(address = c.address, device = c.device, memory = c.memory, stored = c.stored)
+        // not in the place of a password that was typed meanwhile
+        val same = own.user == c.user && (own.password.isEmpty() || own.password == by?.password)
+        s.copy(settings = s.settings.with(if (same) more.copy(login = c.login, password = c.password) else more))
+      }
     }
     opened?.let { if (it.by == before.farm()) it.by = state.value.settings.farm() }   // the farm knows
     scope.launch { save() }
@@ -152,7 +157,7 @@ class FarmApp(
 
   /** What of the settings is said to the farm. */
   private fun AppSettings.farm() =
-    AppSettings(connections.map { it.copy(hidden = emptySet(), device = null, memory = null) }, same, language = tr.code, alwaysOn = alwaysOn, code = code)
+    AppSettings(connections.map { it.copy(hidden = emptySet(), device = null, memory = null, login = "", stored = "") }, same, language = tr.code, alwaysOn = alwaysOn, code = code)
 
   // ---- the farm ----
 
@@ -167,7 +172,10 @@ class FarmApp(
   /** The app's screens are there to see, or not. */
   suspend fun front(on: Boolean) {
     front = on
-    if (on && opened == null) reload()
+    if (on && opened == null) {
+      save()   // what the farm gave to keep when it closed
+      reload()
+    }
     settle()
   }
 
@@ -194,7 +202,7 @@ class FarmApp(
   }
 
   private fun open(settings: AppSettings): Farm {
-    val o = Opened(host.open(settings, ::learned), settings.farm())
+    val o = Opened(host.open(settings) { learned(it, settings.connection(it.id)) }, settings.farm())
     opened = o
     o.following = scope.launch { follow(o.farm) }
     return o.farm
@@ -375,7 +383,12 @@ class FarmApp(
 
   /** Reads everything again. */
   suspend fun refresh(): Outcome = try {
-    val wrong = using(null) { farm -> farm.refresh(wait = 60).also { look(farm) } }.firstOrNull { it.error != null }
+    val wrong = using(null) { farm ->
+      var sources = farm.refresh(wait = 60)
+      // a service on the internet is asked slowly
+      repeat(3) { if (sources.any { s -> s.error == null && s.reads.values.any { it.updated == null && it.error == null } }) sources = farm.sources(wait = 60) }
+      sources.also { look(farm) }
+    }.firstOrNull { it.error != null }
     if (wrong == null) Outcome("read", message = tr.statusUpdated) else Outcome(problem = problem(wrong.error!!), message = wrong.message.orEmpty())
   } catch (e: FarmError) {
     Outcome(problem = problem(e.error), message = e.message.orEmpty())

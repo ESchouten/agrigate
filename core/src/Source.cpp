@@ -143,11 +143,13 @@ void Source::finish(Report result) {
     }
   }
   if (result.fault != Fault::None) return;
+  readings++;
   if (job.what == Machines) {
     put(std::move(found.machines));
   } else if (job.what == Animals) {
     animals = std::move(found.animals);
     for (Animal& a : animals) a.settle();
+    lifeNumbers = std::any_of(animals.begin(), animals.end(), [](const Animal& a) { return !a.lifeNumber.empty(); });
   }
 }
 
@@ -170,6 +172,8 @@ std::string Source::next(int64_t at) {
   now = at;
   if (!stopping_ || !left()) tick();
   if (!stopping_) look();
+  if (login_) return Json::object({{"do", "login"}, {"login", *std::exchange(login_, std::nullopt)}}).dump();
+  if (!stored_.isNull()) return Json::object({{"do", "store"}, {"stored", std::exchange(stored_, Json())}}).dump();
   if (!kept_.isNull()) return Json::object({{"do", "keep"}, {"memory", std::exchange(kept_, Json())}}).dump();
   if (!out_.empty()) {
     const std::string task = out_.front().dump();

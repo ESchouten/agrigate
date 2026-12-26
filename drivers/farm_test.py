@@ -2,7 +2,7 @@
 built library, a farm's server on this computer that answers what a test gives it, and a source
 whose clock and bytes are the test's own (Bench). Every answer of the API that a test sees is held
 against its description (api/check.py)."""
-import ctypes, json, os, sys, tempfile, threading, time
+import ctypes, json, os, sys, tempfile, threading, time, urllib.parse
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,6 +16,7 @@ if not os.environ.get("AGRIGATE_CORE_LIB"):
 
 from agrigate import Farm, FarmError, drivers  # noqa: F401 (for the tests)
 from agrigate import farm as _farm
+from agrigate import links as _links
 from agrigate.core import lib, taken
 from check import check
 
@@ -31,6 +32,17 @@ def _checked(ask):
 
 for _api in (_farm.Farm, _farm.Elsewhere):
     _api.ask = _checked(_api.ask)
+
+
+def _here(request):
+    """Nothing leaves this computer: a test never asks somebody's real server, also not by a mistake in it."""
+    def request_here(task):
+        host = urllib.parse.urlsplit(task["url"]).hostname
+        return request(task) if host in ("127.0.0.1", "localhost") else (0, f"a test does not ask {host}".encode())
+    return request_here
+
+
+_links.request = _here(_links.request)
 
 
 class Bench:
@@ -72,13 +84,13 @@ class Bench:
     def stop(self):
         lib().agrigate_stop(self.farm)
 
-    def get(self, path, t=None):
+    def get(self, path, t=None, method="GET"):
         """The API's answer; at t when it is given."""
         if t is not None:
             self.tasks(t)
         status = ctypes.c_int32()
-        answer = json.loads(taken(lib().agrigate_call(self.farm, b"GET", path.encode(), b"", ctypes.byref(status))))
-        check("GET", path, status.value, answer)
+        answer = json.loads(taken(lib().agrigate_call(self.farm, method.encode(), path.encode(), b"", ctypes.byref(status))))
+        check(method, path, status.value, answer)
         assert status.value == 200, answer
         return answer
 
