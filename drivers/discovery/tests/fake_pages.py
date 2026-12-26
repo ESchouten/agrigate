@@ -1,13 +1,13 @@
 """The simulated robot's menu Routes: a new route, the time path, and every other page that a recording of the
 maker's own app on a real robot shows. Texts and places are those of the recording (Dutch; English and "xx" are made up).
 
-Not from a real robot, as a recording does not tell: the numbers of the pictures (CORNERS, BOX), and the layout of
+Not from a real robot, as a recording does not tell: the numbers of the pictures of the corners (CORNERS), and the layout of
 the pages to change a route.
 """
 
 # (the numbers of the pictures are made up)
 CORNERS = {side: [[20 + 12 * i + 3 * page + col for col in range(3)] for page in range(4)] for i, side in enumerate("RL")}
-BOX = {False: 50, True: 51}
+BOX = {False: 83, True: 82}   # water in the time path, as a real robot sends it
 ARROW = 16
 
 # the angle of each corner, by page and column; None: another way to turn, without one in the picture
@@ -198,7 +198,7 @@ class Pages:
             hour, minute, route, water, on = self.path[i]
             y, sel = 14 + 8 * (i - self.top), i == self.sel
             f += self.text(y, 5, f"{hour:02}:{minute:02}   {route:02}      " if route else f"{hour:02}:{minute:02}   --      ")
-            f += self.text(y, 95, f"{t['on'] if on else t['off']:>4}") + [self.can([3, 36, y + 1, 85, BOX[water]])]
+            f += self.text(y, 95, f"{t['on'] if on else t['off']:>4}") + [self.can([3, 36, y, 87, BOX[water]])]
             if sel:
                 f += [self.can([3, 37, y, 5, 8, 116])]
                 if self.field is not None:   # the cursor: that field is not inverted

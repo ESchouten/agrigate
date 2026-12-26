@@ -53,6 +53,8 @@ private fun picture(p: Panel.Display.Picture): List<Shape> = when (p.number) {
     val tab = listOf(Dot(5f, 8f * i), Dot(1f, 8f * i + 2), Dot(1f, 8f * i + 6), Dot(5f, 8f * i + 8))
     if (i == p.number - 70) Filled(tab, Ink.Text) else Line(tab, 0.7f, Ink.Text)
   }
+  82, 83 -> listOf(Line(box(0.5f, 1.4f, 7f, 6.2f).let { it + it.first() }, 0.9f, Ink.Text)) +   // water in the time path: with a cross, or empty
+    if (p.number == 82) listOf(stroke(0.8f to 1.7f, 7.2f to 7.3f, width = 0.9f), stroke(7.2f to 1.7f, 0.8f to 7.3f, width = 0.9f)) else emptyList()
   else -> listOf(Line(box(0.5f, 0.5f, 7f, 7f).let { it + it.first() }, 0.7f, Ink.Text), Letters(1f, 2f, "${p.number}", 4.5f, Ink.Text))
 }.map { it.moved(p.x.toFloat(), p.y.toFloat()) }
 

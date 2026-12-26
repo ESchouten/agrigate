@@ -124,11 +124,11 @@ def pages(exe):
     walk = [*to_routes, "down", "down", "enter", "soft3", "up", "soft3", "soft3", "soft3", "up", "soft3", "up", "soft3", "soft2"]
     robot, d = displays(exe, dict(schedule=False), walk)
     check("the time path: a row for every run, its water a picture", d[7].texts[3, 12] == "TIJD ROUTE WATER" and d[7].row(14) == ("00:00 01 AAN", [(5, 116)])
-          and d[7].pictures == {(15, 85): 50, (23, 85): 50, (31, 85): 50, (39, 85): 51} and d[7].row(38)[0] == "06:00 01 AAN\x1f", (d[7].texts, d[7].pictures))
+          and d[7].pictures == {(14, 87): 83, (22, 87): 83, (30, 87): 83, (38, 87): 82} and d[7].row(38)[0] == "06:00 01 AAN\x1f", (d[7].texts, d[7].pictures))
     check("the time path: the hour", d[8].row(14) == ("00:00 01 AAN", [(17, 104)]) and d[9].row(14)[0] == "01:00 01 AAN", d[9].texts)
-    check("the time path: water on, and nothing else", d[13].pictures[15, 85] == 51 and d[12].pictures[15, 85] == 50 and d[13].row(14)[0] == "01:00 01 AAN", d[13].pictures)
+    check("the time path: water on, and nothing else", d[13].pictures[14, 87] == 82 and d[12].pictures[14, 87] == 83 and d[13].row(14)[0] == "01:00 01 AAN", d[13].pictures)
     check("the time path: the run off", d[15].row(14)[0] == "01:00 01 UIT" and robot.pages.path[0] == [1, 0, 1, True, False], d[15].texts)
-    check("the time path: a new run below it, with water", d[17].row(22) == ("00:00 -- AAN", [(17, 104)]) and d[17].pictures[23, 85] == 51, d[17].texts)
+    check("the time path: a new run below it, with water", d[17].row(22) == ("00:00 -- AAN", [(17, 104)]) and d[17].pictures[22, 87] == 82, d[17].texts)
     for lang in ("nl", "en", "xx"):   # nothing of it is taken for a screen that the driver presses keys on
         robot = FakeRobot(schedule=False, lang=lang)
         lines = []

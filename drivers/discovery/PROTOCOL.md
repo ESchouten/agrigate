@@ -164,7 +164,7 @@ Enter 128, Start/Stop 256.
 | 13 | `y x h w` | clear an area |
 | 33 | `y x h w c` | rectangle (outline) |
 | 37 | `y x h w c` | **invert (XOR)**: the **selected row** (skip the title bar `1 1 11 126`). The same area again = gone; the main menu sends the old and the new row on Up/Down. What is drawn over it is drawn as its own `inv` says, only as wide as it is |
-| 36 | `y x nr` | picture from the image set (manual screen: robot nr 13 at 16,49; arrow at 53,58: 16 forward, 15 backward; the tab at 15,123: 70 home screen, 71 route menu, 72 manual) |
+| 36 | `y x nr` | picture from the image set (manual screen: robot nr 13 at 16,49; arrow at 53,58: 16 forward, 15 backward; the tab at 15,123: 70 home screen, 71 route menu, 72 manual; water in the time path at `y`,87: 82 with a cross, 83 empty) |
 | 15, 34–35, 40–54 | | lines, input dialogs (not needed) |
 
 Text is opaque: every letter fills its 6×8 cell, bright on dark, or dark on bright when `inv` is 1. In a list the
@@ -172,7 +172,7 @@ robot sends the field that is being changed again with the other `inv`, so the r
 [2] 3 -`): the selection of a row is therefore what is inverted in its pixels, not whether an op 37 was sent for it.
 `Screen::display()` keeps the screen that way; the API gives it as `display` of the panel. Texts are Latin-1, the
 API's UTF-8. A picture whose number the apps do not know is shown as a box with that number: those of the corners
-(page `1-4 Hoek -->`) and the ticks in the time path are still to be read at a robot.
+(page `1-4 Hoek -->`) are still to be read at a robot.
 
 A text lies in an area when `x ≤ tx < x+w` and `y−2 ≤ ty < y+h`.
 
@@ -238,4 +238,4 @@ or `_EIND` lasts until the robot bumps into something. Every route ends with a s
 a number at Actienr there (row y 38) means that it drives.
 
 To check at the robot, first with one short route (`{"routes": [4]}`): that every page is the one that is expected, that
-the schedule is back afterwards and after a cancel, and the numbers of the pictures of the corners and the time path.
+the schedule is back afterwards and after a cancel, and the numbers of the pictures of the corners.
