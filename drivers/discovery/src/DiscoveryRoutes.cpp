@@ -4,6 +4,7 @@
 // it, whatever the robot's language (../PROTOCOL.md, "Its own routes, step by step").
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -118,17 +119,20 @@ bool Robot::inEditor() const {
   return numbered(title(screen)).nr >= 0 || !(screen.isQuestion() || screen.isStopQuestion());
 }
 
-/** On the home screen: it does not drive, and no run begins soon. */
+/** Whether it does not drive and no run begins soon. The home screen tells: from any other, as it told the last time. */
 bool Robot::isFree() {
-  const Status s = status();
-  if (!screen.isHome() || s.step >= 0) return false;
-  const auto seconds = [](const std::string& t) {
-    int h, m, sec;
-    return t.size() == 8 && std::sscanf(t.c_str(), "%2d:%2d:%2d", &h, &m, &sec) == 3 ? h * 3600 + m * 60 + sec : -1;
-  };
   static constexpr int kDay = 24 * 3600;
-  const int now = seconds(s.clock), next = seconds(s.nextRun);
-  return now < 0 || next < 0 || (next - now + kDay) % kDay * 1000 >= kFreeMs;
+  if (screen.isHome()) {
+    const Status s = status();
+    const auto seconds = [](const std::string& t) {
+      int h, m, sec;
+      return t.size() == 8 && std::sscanf(t.c_str(), "%2d:%2d:%2d", &h, &m, &sec) == 3 ? h * 3600 + m * 60 + sec : -1;
+    };
+    const int now = seconds(s.clock), next = seconds(s.nextRun);
+    const int wait = s.step >= 0 ? 0 : now < 0 || next < 0 ? kDay : (next - now + kDay) % kDay;
+    freeUntil_ = t_.now() + (uint32_t)wait * 1000 - kFreeMs;
+  }
+  return (int32_t)(freeUntil_ - t_.now()) >= 0;
 }
 
 /** To the row [nr] of a list or of the main menu, 0 for the first. */
@@ -154,12 +158,14 @@ bool Robot::tapOnce(Key k, const Pred& until, uint32_t ms) {
   return until(screen);
 }
 
-/** Home, the schedule off, and into the list of routes to change. */
+/** Into the list of routes to change, unless it is still there: home, the schedule off, and through the menus. */
 Result Robot::toRouteList() {
   const auto lost = [this] { return fail(Result::Unexpected, "De lijst met routes kwam niet.", "The list of routes did not come."); };
-  Result r = goHome();
+  const bool there = editing_ && listedRoute(screen) >= 0;
+  Result r = there ? Result::Ok : goHome();
   if (r != Result::Ok) return r;
   if (!isFree()) return fail(Result::Busy, "De robot rijdt, of er begint zo een rit. Probeer het daarna.", "The robot is driving, or a run begins soon. Try it after that.");
+  if (there) return Result::Ok;
   if (screen.schedule() == 1 && (r = switchSchedule(false)) != Result::Ok) return r;
   if (!tap(Key::Back, [](const Screen& s) { return s.isMainMenu(); }) || !toRow(kRoutes)) return lost();
   editing_ = true;
@@ -188,8 +194,8 @@ Result Robot::listRoutes(std::vector<int>& all) {
   return t_.linkUp() ? Result::Ok : fail(Result::Unexpected, "", "");
 }
 
-/** [there]: false when the robot does not have it, or nothing in it. */
-Result Robot::readRoute(int route, std::vector<RouteStep>& steps, bool& there, const std::function<void(double)>& at) {
+/** [there]: false when the robot does not have it, or nothing in it. It ends in the list of routes, for the next one. */
+Result Robot::readRoute(int route, std::vector<RouteStep>& steps, bool& there, const std::function<void(int)>& at) {
   steps.clear();
   there = false;
   const auto unread = [this, route](const std::string& nl, const std::string& en) {
@@ -210,25 +216,30 @@ Result Robot::readRoute(int route, std::vector<RouteStep>& steps, bool& there, c
   const std::string its = title(screen);
   const auto row = [&its](const Screen& s) { return title(s) == its ? numbered(selected(s), true) : Numbered(); };
   const auto unexpected = [&unread] { return unread("onverwacht scherm.", "an unexpected screen."); };
-  // Down to its end first, for what they are called. Below the last one nothing is selected.
-  for (bool last = false; !last;) {
-    const Numbered at = row(screen);
-    if (at.nr != (int)steps.size() + 1 || at.nr > kMaxSteps) return unread("onleesbare stap.", "a step that cannot be read.");
-    steps.push_back({RouteStep::Kind::Other, at.text});
-    if (cancelNow()) return Result::Cancelled;
+  // to the next step; false: there is none, below the last one nothing is selected
+  const auto down = [&](int nr) -> std::optional<bool> {
     const bool lowest = body(screen).back() == selected(screen) && screen.highlighted().find(kMoreBelow) == std::string::npos;
-    const bool down = tap(Key::Down, [&](const Screen& s) { return title(s) == its && (selected(s).empty() || row(s).nr == at.nr + 1); }, 1500);
-    if (!down && !(lowest && row(screen).nr == at.nr)) return unexpected();
-    last = !down || selected(screen).empty();
-  }
-  // Every route ends on the charger: that step has nothing to read. Then up again, and into the others.
-  steps.back().kind = RouteStep::Kind::Charger;
-  for (int nr = (int)steps.size() - 1; nr > 0; nr--) {
+    if (tap(Key::Down, [&](const Screen& s) { return title(s) == its && (selected(s).empty() || row(s).nr == nr + 1); }, 1500)) return !selected(screen).empty();
+    return lowest && row(screen).nr == nr ? std::optional<bool>(false) : std::nullopt;
+  };
+  for (std::optional<bool> more = true; *more;) {
+    const Numbered named = row(screen);
+    const int nr = named.nr;
+    if (nr != (int)steps.size() + 1 || nr > kMaxSteps) return unread("onleesbare stap.", "a step that cannot be read.");
     if (cancelNow()) return Result::Cancelled;
-    at(1 - (double)nr / (double)steps.size());
-    for (int i = 0; i < 2 && row(screen).nr != nr; i++) tap(Key::Up, [&, was = row(screen).nr](const Screen& s) { return row(s).nr > 0 && row(s).nr != was; });
-    RouteStep& step = steps[(size_t)nr - 1];
-    if (row(screen).nr != nr || row(screen).text != step.type) return unexpected();
+    at(nr);
+    steps.emplace_back();
+    RouteStep& step = steps.back();
+    step.type = named.text;
+    if (!passed_.count(step.type)) {   // Every route ends on the charger, that has nothing to read. A name that others came after is not that.
+      if (!(more = down(nr))) return unexpected();
+      if (!*more) {
+        step.kind = RouteStep::Kind::Charger;
+        break;
+      }
+      passed_.insert(step.type);
+      if (!tap(Key::Up, [&](const Screen& s) { return row(s).nr == nr; })) return unexpected();
+    }
     const auto inStep = [&its, nr](const Screen& s) { return title(s) != its && numbered(title(s)).nr == nr && !body(s).empty(); };
     if (!tapOnce(Key::Enter, inStep, 8000)) return unread("een stap ging niet open.", "a step did not open.");
     bool open = false, read = parse(screen, step, open);
@@ -237,8 +248,9 @@ Result Robot::readRoute(int route, std::vector<RouteStep>& steps, bool& there, c
       if (inStep(screen)) read = parse(screen, step, open);
     }
     if (!read || !inStep(screen)) return unread("stap " + std::to_string(nr) + " is onleesbaar.", "step " + std::to_string(nr) + " cannot be read.");
-    if (!tap(Key::Back, [&](const Screen& s) { return row(s).nr == nr; })) return unexpected();
+    if (!tap(Key::Back, [&](const Screen& s) { return row(s).nr == nr; }) || !(more = down(nr))) return unexpected();
   }
+  tap(Key::Back, [](const Screen& s) { return listedRoute(s) >= 0; });
   return Result::Ok;
 }
 
@@ -274,7 +286,7 @@ Result Robot::readSteps(std::vector<int> wanted, const std::vector<int>& known) 
   for (size_t i = 0; i < wanted.size(); i++) {
     std::vector<RouteStep> steps;
     bool there = false;
-    const auto at = [&](double part) { readPercent_ = (int)(((double)i + part) * 100 / (double)wanted.size()); };
+    const auto at = [&](int nr) { readPercent_ = (int)((i * 20 + (size_t)std::min(nr, 19)) * 100 / (wanted.size() * 20)); };   // of 20 steps, about
     r = again([&] { return readRoute(wanted[i], steps, there, at); }, wasOn);
     if (r == Result::Ok && !there && !cancelNow()) r = again([&] { return readRoute(wanted[i], steps, there, at); }, wasOn);   // looked for twice, too
     if (cancelNow() || !t_.linkUp() || r == Result::Busy) return ended(r);

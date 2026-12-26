@@ -231,9 +231,10 @@ Routes            Route wijzigen     Route wijzigen    ROUTE:  1            ULTR
 1. Home screen, no run within 6 minutes and not driving, otherwise `busy`. Schedule OFF, then Esc → main menu → its
    second row (Routes) → the tenth row (Route wijzigen) → the first row → the list of routes → **Enter** → a notice →
    **Enter** → its steps. The maker's manual has the same order in English.
-2. Down along the steps to the end, below which nothing is selected. The last one is the charger. Then up again, and of
-   every other step **Enter** (its page), read, **Esc**. **Never Enter on the page of a step, and never a soft key**:
-   those change the route.
+2. For every step **Enter** (its page), read, **Esc**, Down. **Never Enter on the page of a step, and never a soft key**:
+   those change the route. The last step is the charger, which has nothing to read: before a step with a name that was not
+   seen yet is opened, Down tells whether there is another one below it (nothing is selected below the last), then Up.
+   Then Esc to the list of routes, and the next one, as long as no run begins within 6 minutes.
 3. Esc until the home screen, and the schedule back as it was; also after a cancel or an error.
 
 Before each key the page has to be the one that is expected, otherwise it stops there:

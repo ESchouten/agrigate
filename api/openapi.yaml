@@ -181,7 +181,7 @@ paths:
       summary: Read its own routes, step by step
       operationId: readRouteSteps
       description: |
-        Goes through all their steps on the robot's display, about three seconds for each, and changes nothing. Its
+        Goes through all their steps on the robot's display, about two seconds for each, and changes nothing. Its
         schedule is off meanwhile, and put back. `busy`, with nothing pressed: it is driving, or a run begins within
         six minutes. Each route is there (`GET .../routes/steps`) once it was read, also when
         this is cancelled. One that the machine does not have any more is gone.

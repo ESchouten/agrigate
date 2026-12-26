@@ -239,8 +239,8 @@ class Tr(val code: String) {
   val readSteps: String get() = t("Routes uitlezen", "Read routes")
   val readStepsQ: String get() = t("Alle routes uitlezen?", "Read all routes?")
   val readStepsBody: String get() = t(
-    "De app bladert op het display door alle stappen, ongeveer 3 seconden per stap, en verandert niets aan de routes. Het tijdpad gaat zolang uit en daarna weer terug. De robot moet stilstaan op zijn beginscherm. Houd de app open en blijf in de buurt.",
-    "The app goes through all steps on the robot's display, about 3 seconds for each, and changes nothing of the routes. The schedule is off meanwhile, and put back. The robot has to stand still on its home screen. Keep the app open and stay near.",
+    "De app bladert op het display door alle stappen, ongeveer 2 seconden per stap, en verandert niets aan de routes. Het tijdpad gaat zolang uit en daarna weer terug. De robot moet stilstaan op zijn beginscherm. Houd de app open en blijf in de buurt.",
+    "The app goes through all steps on the robot's display, about 2 seconds for each, and changes nothing of the routes. The schedule is off meanwhile, and put back. The robot has to stand still on its home screen. Keep the app open and stay near.",
   )
   val followLive: String get() = t("Live volgen", "Follow live")
   val stopFollowing: String get() = t("Stoppen met volgen", "Stop following")

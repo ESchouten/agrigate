@@ -393,6 +393,7 @@ def test_its_own_routes():
         assert farm.machine("Barn")["lastCommand"]["done"] == "read", farm.machine("Barn")["lastCommand"]
         assert [(r["number"], len(r["steps"])) for r in steps(farm)["routes"]] == [(3, 2), (4, 2)] and pressed() == []
         assert Air.robot.mode == "home" and not Air.robot.schedule
+        assert Air.robot.pressed.count("enter") == 3 + 2 * (2 + 1) + 1, Air.robot.pressed   # through the menus once: from a route back to the list of them
 
 
 def test_its_own_routes_in_every_language():
@@ -416,6 +417,9 @@ def test_its_own_routes_in_every_language():
 def test_its_own_routes_are_not_read():
     with barn(next_run="20:24:00") as farm:
         assert refused(farm.command, "Barn", "routes/steps/read") == "busy" and Air.robot.pressed == []
+    with barn(next_run="20:27:27", schedule=True) as farm:   # a run begins soon once the first of them was read: the rest is for later
+        assert refused(farm.command, "Barn", "routes/steps/read", {"routes": [4, 1]}) == "busy"
+        assert [r["number"] for r in farm.call("GET", "/api/machines/Barn/routes/steps")["routes"]] == [4] and Air.robot.mode == "home" and Air.robot.schedule
     with barn(schedule=True) as farm:   # a menu that is not as it should be: whatever that row is, nothing is done there
         Air.robot.pages.t["items"] = Air.robot.pages.t["items"][1:]
         assert refused(farm.command, "Barn", "routes/steps/read") == "unexpected"

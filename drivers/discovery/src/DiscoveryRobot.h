@@ -5,6 +5,7 @@
 #pragma once
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -169,7 +170,7 @@ class Robot {
   Result toRouteList();
   bool nextRoute(bool down);
   Result listRoutes(std::vector<int>& all);
-  Result readRoute(int route, std::vector<RouteStep>& steps, bool& there, const std::function<void(double)>& at);
+  Result readRoute(int route, std::vector<RouteStep>& steps, bool& there, const std::function<void(int)>& at);
 
   Result fail(Result r, const char* nl, const char* en);
 
@@ -197,6 +198,8 @@ class Robot {
   int owed_ = -1;
   bool editing_ = false;       // in the menu Routes, where it was led from here
   int readPercent_ = -1;
+  uint32_t freeUntil_ = 0;     // isFree()
+  std::set<std::string> passed_;   // names of steps that are not the last one of a route
   std::optional<Key> held_;
   uint32_t repeatedAt_ = 0, aliveAt_ = 0, heardAt_ = 0;
   bool heard_ = false;
