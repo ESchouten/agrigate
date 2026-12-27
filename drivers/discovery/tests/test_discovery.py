@@ -448,7 +448,7 @@ def test_the_step_it_is_at():
 def test_a_run_of_its_schedule():
     with barn(step=4) as farm:   # it stays on its home screen, where the same keys would do something else
         m = farm.command("Barn", "refresh")
-        assert m["state"] == "working" and (m["driving"]["route"], m["driving"]["step"]) == ("01", 4), m
+        assert m["state"] == "working" and (m["driving"]["route"], m["driving"]["step"]) == ("1", 4), m
         for what in "routes/A/start", "routes/A/button", "routes/read", "routes/steps/read", "schedule/off", "manual/on", "stop":
             assert refused(farm.command, "Barn", what) == "busy", what
         until(lambda: not connected())
@@ -512,7 +512,7 @@ def test_a_run_is_followed():
         m = later(3 * 60 + 42, 0)
         assert m["driving"] == {**m["driving"], "schedule": True, "nextRun": None, "nextRunAt": None}   # that is over
         m = later(60, 1)
-        assert m["state"] == "working" and m["driving"]["route"] == "01" and m["driving"]["step"] >= 2   # a minute after it was due
+        assert m["state"] == "working" and m["driving"]["route"] == "1" and m["driving"]["step"] >= 2   # a minute after it was due
         later(110, 0)
         assert later(11, 1)["state"] == "working"   # every two minutes while it drives
         Air.refuse = 3
