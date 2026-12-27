@@ -648,7 +648,7 @@ class Discovery : public Source {
     m.stateRaw = s.action.find_first_not_of("- ") == std::string::npos ? "" : s.action;   // dashes: nothing
     if (!s.language.empty()) m.language = s.language;
     m.asks = s.stopQuestion ? "finishRoute" : "";
-    d.route = s.driving ? s.route : "";
+    d.route = s.driving ? s.route.substr(std::min(s.route.find_first_not_of('0'), s.route.size())) : "";   // "01" on its home screen, "1" on the other
     d.step = s.driving ? std::max(s.step, 0) : 0;
     m.state = s.driving ? State::Working : s.stopQuestion ? State::Assistance : s.busy ? State::Unknown : State::Idle;
     report_.updated = now;
