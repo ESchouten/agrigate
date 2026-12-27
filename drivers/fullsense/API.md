@@ -54,9 +54,14 @@ older milkings came with the new name too. Two robots with the same name cannot 
 their figures stay `null`.
 
 `meta-modified-from` is when a milking was last changed (on a real server: when it ended), so the
-driver also leaves out a milking that started before those 24 hours. Without the host's clock, or
-when the user may not read ICAR (HTTP 403 for a user of the type "Gebruiker"), the figures stay
-`null` and the states are still read.
+driver also leaves out a milking that started before those 24 hours. Without the host's clock the
+figures stay `null` and the states are still read.
+
+A user of the type "Gebruiker" may not read ICAR (HTTP 403 on `/ICAR/locations`). That is no error:
+the robots, their states and alarms and the cow in each are still read, there is no herd, and the
+figures stay `null`. The `message` of what was read (`reads` of the source, and its log) says so. For
+the herd too, use a user of the type "Programma". Any other error there still fails the read, and the
+herd read before stays.
 
 | `displayStatus` | State |
 |---|---|

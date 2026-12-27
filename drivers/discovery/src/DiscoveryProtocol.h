@@ -1,6 +1,7 @@
 // The robot's protocol: frames, what comes in, and its display. Pure C++17 without Bluetooth, so it
 // builds and runs anywhere. The wire format and the screens: ../PROTOCOL.md.
 #pragma once
+#include <bitset>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -65,6 +66,17 @@ struct ManualState { int left = -1, right = -1, forward = -1; };
 /** The way onto the charger: its side, an inverted L or R box (1 / 0), and the battery's figures as they are shown. */
 struct ChargerState { int left = 0, right = 0; std::string volt, amp; };
 
+/** Its display as it is drawn, in its own pixels: what a user interface needs to show it as the robot does. */
+struct Display {
+  static constexpr int kWidth = 128, kHeight = 64, kCharWidth = 6, kCharHeight = 8;
+  struct Area { int y, x, h, w; };
+  struct Text { int y, x; std::string text; };      // a character is 6 wide and 8 high
+  struct Picture { int y, x, number; };             // one of the robot's own pictures
+  std::vector<Text> texts;                          // no two in the same place
+  std::vector<Area> inverted, frames;               // inverted: no two of them overlap
+  std::vector<Picture> pictures;
+};
+
 /** The route, 0 to 3, that a row of the route menu is about ("A ->  1  2  3"); -1 for any other row. */
 int routeOf(const std::string& row);
 
@@ -73,12 +85,15 @@ class Screen {
   /** One CAN record with d[0] == 3. */
   void feed(const uint8_t d[8]);
 
-  std::vector<std::string> lines() const;   // top to bottom
+  std::vector<std::pair<int, std::string>> rows() const;   // top to bottom, each with its y
+  std::vector<std::string> lines() const;   // the same without that
+  std::string row(int y, int fromX = 0) const;   // what is written at that y, its parts in order
   std::string text() const;                 // the same, one below the other
   std::string highlighted() const;          // the selected row, "" when there is none
   int highlightedRow() const;               // its y; -1 for none, or more than one
   int topRow() const;                       // the y of the first text below the title, -1 for none
   std::string valueAt(int y) const;         // what a row says to the right of its label (x > 8)
+  Display display() const;
   int schedule() const;                     // 1 on, 0 off, -1 not shown
   ManualState manual() const;               // means something on that screen only
   ChargerState charger() const;             // the same
@@ -110,15 +125,22 @@ class Screen {
   bool drawn() const;
 
  private:
-  struct Area { uint8_t op, y, x, h, w, c; };
-  std::string row(int y, int fromX = 0) const;         // what is written there, its parts in order
+  struct Item { std::string text; uint32_t order; };   // order: what was drawn later lies on top
+  using Items = std::map<std::pair<int, int>, Item>;
+  void put(int y, int x, const std::string& text, bool inverse);
+  /** Sets, clears or flips the pixels of an area; true when one of them changed. */
+  enum class Paint { Clear, Set, Flip };
+  bool paint(const Display::Area& a, Paint how);
+  bool inverted(int y, int x) const { return y >= 0 && y < Display::kHeight && x >= 0 && x < Display::kWidth && inverted_[(size_t)(y * Display::kWidth + x)]; }
   int rowItems(int y0, int y1, int x0, int x1) const;  // how many texts lie there
 
-  std::map<std::pair<int, int>, std::string> items_;   // (y, x) -> text
-  std::vector<Area> areas_;
+  Items items_;                                        // (y, x) -> text
+  std::vector<Display::Area> frames_;
+  std::bitset<Display::kWidth * Display::kHeight> inverted_;   // the selected row, the field that is changed, a box that is on
   std::map<std::pair<int, int>, int> images_;          // (y, x) -> the picture's number (op 36)
-  bool inText_ = false;
+  bool inText_ = false, curInverse_ = false;
   int curX_ = 0, curY_ = 0;
+  uint32_t order_ = 0;
   std::string buf_;
   uint32_t version_ = 0;
   bool whole_ = false;   // nothing was replaced since it was cleared (op 1)
@@ -128,9 +150,10 @@ class Screen {
 struct Status {
   int schedule = -1;              // 1 on, 0 off, -1 unknown
   std::string clock, nextRun, route, action;
+  int step = -1;                  // of the route that runs
   int batteryMv = -1;
   bool busy = true;               // it is not on its home screen or in the route menu
-  bool driving = false;           // a route runs
+  bool driving = false;           // a route runs, on its own screen or, one of its schedule, on the home screen
   bool stopQuestion = false;      // it was stopped, and asks whether to finish it
   std::string language;           // Screen::language()
 };

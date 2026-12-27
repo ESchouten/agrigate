@@ -5,6 +5,7 @@
 #pragma once
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -46,15 +47,26 @@ enum class Step {
   LogIn,         // the PIN was accepted
   Read,          // it shows its screen; the first time it sends its pictures before that: syncPercent()
   ScheduleOff,   // it only drives by command with the schedule off
-  Menu,          // the route menu is open
+  Menu,          // the route menu is open, or the list of its own routes
   Select,        // the route is selected
   Start,         // Start was pressed, and it asks what to do with the schedule after the route
   Answer,        // that was answered, and the route runs; or the user's answer was passed on
   Stop,          // the route that ran was stopped
   Manual,        // it can be driven by hand
   Charger,       // it can be driven onto its charger
+  Steps,         // the steps of its own routes were read: readPercent()
   Home,          // back on the home screen
   ScheduleOn,
+};
+
+/** A step of one of its own routes, as its route editor shows it: in meters and degrees (to the right), but for
+ *  [radius] and [wall], how far from it, in millimeters. */
+struct RouteStep {
+  enum class Kind { Other, Water, FollowWall, AlongWall, Straight, Corner, Charger } kind = Kind::Other;
+  std::string type;   // as the robot calls it, "WANDVOLG_DST"
+  bool untilBump = false;
+  char side = 0;      // 'L' or 'R'
+  std::optional<double> distance{}, angle{}, radius{}, wall{}, gyro{}, back{};
 };
 
 /** Of what is said to people. */
@@ -80,7 +92,14 @@ class Robot {
   Result startRoute(int route, bool check = false);
   /** What its routes are made of. Looks in the route menu, and selects and starts nothing. */
   Result readRoutes(std::vector<std::string>& runs);
-  /** A safety stop: one tap on Start/Stop while a route runs, as on the robot's own panel. It stops at
+  /** The steps of its own routes [wanted], none: all it has. [known]: those that were read before. onRoute gives
+   *  them one by one. Changes nothing of them; the schedule is off meanwhile. */
+  Result readSteps(std::vector<int> wanted, const std::vector<int>& known);
+  /** Without steps: the robot does not have it (any more). */
+  std::function<void(int route, const std::vector<RouteStep>&)> onRoute = [](int, const std::vector<RouteStep>&) {};
+  /** How far that is, 0 to 100; -1: it does not. */
+  int readPercent() const { return readPercent_; }
+  /** A safety stop: one tap on Start/Stop on the driving screen, as on the robot's own panel. It stops at
    *  once and may ask whether to finish the route. That is not answered here: yes drives on. */
   Result stopRoute();
   /** The user's answer to that: yes, or no, which leaves the schedule off. */
@@ -143,6 +162,16 @@ class Robot {
   Result putBack(bool wasOn);          // that, for who called it off
   Result failBack(Result r, bool wasOn);   // that, after what went wrong
   Result again(const std::function<Result()>& action, int wasOn = -1);
+  // DiscoveryRoutes.cpp
+  bool inEditor() const;
+  bool isFree();
+  bool toRow(int nr);
+  bool tapOnce(Key k, const Pred& until, uint32_t ms);
+  Result toRouteList();
+  bool nextRoute(bool down);
+  Result listRoutes(std::vector<int>& all);
+  Result readRoute(int route, std::vector<RouteStep>& steps, bool& there, const std::function<void(int)>& at);
+
   Result fail(Result r, const char* nl, const char* en);
 
   bool cancelNow() { return cancel_ = cancel_ || t_.cancelled(); }
@@ -167,6 +196,10 @@ class Robot {
   int scheduleAtConnect_ = -1;   // 1 / 0, or as the user set it since; -1 is not known, or up to the robot
   bool manualWasOn_ = false;   // the schedule, before it was driven by hand
   int owed_ = -1;
+  bool editing_ = false;       // in the menu Routes, where it was led from here
+  int readPercent_ = -1;
+  uint32_t freeUntil_ = 0;     // isFree()
+  std::set<std::string> passed_;   // names of steps that are not the last one of a route
   std::optional<Key> held_;
   uint32_t repeatedAt_ = 0, aliveAt_ = 0, heardAt_ = 0;
   bool heard_ = false;

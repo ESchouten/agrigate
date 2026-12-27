@@ -37,7 +37,11 @@ Safety rules (the same in every implementation):
    language of the robot (Dutch and English recorded, `tests/captures/`). See §4.
 1. Keys are only pressed on the **home screen** or in the **route menu** (and, to get back, in the
    main menu: up to the top row, Enter). Any other screen (for example the driving screen) →
-   `Busy`, nothing pressed.
+   `Busy`, nothing pressed. The same on the home screen with the schedule on and a number in its
+   **Actienr** row (y 38): that is a run of the schedule, during which the robot keeps its home screen.
+   What Start/Stop does to such a run is not known, so a stop is refused too, and has to be made at the
+   robot. Nor is it known whether a run that was broken off leaves its number there: with the schedule
+   off it does not count as driving.
    One exception, the **emergency stop** (`stopRoute`): on the driving screen one tap on
    **Start/Stop**, as on the panel. A route button during a run (M5, app, widget) does this
    instead of starting. The robot stops at once and asks **"Route stopped: finish the route?
@@ -98,9 +102,10 @@ To check at the robot: that Enter on the manual screen opens it, what Esc does t
 Start must be held or a tap starts the approach, and what the screen shows while it drives.
 
 ### Its runs
-The simulated robot drives a schedule of runs by a clock (`FakeRobot(clock=, runs=)`) and keeps what it drove. How the
-driver follows them: `test_a_run_is_followed`. To check at the robot: whether the run no. goes up by one with every run,
-also one that was started at the robot itself, and what the route shows during the later parts of a combined route.
+With a clock (`FakeRobot(clock=)`) the simulated robot drives the runs of its time path, step by step, and keeps what it
+drove. How the driver follows them: `test_a_run_is_followed`. To check at the robot: whether the run no. goes up by one with
+every run, also one that was started at the robot itself, and what the route and the step show during the later parts of a
+combined route.
 
 ## 2. Transport
 
@@ -163,14 +168,21 @@ Enter 128, Start/Stop 256.
 | op | data | meaning |
 |---|---|---|
 | 1 | – | clear the screen |
-| 30 | `y x font` | start of text |
+| 30 | `y x inv` | start of text (`inv` below) |
 | 31 | 6 characters | more text, until a 0 byte. `\r` = next line, 8 px lower |
-| 32 | `y x font c` | one character |
+| 32 | `y x inv c` | one character; 0x10 and 0x11 are arrows to the right and left, 0x1E and 0x1F up and down |
 | 13 | `y x h w` | clear an area |
 | 33 | `y x h w c` | rectangle (outline) |
-| 37 | `y x h w c` | **invert (XOR)**: the **selected row** (skip the title bar `1 1 11 126`). The same area again = gone; the main menu sends the old and the new row on Up/Down. A row drawn again (op 30) loses its inversion |
-| 36 | `y x nr` | picture from the image set (manual screen: robot nr 13 at 16,49; arrow at 53,58: 16 forward, 15 backward) |
+| 37 | `y x h w c` | **invert (XOR)**: the **selected row** (skip the title bar `1 1 11 126`). The same area again = gone; the main menu sends the old and the new row on Up/Down. What is drawn over it is drawn as its own `inv` says, only as wide as it is |
+| 36 | `y x nr` | picture from the image set (manual screen: robot nr 13 at 16,49; arrow at 53,58: 16 forward, 15 backward; the tab at 15,123: 70 home screen, 71 route menu, 72 manual; water in the time path at `y`,87: 82 with a cross, 83 empty) |
 | 15, 34–35, 40–54 | | lines, input dialogs (not needed) |
+
+Text is opaque: every letter fills its 6×8 cell, bright on dark, or dark on bright when `inv` is 1. In a list the
+robot sends the field that is being changed again with the other `inv`, so the row stays selected around it (`B ->
+[2] 3 -`): the selection of a row is therefore what is inverted in its pixels, not whether an op 37 was sent for it.
+`Screen::display()` keeps the screen that way; the API gives it as `display` of the panel. Texts are Latin-1, the
+API's UTF-8. A picture whose number the apps do not know is shown as a box with that number: those of the corners
+(page `1-4 Hoek -->`) are still to be read at a robot.
 
 A text lies in an area when `x ≤ tx < x+w` and `y−2 ≤ ty < y+h`.
 
@@ -184,7 +196,7 @@ Recognition by shape (`Screen::isHome()` etc., works in every language):
 | question (yes/no) | bottom row (y 54) with exactly one word left and one right |
 | stop question | bottom row (y 54) with three words: left (x 15, Soft1 = Yes), middle (x 49, Soft2 = Pause) and right (x 97, Soft3 = No); a box "HAND" above the middle one |
 | manual | arrow picture 15/16 in the middle box at the bottom |
-| driving | title with `->` at the top (y ≤ 5), no clock, labels at x 4 (y 14…46): only `stopRoute()` presses here |
+| driving | title with `->` at the top (y ≤ 5), no clock, labels at x 4 (y 14…46): only `stopRoute()` presses here. Values in this order: route, run no., action, action no. |
 | charger approach | one word left and right on the bottom row (L / R) and a voltage `12.9 V`; the inverted box is the charger's side |
 | other | none of the above: nothing is pressed |
 
@@ -210,3 +222,53 @@ Ritnr  :    11              route afmaken?
 Actie  : WANDVOLG_DST                [HAND]
 Actienr:     1              Ja    Pauze    Nee
 ```
+
+### Its own routes, step by step
+`routes/steps/read` (`src/DiscoveryRoutes.cpp`) reads the routes in the robot's route editor, by the layout of its
+pages, so in every language of the robot:
+
+```
+Routes            Route wijzigen     Route wijzigen    ROUTE:  1            ULTRA_L_DST 2
+ Nieuwe route      Route wijzigen       Route   1       1  WATERVULLEN      Rit   :  12.0
+ ...               Reset wijzigen       Route   2       2  ULTRA_L_DST      Ultra :  1000
+ Route wijzigen                                         3  HOEK
+```
+
+1. Home screen, no run within 6 minutes and not driving, otherwise `busy`. Schedule OFF, then Esc → main menu → its
+   second row (Routes) → the tenth row (Route wijzigen) → the first row → the list of routes → **Enter** → a notice →
+   **Enter** → its steps. The maker's manual has the same order in English.
+2. For every step **Enter** (its page), read, **Esc**, Down. **Never Enter on the page of a step, and never a soft key**:
+   those change the route. The last step is the charger, which has nothing to read: before a step with a name that was not
+   seen yet is opened, Down tells whether there is another one below it (nothing is selected below the last), then Up.
+   Then Esc to the list of routes, and the next one, as long as no run begins within 6 minutes.
+3. Esc until the home screen, and the schedule back as it was; also after a cancel or an error.
+
+Before each key the page has to be the one that is expected, otherwise it stops there:
+
+| Page | Shape |
+|---|---|
+| Route wijzigen | two rows, of which the first, selected, reads the same as the row that led there |
+| the list of routes | rows that are all the same word with a number behind it |
+| the notice | a title and words, with nothing selected and no answers |
+| the steps | a title that ends in the number of the route, rows that begin with that of the step |
+| a step | another title, that ends in the number of the step |
+
+What a step is, follows from its rows (`label : value`) and from the codes in its name:
+
+| Row | Is |
+|---|---|
+| `L` or `R` | the side of the wall (`Zijde`); `ULTRA_L_DST` has it in its name |
+| `Ultra`, `Gyro.S`, `Back`/`BckDst` | how far from the wall (mm), the correction (degrees), how far back (m) |
+| one other number | how far it drives (`Rit`, in m; `e` = not known) |
+| two other numbers | a corner: its angle (`Hoek`, degrees) and radius (`Straal`, mm) |
+
+`_DST` drives so far and `_END` or `_EIND` until it bumps into something: along a wall at a distance (with `Ultra`), against
+it (with a side), or straight on. A step without such a code that has a side or goes back takes in water.
+
+**Taken to be so, not seen:** the editor was only seen in Dutch. The codes and the words `Ultra`, `Gyro.S` and `Back` are not
+Dutch there either, so they are taken to be the same in every language. Where they are not, a step is `other`.
+
+`Actienr` is the number of the step in this list, on the driving screen and on the home screen.
+
+To check at the robot, first with one short route (`{"routes": [4]}`): that every page is the one that is expected, that
+the schedule is back afterwards and after a cancel, and the numbers of the pictures of the corners.

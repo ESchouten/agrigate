@@ -203,6 +203,19 @@ final class ScenarioTests: XCTestCase {
     waitFor("home")
   }
 
+  func test_barn_map() {
+    launch("setup=done")
+    tapInList("screen-map")
+    tap("map-read")
+    tap("confirm-ok")
+    waitFor("map-drawing")
+    tap("map-follow")
+    waitText("map-status", tr.mapIdle)
+    tapInList("map-route-2")
+    back()
+    waitFor("home")
+  }
+
   func test_drive_by_hand() {
     launch("setup=done")
     tapInList("screen-by-hand")

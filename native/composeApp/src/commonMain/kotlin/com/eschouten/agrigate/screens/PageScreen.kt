@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.eschouten.agrigate.texts.tr
 import com.eschouten.agrigate.ui.Action
 import com.eschouten.agrigate.ui.Block
+import com.eschouten.agrigate.ui.Drawn
 import com.eschouten.agrigate.ui.Empty
 import com.eschouten.agrigate.ui.Fact
 import com.eschouten.agrigate.ui.Field
@@ -127,6 +128,7 @@ private fun LazyListScope.block(b: Block) {
     is Underway -> item { UnderwayView(b, m.padding(top = Space.xl)) }
     is Radar -> item(key = "radar") { RadarView(b, m) }
     is Press -> item { ActionButton(b.action, m.padding(top = Space.xl)) }
+    is Drawn -> item(key = b.testId) { DrawingView(b.drawing, b.says, m.padding(top = Space.l).testTag(b.testId)) }
     is Qr -> item { QrView(b, m.padding(top = Space.l)) }
   }
 }

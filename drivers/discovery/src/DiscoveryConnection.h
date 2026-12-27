@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "DiscoveryRobot.h"
@@ -19,9 +20,10 @@ namespace discovery {
 struct Seen {
   Status status;
   std::string screen, highlighted;   // its display, and the selected row
+  std::optional<Display> display;    // the same as it is drawn, while somebody looks at it
   std::optional<ManualState> manual;
   std::optional<ChargerState> charger;
-  int syncPercent = -1;
+  int syncPercent = -1, readPercent = -1;
   bool cancellable = false;   // what runs
   std::string images;         // the version of its pictures
   int owed = -1;              // Robot::owed()
@@ -45,6 +47,7 @@ class Connection : private Transport {
     std::optional<Seen> seen;
     std::vector<Bytes> frames;   // for the robot
     std::vector<Step> steps;
+    std::vector<std::pair<int, std::vector<RouteStep>>> routes;   // Robot::onRoute
     struct Ended { Result result; std::string done, why; };
     std::optional<Ended> ended;   // the act
   };
@@ -52,6 +55,8 @@ class Connection : private Transport {
 
   void act(Act act, bool cancellable);
   void cancel() { cancel_ = true; }
+  /** Whether somebody looks at its display: only then that is told as it is drawn. */
+  void watched(bool on) { watched_ = on; }
   void received(const std::string& data);
   /** The line is gone. */
   void down();
@@ -77,12 +82,12 @@ class Connection : private Transport {
   Act act_;
   News news_;
   bool up_ = true, quit_ = false;
-  std::atomic<bool> cancellable_{false}, cancel_{false}, over_{false};
+  std::atomic<bool> cancellable_{false}, cancel_{false}, over_{false}, watched_{false};
 
   // its thread's own
   uint8_t images_[9];
   Robot robot_;
-  bool acting_ = false;
+  bool acting_ = false, drawn_ = false;   // drawn_: its display was told as it is drawn
   std::string shown_;
   const std::function<void()> wake_;
   std::thread thread_;

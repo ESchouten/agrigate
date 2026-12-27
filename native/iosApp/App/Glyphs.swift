@@ -28,6 +28,7 @@ extension Glyph {
     case .badge: return "person.text.rectangle"
     case .delete_: return "trash"
     case .dialpad: return "circle.grid.3x3"
+    case .map: return "map"
     case .phone: return "iphone"
     case .computer: return "desktopcomputer"
     case .server: return "server.rack"

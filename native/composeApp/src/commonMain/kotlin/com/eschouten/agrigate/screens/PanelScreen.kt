@@ -106,7 +106,11 @@ fun PanelScreen(v: PanelView, back: () -> Unit) {
 @Composable
 private fun Lcd(v: PanelView) = Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.l)).background(Color(0xFF141211)).padding(3.dp)) {
   val shape = RoundedCornerShape(Radii.l - 3.dp)
-  Column(
+  val drawing = v.drawing
+  if (drawing != null) DrawingView(
+    drawing, v.lines.joinToString("\n") { if (v.highlighted.isNotEmpty() && it.trim() == v.highlighted) "▸ $it" else it },
+    Modifier.fillMaxWidth().clip(shape).background(Color(0xFF4A4A4A)).border(1.5.dp, Color(0xFF6A6A6A), shape).padding(8.dp).testTag("lcd"),
+  ) else Column(
     Modifier.fillMaxWidth().aspectRatio(1.9f).clip(shape).background(Color(0xFF4A4A4A)).border(1.5.dp, Color(0xFF6A6A6A), shape)
       .padding(horizontal = 12.dp, vertical = 10.dp).testTag("lcd"),
   ) {

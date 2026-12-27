@@ -225,9 +225,16 @@ def test_no_icar_for_this_user():
     farm = server()
     farm.routes["GET /ICAR/locations"] = (403, "")   # a user of the type "Gebruiker", not "Programma"
     with Farm([source(farm, read=["machines", "animals"])]) as f:
-        reads = f.sources()[0]["reads"]
-        assert reads["animals"]["error"] == "unexpected" and "ICAR" in reads["animals"]["message"]
-        assert reads["machines"]["error"] is None and f.machines()[0]["state"] == "working"   # the robots still are
+        source_, = f.sources()
+        assert source_["error"] is None and '403: only a user of the type "Programma"' in source_["reads"]["animals"]["message"]   # left out, and said
+        assert f.animals() == [] and f.machines()[0]["state"] == "working"   # the robots still are
+
+
+def test_a_herd_that_fails_otherwise_is_an_error():
+    farm = with_icar(server())
+    with Farm([source(farm, read=["animals"])]) as f:
+        farm.routes["GET /ICAR/locations"] = (500, "")
+        assert f.refresh()[0]["error"] == "unexpected" and len(f.animals()) == 3   # what was read before stays
 
 
 def recording(number, name, start, decision=0, finished=False):   # the cow without her tags; the time without its "Z"

@@ -19,6 +19,8 @@ struct BlockView: View {
       RadarView(r: r).padding(.horizontal, Space.gutter).column()
     } else if let p = b as? Shared.Press {
       ActionButton(a: p.action).padding(.top, Space.xl).padding(.horizontal, Space.gutter).column()
+    } else if let d = b as? Shared.Drawn {
+      DrawingView(d: d.drawing, says: d.says).testId(d.testId).padding(.top, Space.l).padding(.horizontal, Space.gutter).column()
     } else if let q = b as? Shared.Qr {
       QrView(q: q).padding(.top, Space.l)
     }
