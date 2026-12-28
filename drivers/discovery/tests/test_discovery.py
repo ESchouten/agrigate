@@ -414,6 +414,19 @@ def test_its_own_routes_in_every_language():
             assert Air.robot.mode == "home" and Air.robot.schedule and Air.robot.pages.entered == []
 
 
+def test_its_own_routes_with_rows_that_are_not_known():
+    with barn(schedule=True) as farm:   # what is known of a step is told, and the rest of the route is read
+        more = dict(speed="180", mode="auto")
+        Air.robot.pages.steps = {1: [("WATERVULLEN", dict(side="L", run="0.0", reverse="0.5", **more)), ("RECHTUIT_DST", dict(run="3.0", gyro="--", **more)),
+                                     ("HOEK", dict(turn="90.0", curve="0", **more)), ("SPIRAAL", more), ("LADER_DRIVE", {})]}
+        farm.call("POST", "/api/machines/Barn/routes/steps/read?wait=0", {"routes": [1]})
+        until(lambda: farm.machine("Barn")["lastCommand"], 58)
+        assert farm.machine("Barn")["lastCommand"]["done"] == "read", farm.machine("Barn")["lastCommand"]
+        route, = farm.call("GET", "/api/machines/Barn/routes/steps")["routes"]
+        assert [(s["kind"], s["distance"], s["angle"], s["gyro"], s["back"]) for s in route["steps"]] == [
+            ("water", 0, None, None, 0.5), ("straight", 3, None, None, None), ("corner", None, 90, None, None), ("other", None, None, None, None), ("charger", None, None, None, None)], route
+
+
 def test_its_own_routes_are_not_read():
     with barn(next_run="20:24:00") as farm:
         assert refused(farm.command, "Barn", "routes/steps/read") == "busy" and Air.robot.pressed == []

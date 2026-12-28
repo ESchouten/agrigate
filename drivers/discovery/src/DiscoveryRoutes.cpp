@@ -64,16 +64,16 @@ bool isNotice(const Screen& s) {
   return !title(s).empty() && numbered(title(s)).nr < 0 && !body(s).empty() && s.highlightedRow() < 0 && !s.isHome() && !s.isDriving() && !s.isQuestion() && !s.isStopQuestion();
 }
 
-/** What the page of a step tells. False when a value of it cannot be read. [open]: it does not tell its distance
- *  ("Rit : e"). The words of a robot differ by language; the codes in the name of a step (_DST: so far, _END: until it
- *  bumps, _L_) and Ultra, Gyro and Back are not translated in Dutch either, so they are taken to be the same in all. */
-bool parse(const Screen& s, RouteStep& step, bool& open) {
+/** What the page of a step tells. False when one of its values is not a number, as "Rit : e": the rest is told all the
+ *  same. The words of a robot differ by language; the codes in the name of a step (_DST: so far, _END: until it bumps,
+ *  _L_) and Ultra, Gyro and Back are not translated in Dutch either, so they are taken to be the same in all. */
+bool parse(const Screen& s, RouteStep& step) {
   step = {RouteStep::Kind::Other, step.type};
-  open = false;
   const auto coded = [name = "_" + step.type + "_"](const char* code) { return name.find("_" + std::string(code) + "_") != std::string::npos; };
   step.untilBump = coded("END") || coded("EIND");
   step.side = coded("L") ? 'L' : coded("R") ? 'R' : 0;   // "ULTRA_L_DST" has no row for it
-  std::vector<std::optional<double>> own;   // in words of the language: the distance, or the angle and the radius of a corner
+  std::vector<std::optional<double>> own;   // in words of the language: the distance, or the angle and the radius of a corner, before any other
+  bool all = true;
   for (const std::string& row : body(s)) {
     const size_t colon = row.find(':');
     if (colon == std::string::npos) continue;
@@ -88,14 +88,12 @@ bool parse(const Screen& s, RouteStep& step, bool& open) {
     char* end = nullptr;
     std::optional<double> number = std::strtod(value.c_str(), &end);
     if (*end) number.reset();
-    std::optional<double>* const into = is("Ultra") ? &step.wall : is("Gyro") ? &step.gyro : is("Back") || is("Bck") ? &step.back : nullptr;
-    if (!into) own.push_back(number);
-    else if (number) *into = number;
-    else return false;
+    all = all && number;
+    if (std::optional<double>* const into = is("Ultra") ? &step.wall : is("Gyro") ? &step.gyro : is("Back") || is("Bck") ? &step.back : nullptr) *into = number;
+    else own.push_back(number);
   }
-  const bool drives = step.untilBump || coded("DST"), corner = own.size() == 2;
-  if (own.size() > 2 || (corner && !own[0])) return false;
-  if (corner) {
+  const bool drives = step.untilBump || coded("DST");
+  if (!drives && !step.side && own.size() >= 2 && own[0] && own[1]) {
     step.angle = own[0];
     step.radius = own[1];
     step.kind = RouteStep::Kind::Corner;
@@ -104,11 +102,8 @@ bool parse(const Screen& s, RouteStep& step, bool& open) {
   } else if (step.side || step.back) {
     step.kind = RouteStep::Kind::Water;
   }
-  if (own.size() == 1 && step.kind != RouteStep::Kind::Other) {
-    step.distance = own[0];
-    open = !own[0];
-  }
-  return true;
+  if (!own.empty() && step.kind != RouteStep::Kind::Other && step.kind != RouteStep::Kind::Corner) step.distance = own[0];
+  return all;
 }
 
 }  // namespace
@@ -242,13 +237,8 @@ Result Robot::readRoute(int route, std::vector<RouteStep>& steps, bool& there, c
     }
     const auto inStep = [&its, nr](const Screen& s) { return title(s) != its && numbered(title(s)).nr == nr && !body(s).empty(); };
     if (!tapOnce(Key::Enter, inStep, 8000)) return unread("een stap ging niet open.", "a step did not open.");
-    bool open = false, read = parse(screen, step, open);
-    for (int i = 0; i < 2 && (open || !read); i++) {   // the last of it may still be on its way
-      idle(600);
-      if (inStep(screen)) read = parse(screen, step, open);
-    }
-    if (!read || !inStep(screen)) return unread("stap " + std::to_string(nr) + " is onleesbaar.", "step " + std::to_string(nr) + " cannot be read.");
-    if (!tap(Key::Back, [&](const Screen& s) { return row(s).nr == nr; }) || !(more = down(nr))) return unexpected();
+    for (int i = 0; !parse(screen, step) && i < 2; i++) idle(600);   // the last of it may still be on its way
+    if (!inStep(screen) || !tap(Key::Back, [&](const Screen& s) { return row(s).nr == nr; }) || !(more = down(nr))) return unexpected();
   }
   tap(Key::Back, [](const Screen& s) { return listedRoute(s) >= 0; });
   return Result::Ok;

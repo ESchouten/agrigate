@@ -36,6 +36,9 @@ TEXTS = {
                block="Block route", spray="Spray route", wheel="Wheel correction", all="All distances +/- %", correction="correction: 0.0 %",
                change="Modify route", reset="Modify reset", route="Route", units="Distances in metres,\rangles in degrees.", side="Side", run="Run", turn="Angle", curve="Radius"),
 }
+# (made up: rows that a robot may have and we do not know)
+for t, more in ("nl", ("Snelh", "Stand")), ("en", ("Speed", "Mode")):
+    TEXTS[t] |= dict(zip(("speed", "mode"), more, strict=True))
 TEXTS["xx"] = {k: [codecs.encode(i, "rot13") for i in v] if isinstance(v, list) else codecs.encode(v, "rot13") for k, v in TEXTS["nl"].items()}
 # What its Dutch does not translate either: taken to be the same in every language. So are the codes behind the name of a step (_DST).
 SAME = dict(wall="Ultra", gyro="Gyro.S", reverse="Back")

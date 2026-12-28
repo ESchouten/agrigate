@@ -254,7 +254,8 @@ What a step is, follows from its rows (`label : value`) and from the codes in it
 | `L` or `R` | the side of the wall (`Zijde`); `ULTRA_L_DST` has it in its name |
 | `Ultra`, `Gyro.S`, `Back`/`BckDst` | how far from the wall (mm), the correction (degrees), how far back (m) |
 | one other number | how far it drives (`Rit`, in m; `e` = not known) |
-| two other numbers | a corner: its angle (`Hoek`, degrees) and radius (`Straal`, mm) |
+| two other numbers, without a side or a code in the name | a corner: its angle (`Hoek`, degrees) and radius (`Straal`, mm) |
+| any other after those, or a value that is not a number | not known: it is passed over, and the step tells what is left |
 
 `_DST` drives so far and `_END` or `_EIND` until it bumps into something: along a wall at a distance (with `Ultra`), against
 it (with a side), or straight on. A step without such a code that has a side or goes back takes in water.
