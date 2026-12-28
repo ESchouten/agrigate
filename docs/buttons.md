@@ -47,7 +47,8 @@ It works without. With it the buttons
   reach the robot from the whole network. The access code is the robot's PIN. **Settings > Link the app**
   shows the name, and a QR code that adds the buttons to the app.
 
-What an app has the robot do is on the buttons' screen too. Next to an older robot with classic Bluetooth
+What an app has the robot do is on the buttons' screen too. The app can read the robot's own routes through them for its
+map; it keeps them itself, as the buttons have no room for that, so it has to stay open meanwhile. Next to an older robot with classic Bluetooth
 there may be no room in memory for the API; Settings > Link the app says so then, and everything else works.
 
 ## What happened

@@ -167,6 +167,10 @@ paths:
         As they were read from the machine the last time, enough to draw a map of. A machine that `can` do `steps` has
         them. Its own routes have numbers; those that a person starts (`driving.routes`) consist of them (`runs`).
         With a `tag`: as soon as they are others.
+
+        A small device (`device` in `/api`) has no room to keep them. It gives the steps while it reads them, a few at
+        a time: each part says of which route it is and `from` which step on, and the `tag` counts them, for the next
+        ones. An Agrigate that has such a device as a source puts them together, keeps them, and gives them whole.
       parameters:
         - { $ref: "#/components/parameters/Wait" }
         - { $ref: "#/components/parameters/Tag" }
@@ -184,7 +188,8 @@ paths:
         Goes through all their steps on the robot's display, about two seconds for each, and changes nothing. Its
         schedule is off meanwhile, and put back. `busy`, with nothing pressed: it is driving, or a run begins within
         six minutes. Each route is there (`GET .../routes/steps`) once it was read, also when
-        this is cancelled. One that the machine does not have any more is gone.
+        this is cancelled. One that the machine does not have any more is gone. A small device stops with
+        `unexpected` when nobody takes what it reads.
       parameters: [{ $ref: "#/components/parameters/WaitDone" }]
       requestBody:
         required: false
@@ -192,7 +197,9 @@ paths:
           application/json:
             schema:
               type: object
-              properties: { routes: { type: array, items: { type: integer, minimum: 1, maximum: 99 }, description: "Only these; none: all it has" } }
+              properties:
+                routes: { type: [array, "null"], items: { type: integer, minimum: 1, maximum: 99 }, description: "Only these; none: all it has" }
+                known: { type: array, items: { type: integer, minimum: 1, maximum: 99 }, description: "To a small device: those that are known already. New ones go first, and it says which are gone" }
       responses: *command
   /api/machines/{machine}/stop:
     parameters: [{ $ref: "#/components/parameters/Machine" }]
@@ -738,6 +745,8 @@ components:
             required: [number, steps]
             properties:
               number: { type: integer }
+              from: { type: integer, minimum: 1, description: "Of a part, from a small device: which step its first one is. Without `steps` the machine does not have the route" }
+              last: { type: boolean, description: "Of a part: it has the last step of the route" }
               steps:
                 type: array
                 description: In order. What a step does not have, or the machine does not tell, is `null`
@@ -755,7 +764,7 @@ components:
                     untilBump: { type: boolean, description: "It drives on until it bumps into something: there is a wall" }
                     angle: { type: [number, "null"], description: "How far it turns, in degrees; to the left below 0" }
                     radius: { type: [number, "null"], description: "Of that turn, in meters; 0: on the spot" }
-                    wall: { type: [number, "null"], description: "How far from the wall it drives, in meters" }
+                    wall: { type: [number, "null"], description: "How far from the wall its middle drives, in meters" }
                     gyro: { type: [number, "null"], description: "How far it corrects its direction, in degrees" }
                     back: { type: [number, "null"], description: "How far it drives back after, or before a corner, in meters" }
         tag: { type: string }

@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "HttpSource.h"
+#include "OwnRoutes.h"
 
 namespace agrigate {
 namespace {
@@ -13,10 +14,13 @@ constexpr int kSeconds = 30, kAnswerMs = 15000;   // what a request that waits f
 constexpr int kCommandMs = 330000;   // a robot's first connection takes minutes
 constexpr int64_t kPauseMs = 2000, kLongerMs = 15000;
 constexpr int kOldest = 3;           // the first generation with machines, animals and events
+constexpr int64_t kStepsMs = 3000;   // between looks for the next steps of a route: a step takes two seconds, and its wifi and the robot's Bluetooth share one radio
 
 class AnotherAgrigate : public HttpSource {
  public:
-  using HttpSource::HttpSource;
+  AnotherAgrigate(const Driver& d, const Settings& s) : HttpSource(d, s), routes_(Json::parse(s.memory)["steps"]) {
+    device_ = !routes_.all().items().empty();   // it was, the last time
+  }
 
   bool tells() const override { return true; }
 
@@ -26,6 +30,11 @@ class AnotherAgrigate : public HttpSource {
   }
 
   void command(const std::shared_ptr<Command>& c) override {
+    if (device_ && c->what == "routes/steps" && c->method == "GET") {
+      watchers_.push_back({c, now + c->waitMs});
+      return showRoutes();
+    }
+    if (device_ && c->what == "routes/steps/read") c->body = Json::object({{"routes", c->body["routes"]}, {"known", routes_.numbers()}});
     if (!isKey(*c)) return pass(c, c->method == "GET" ? (int)c->waitMs + kAnswerMs : kCommandMs);
     keys_.push_back(c);   // one after the other: a key that goes down after it came up would stay down
     if (keys_.size() == 1) pass(c, kAnswerMs);
@@ -99,6 +108,8 @@ class AnotherAgrigate : public HttpSource {
 
   // ---- what changes there, as it does. One request waits for it: buttons on a wall have room for few
   void tick() override {
+    takeRoutes();
+    showRoutes();
     if (!online() || !followed_ || asked_ || !due(next_)) return;
     ask("/api?tag=" + escape(tag_) + "&wait=" + std::to_string(kSeconds), kSeconds * 1000 + kAnswerMs, [this, asked = now](const Json& about) {
       const bool news = about["tag"].str() != tag_;
@@ -148,6 +159,40 @@ class AnotherAgrigate : public HttpSource {
     places.told.push_back(std::move(h));
   }
 
+  // ---- a robot's own routes, step by step: buttons on a wall have no room to keep them and pass them on once, so they are kept here
+  void takeRoutes() {
+    const bool reads = device_ && !machines.empty() && machines.front().running && machines.front().running->what == "routes/steps/read";
+    if (reads && !takes_) {
+      takes_ = true;
+      passed_.clear();
+      nextSteps_ = 0;
+    }
+    if (!takes_ || taking_ || !due(nextSteps_)) return;
+    taking_ = true;
+    aside(request("GET", "/api/machines/" + escape(machines.front().id) + "/routes/steps?tag=" + escape(passed_), "", kAnswerMs), [this, reads](int status, const std::string& body) {
+      taking_ = false;
+      const Json answer = status == 200 ? Json::parse(body) : Json();
+      const Json& parts = answer["routes"];
+      if (status == 200) passed_ = answer["tag"].str();
+      for (const Json& part : parts.items())
+        if (routes_.take(part)) keep(Json::object({{"steps", routes_.all()}}));
+      nextSteps_ = parts.items().empty() ? now + kStepsMs : now;
+      takes_ = reads || !parts.items().empty();   // what was read last comes after it
+    });
+  }
+
+  void showRoutes() {
+    if (watchers_.empty()) return;
+    const Json shown = tagged(Json::object({{"routes", routes_.all()}}));
+    for (size_t i = watchers_.size(); i-- > 0;) {
+      const auto& [c, until] = watchers_[i];
+      if (shown["tag"].str() == c->tag && !due(until)) continue;
+      c->answered(200, shown);
+      news = true;
+      watchers_.erase(watchers_.begin() + (long)i);
+    }
+  }
+
   // ---- what its machines are told
   static bool isKey(const Command& c) { return c.what.rfind("panel/", 0) == 0 && c.what != "panel/open" && c.what != "panel/close"; }
 
@@ -187,6 +232,11 @@ class AnotherAgrigate : public HttpSource {
   int asked_ = 0;
   int64_t next_ = 0;        // when the next one that waits may go
   std::deque<std::shared_ptr<Command>> keys_;
+  OwnRoutes routes_;
+  std::vector<std::pair<std::shared_ptr<Command>, int64_t>> watchers_;   // who waits for them, until then
+  bool takes_ = false, taking_ = false;     // they are read there now; the next ones were asked
+  std::string passed_;      // the tag of what was taken last
+  int64_t nextSteps_ = 0;
 };
 
 }  // namespace

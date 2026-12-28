@@ -91,6 +91,7 @@ typedef struct agrigate_farm agrigate_farm;
 /* settings, JSON:
  *   {"name": the farm's, "version": the program's (both for GET /api, may be left out),
  *    "device": true when the program answers GET /api/device itself: the log of a small device,
+ *        that has no room to keep a machine's own routes (GET .../routes/steps gives them once),
  *    "language": of what is said to people, "en" (the default) or "nl",
  *    "refreshSeconds": how often a source is asked again for what it does not tell by itself
  *        (default 300, at least 30; which animal is where: every 5 s; a robot over Bluetooth: at most

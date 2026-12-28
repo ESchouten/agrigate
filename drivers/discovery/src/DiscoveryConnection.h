@@ -47,7 +47,7 @@ class Connection : private Transport {
     std::optional<Seen> seen;
     std::vector<Bytes> frames;   // for the robot
     std::vector<Step> steps;
-    std::vector<std::pair<int, std::vector<RouteStep>>> routes;   // Robot::onRoute
+    std::vector<ReadStep> read;   // of its own routes
     struct Ended { Result result; std::string done, why; };
     std::optional<Ended> ended;   // the act
   };

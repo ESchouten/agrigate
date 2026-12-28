@@ -9,9 +9,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <deque>
 
 #include "Bytes.h"
 #include "DiscoveryConnection.h"
+#include "OwnRoutes.h"
 #include "Source.h"
 
 using namespace discovery;
@@ -30,11 +32,8 @@ constexpr int64_t kQuestionMs = 60000;    // after a stop the robot asks somethi
 constexpr int64_t kKeyMs = 1000;          // a key stays down this long after it was last said to be
 constexpr int64_t kOwedForMs = 6 * 3600000;   // what the robot is owed after a lost connection is forgotten then: someone may have meant it
 constexpr int64_t kSameMs = 2000;         // the time of the next run, by the second of the robot's clock
-#ifdef ESP_PLATFORM
-constexpr bool kReadsSteps = false;       // the buttons have no room for them
-#else
-constexpr bool kReadsSteps = true;
-#endif
+constexpr int64_t kPassing = 16, kAtOnce = 3;   // steps of its own routes that a small device has room for, and gives in one answer
+constexpr int64_t kPassedMs = 20000;      // after the last one it needs that room again
 constexpr size_t kNameBytes = 40;         // of a route: four of them are kept in the little memory of the buttons (firmware/)
 
 int64_t steadyMs() {
@@ -94,6 +93,13 @@ Json json(const RouteStep& s) {
                        {"distance", s.distance}, {"untilBump", s.untilBump}, {"angle", s.angle}, {"radius", meters(s.radius)}, {"wall", meters(s.wall)}, {"gyro", s.gyro}, {"back", s.back}});
 }
 
+/** A part of a route, for OwnRoutes. */
+Json json(const ReadStep& s) {
+  Json steps = Json::array();
+  if (s.nr) steps.add(json(s.step));
+  return Json::object({{"number", s.route}, {"from", std::max(s.nr, 1)}, {"steps", std::move(steps)}, {"last", s.last}});
+}
+
 Json bluetooth() {
   return Json::object({{"prefix", kBle.addressPrefix},
                        {"ble", Json::object({{"service", kBle.service}, {"rx", kBle.rx}, {"tx", kBle.tx}})},
@@ -102,10 +108,10 @@ Json bluetooth() {
 
 class Discovery : public Source {
  public:
-  Discovery(const Driver& it, const Settings& s) : Source(it, rarely(s)) {
+  Discovery(const Driver& it, const Settings& s) : Discovery(it, rarely(s), Json::parse(s.memory)) {}
+  Discovery(const Driver& it, const Settings& s, const Json& memory) : Source(it, s), routes_(memory["steps"]) {
     rest_ = {kReadMs, kReadMs};
     lineWait_ = {kAgainMs, kAgainMs};
-    const Json memory = Json::parse(s.memory);
     images_ = unhex(memory["lasting"]["images"].str()).value_or("");
     if (const Json& owed = memory["owed"]; !owed.isNull()) {
       owed_ = owed["schedule"].isTrue();
@@ -115,9 +121,7 @@ class Discovery : public Source {
     m.id = s.id;
     m.name = s.name;
     m.kind = driver.machine;
-    m.can = {"refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual"};
-    if (kReadsSteps) m.can.push_back("steps");
-    steps_ = memory["steps"].isArray() ? memory["steps"] : Json::array();
+    m.can = {"refresh", "start", "stop", "schedule", "answer", "routes", "steps", "names", "panel", "manual"};
     Driving& d = m.driving.emplace();
     const Json& seen = memory["seen"];   // the last time, until it is read again
     if (!seen["schedule"].isNull()) d.schedule = seen["schedule"].isTrue();
@@ -140,7 +144,7 @@ class Discovery : public Source {
     const size_t slash = c->what.find('/');
     const std::string first = c->what.substr(0, slash), rest = slash == std::string::npos ? "" : c->what.substr(slash + 1);
     const bool on = rest == "on", yes = rest == "yes";
-    if (c->method == "GET") return c->what == "panel" || (kReadsSteps && c->what == "routes/steps") ? look(c) : unknown(*c);
+    if (c->method == "GET") return c->what == "panel" || c->what == "routes/steps" ? look(c) : unknown(*c);
     if (c->what == "refresh") return read(c);
     if (c->what == "cancel") return cancel(*c);
     if (c->what == "stop") return stopRoute(c);
@@ -224,6 +228,7 @@ class Discovery : public Source {
         robot_->act([](Robot& r, std::string&) { return r.finish(); }, false);
       }
     }
+    passOn();
     showRunning();
     showPanel();
   }
@@ -312,7 +317,7 @@ class Discovery : public Source {
       };
       return tasks_.push_back(std::move(t));
     }
-    if (kReadsSteps && what == "steps/read") return readSteps(c);
+    if (what == "steps/read") return readSteps(c);
     const int number = what.empty() ? -1 : toupper((unsigned char)what[0]) - 'A';
     const std::string then = what.size() > 2 && what[1] == '/' ? what.substr(2) : "";
     const bool check = then == "check", button = then == "button";
@@ -340,14 +345,15 @@ class Discovery : public Source {
     tasks_.push_back(std::move(t));
   }
 
-  /** The robot's own routes, step by step: those of the body, else all. They are there one by one (hear()). */
+  // ---- the robot's own routes, step by step
+  /** Those of the body, else all. They are there one by one (hear()). */
   void readSteps(const std::shared_ptr<Command>& c) {
     std::vector<int> wanted, known;
-    for (const Json& n : c->body["routes"].items()) {
-      if (!n.isNumber() || n.num(0) < 1 || n.num(0) > 99) return c->refuse(400, "badRequest", tr("Routes hebben een nummer van 1 tot 99.", "Routes have a number from 1 to 99."));
-      wanted.push_back((int)n.num(0));
-    }
-    for (const Json& r : steps_.items()) known.push_back((int)r["number"].num(0));
+    for (const auto& [numbers, to] : {std::pair(c->body["routes"], &wanted), {settings.device ? c->body["known"] : routes_.numbers(), &known}})
+      for (const Json& n : numbers.items()) {
+        if (!n.isNumber() || n.num(0) < 1 || n.num(0) > 99) return c->refuse(400, "badRequest", tr("Routes hebben een nummer van 1 tot 99.", "Routes have a number from 1 to 99."));
+        to->push_back((int)n.num(0));
+      }
     Task t{c, [wanted, known](Robot& r, std::string& done) {
       done = "read";
       return r.readSteps(wanted, known);
@@ -355,20 +361,38 @@ class Discovery : public Source {
     t.plan = [this] { return toMenu() + Steps{Step::Steps} + backHome(); };
     tasks_.push_back(std::move(t));
   }
-  /** None: the robot does not have that route any more. */
-  void setSteps(int route, const std::vector<RouteStep>& steps) {
-    std::vector<Json> all;
-    for (const Json& r : steps_.items())
-      if ((int)r["number"].num(0) != route) all.push_back(r);
-    if (!steps.empty()) {
-      Json its = Json::array();
-      for (const RouteStep& s : steps) its.add(json(s));
-      const auto after = std::find_if(all.begin(), all.end(), [route](const Json& r) { return r["number"].num(0) > route; });
-      all.insert(after, Json::object({{"number", route}, {"steps", std::move(its)}}));
+  bool readsSteps() const { return !tasks_.empty() && tasks_.front().from && tasks_.front().from->what == "routes/steps/read"; }
+
+  void take(ReadStep s) {
+    if (!settings.device) {
+      if (routes_.take(json(s))) remember();
+      return;
     }
-    steps_ = Json::array();
-    for (Json& r : all) steps_.add(std::move(r));
-    remember();
+    if (passing_.size() == kPassing) passing_.pop_front();
+    passing_.push_back(std::move(s));
+    last_++;
+    passedAt_ = now;
+  }
+  /** A small device has no room to keep them: who asks takes them, as they are read. It stops when nobody does. */
+  void passOn() {
+    if (passing_.empty()) return;
+    if (!readsSteps()) {
+      if (now - passedAt_ >= kPassedMs) forget();
+    } else if (last_ - taken_ >= kPassing && !untaken_) {
+      untaken_ = callOff(0);
+    }
+  }
+  void forget() {
+    passing_ = {};
+    taken_ = last_;
+  }
+  /** The next ones after [tag]: that counts them. */
+  Json passing(const std::string& tag) const {
+    const int64_t first = last_ - (int64_t)passing_.size() + 1, after = tag.empty() ? 0 : std::atoll(tag.c_str()) + 1;
+    int64_t at = after < first || after > last_ + 1 ? first : after;   // it may be of before a restart
+    Json parts = Json::array();
+    for (int n = 0; n < kAtOnce && at <= last_; n++, at++) parts.add(json(passing_[(size_t)(at - first)]));
+    return Json::object({{"routes", std::move(parts)}, {"tag", std::to_string(at - 1)}});
   }
 
   /** The farm's own name for a route, "" for none: kept here, for everyone who asks. The robot knows none. */
@@ -540,11 +564,16 @@ class Discovery : public Source {
     if (watchers_.empty()) return;
     const auto steps = [](const Watcher& w) { return w.from->what == "routes/steps"; };
     if (opened() && !std::all_of(watchers_.begin(), watchers_.end(), steps)) lookedAt_ = now;
-    const Json shown = panel(), read = std::any_of(watchers_.begin(), watchers_.end(), steps) ? tagged(Json::object({{"routes", steps_}})) : Json();
+    const Json shown = panel(), read = !settings.device && std::any_of(watchers_.begin(), watchers_.end(), steps) ? tagged(Json::object({{"routes", routes_.all()}})) : Json();
     for (size_t i = watchers_.size(); i-- > 0;) {
       Watcher& w = watchers_[i];
-      const Json& p = steps(w) ? read : shown;
+      const bool passes = settings.device && steps(w);
+      const Json p = passes ? passing(w.from->tag) : steps(w) ? read : shown;
       if (p["tag"].str() == w.from->tag && !due(w.until)) continue;
+      if (passes) {
+        taken_ = std::max(taken_, (int64_t)p["tag"].num(0));
+        passedAt_ = now;
+      }
       w.from->answered(200, p);
       news = true;
       watchers_.erase(watchers_.begin() + (long)i);
@@ -592,8 +621,12 @@ class Discovery : public Source {
     for (const Bytes& f : n.frames)
       if (open()) sendBytes(std::string(f.begin(), f.end()));
     for (const Step s : n.steps) took(s);
-    for (const auto& [route, steps] : n.routes) setSteps(route, steps);
+    for (ReadStep& s : n.read) take(std::move(s));
     if (!n.ended) return;
+    if (std::exchange(untaken_, false) && n.ended->result == Result::Cancelled) {
+      forget();
+      n.ended = {{Result::Unexpected, "", tr("Het lezen is gestopt: de app haalde de routes niet op.", "It stopped reading: the app did not take the routes.")}};
+    }
     const auto& [r, done, why] = *n.ended;
     switch (phase_) {
       case Phase::Greeting:
@@ -670,7 +703,7 @@ class Discovery : public Source {
         {"lasting", Json::object({{"images", hex(images_)}, {"runs", runs}, {"names", names}})},
         {"owed", owed_ < 0 ? Json() : Json::object({{"schedule", owed_ == 1}, {"at", owedAt_}})},
         {"seen", Json::object({{"schedule", d.schedule ? Json(*d.schedule) : Json()}, {"nextRun", known(d.nextRun)}, {"nextRunAt", d.nextRunAt}, {"batteryVolt", machines.front().batteryVolt}, {"at", report_.updated}})}});
-    if (!steps_.items().empty()) memory.set("steps", steps_);
+    if (!routes_.all().items().empty()) memory.set("steps", routes_.all());
     keep(std::move(memory));
   }
 
@@ -768,7 +801,11 @@ class Discovery : public Source {
   int64_t dueAt_ = 0, triedAt_ = 0;        // a run that should have begun since it was last seen; the source's own read, however that went
   std::shared_ptr<Hold> hold_;
   std::map<std::string, std::string> names_;   // that the routes were given
-  Json steps_;                 // of its own routes, as the API gives them
+  // of its own routes; or on a small device the last steps of them, the number of the last one, of the last that was taken, and when one came or went
+  OwnRoutes routes_;
+  std::deque<ReadStep> passing_;
+  int64_t last_ = 0, taken_ = 0, passedAt_ = 0;
+  bool untaken_ = false;       // reading them was called off as nobody takes them
   // to remember: the version of its pictures, and the schedule that the robot is owed (Robot::owed()) and since when
   std::string images_;
   int owed_ = -1;

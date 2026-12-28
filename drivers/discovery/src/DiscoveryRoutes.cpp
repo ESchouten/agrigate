@@ -197,8 +197,7 @@ Result Robot::listRoutes(std::vector<int>& all) {
 }
 
 /** [there]: false when the robot does not have it, or nothing in it. It ends in the list of routes, for the next one. */
-Result Robot::readRoute(int route, std::vector<RouteStep>& steps, bool& there, const std::function<void(int)>& at) {
-  steps.clear();
+Result Robot::readRoute(int route, bool& there, const std::function<void(int)>& at) {
   there = false;
   const auto unread = [this, route](const std::string& nl, const std::string& en) {
     return fail(Result::Unexpected, ("Route " + std::to_string(route) + ": " + nl).c_str(), ("Route " + std::to_string(route) + ": " + en).c_str());
@@ -226,28 +225,32 @@ Result Robot::readRoute(int route, std::vector<RouteStep>& steps, bool& there, c
     if (tap(Key::Down, [&](const Screen& s) { return title(s) == its && (selected(s).empty() || row(s).nr == nr + 1); }, 1500)) return !selected(screen).empty();
     return lowest && row(screen).nr == nr ? std::optional<bool>(false) : std::nullopt;
   };
+  int nr = 0;
   for (std::optional<bool> more = true; *more;) {
     const Numbered named = row(screen);
-    const int nr = named.nr;
-    if (nr != (int)steps.size() + 1 || nr > kMaxSteps) return unread("onleesbare stap.", "a step that cannot be read.");
+    if (named.nr != ++nr || nr > kMaxSteps) return unread("onleesbare stap.", "a step that cannot be read.");
     if (cancelNow()) return Result::Cancelled;
     at(nr);
-    steps.emplace_back();
-    RouteStep& step = steps.back();
+    ReadStep read{route, nr};
+    RouteStep& step = read.step;
     step.type = named.text;
     if (!passed_.count(step.type)) {   // Every route ends on the charger, that has nothing to read. A name that others came after is not that.
       if (!(more = down(nr))) return unexpected();
-      if (!*more) {
+      if (*more) {
+        passed_.insert(step.type);
+        if (!tap(Key::Up, [&](const Screen& s) { return row(s).nr == nr; })) return unexpected();
+      } else {
         step.kind = RouteStep::Kind::Charger;
-        break;
       }
-      passed_.insert(step.type);
-      if (!tap(Key::Up, [&](const Screen& s) { return row(s).nr == nr; })) return unexpected();
     }
-    const auto inStep = [&its, nr](const Screen& s) { return title(s) != its && numbered(title(s)).nr == nr && !body(s).empty(); };
-    if (!tapOnce(Key::Enter, inStep, 8000)) return unread("een stap ging niet open.", "a step did not open.");
-    for (int i = 0; !parse(screen, step) && i < 2; i++) idle(600);   // the last of it may still be on its way
-    if (!inStep(screen) || !tap(Key::Back, [&](const Screen& s) { return row(s).nr == nr; }) || !(more = down(nr))) return unexpected();
+    if (*more) {
+      const auto inStep = [&its, nr](const Screen& s) { return title(s) != its && numbered(title(s)).nr == nr && !body(s).empty(); };
+      if (!tapOnce(Key::Enter, inStep, 8000)) return unread("een stap ging niet open.", "a step did not open.");
+      for (int i = 0; !parse(screen, step) && i < 2; i++) idle(600);   // the last of it may still be on its way
+      if (!inStep(screen) || !tap(Key::Back, [&](const Screen& s) { return row(s).nr == nr; }) || !(more = down(nr))) return unexpected();
+    }
+    read.last = !*more;
+    onRead(std::move(read));
   }
   tap(Key::Back, [](const Screen& s) { return listedRoute(s) >= 0; });
   return Result::Ok;
@@ -274,7 +277,7 @@ Result Robot::readSteps(std::vector<int> wanted, const std::vector<int>& known) 
       std::sort(wanted.begin(), wanted.end());
       wanted.erase(std::unique(wanted.begin(), wanted.end()), wanted.end());
       for (const int n : known)
-        if (std::find(wanted.begin(), wanted.end(), n) == wanted.end()) onRoute(n, {});
+        if (std::find(wanted.begin(), wanted.end(), n) == wanted.end()) onRead({n, 0, true});
     }
     // new ones first: there may not be time for all
     std::stable_partition(wanted.begin(), wanted.end(), [&](int n) { return std::find(known.begin(), known.end(), n) == known.end(); });
@@ -283,14 +286,13 @@ Result Robot::readSteps(std::vector<int> wanted, const std::vector<int>& known) 
   }
   std::string unread;
   for (size_t i = 0; i < wanted.size(); i++) {
-    std::vector<RouteStep> steps;
     bool there = false;
     const auto at = [&](int nr) { readPercent_ = (int)((i * 20 + (size_t)std::min(nr, 19)) * 100 / (wanted.size() * 20)); };   // of 20 steps, about
-    r = again([&] { return readRoute(wanted[i], steps, there, at); }, wasOn);
-    if (r == Result::Ok && !there && !cancelNow()) r = again([&] { return readRoute(wanted[i], steps, there, at); }, wasOn);   // looked for twice, too
+    r = again([&] { return readRoute(wanted[i], there, at); }, wasOn);
+    if (r == Result::Ok && !there && !cancelNow()) r = again([&] { return readRoute(wanted[i], there, at); }, wasOn);   // looked for twice, too
     if (cancelNow() || !t_.linkUp() || r == Result::Busy) return ended(r);
-    if (r == Result::Ok) onRoute(wanted[i], steps);
-    else unread += (unread.empty() ? "" : " ") + why_;   // the others can still be read
+    if (r == Result::Ok && !there) onRead({wanted[i], 0, true});
+    if (r != Result::Ok) unread += (unread.empty() ? "" : " ") + why_;   // the others can still be read
   }
   readPercent_ = -1;
   onStep(Step::Steps);

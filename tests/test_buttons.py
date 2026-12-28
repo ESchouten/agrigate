@@ -410,6 +410,38 @@ def test_the_app_through_the_buttons():
             assert m.barn.robot.mode == "home" and not m.barn.robot.schedule   # as "no" left it
 
 
+def test_the_routes_for_its_map():
+    """The buttons have no room for the robot's own routes: the app takes them step by step, and keeps them."""
+    at, read = "/api/machines/robot-1a2b", {"what": "routes/steps/read", "done": "read", "error": None}
+
+    def steps(routes):
+        return [(r["number"], [s["kind"] for s in r["steps"]]) for r in routes]
+
+    with on_wifi() as m:
+        ready(m)
+        until(lambda: api(m, "GET", "/api")[0] == 200)
+        through = {"driver": "agrigate", "address": f"127.0.0.1:{m.port}", "password": "4321"}
+        both = [(2, ["water", "alongWall", "corner", "straight", "corner", "charger"]), (4, ["followWall", "charger"])]
+        with Farm([{**through, "memory": {}}]) as app, Farm([{**through, "memory": {}}]) as another:
+            def last():
+                (robot,) = app.machines()
+                return not robot["running"] and robot["lastCommand"]
+
+            assert app.call("GET", "/api/machines/Barn/routes/steps")["routes"] == [] and "steps" in app.machine("Barn")["can"]
+            app.call("POST", "/api/machines/Barn/routes/steps/read?wait=0", {"routes": [2, 4]})
+            m.shows("Routes lezen", "%", "Annuleren")
+            assert {k: until(last, 60)[k] for k in read} == read
+            for one in app, another:   # who did not ask for it has them too
+                until(lambda: steps(one.call("GET", "/api/machines/Barn/routes/steps")["routes"]) == both)
+            assert m.barn.robot.mode == "home" and m.barn.robot.schedule and m.barn.robot.pages.entered == []
+        with Farm([through]) as app:   # kept by the app, for the next time
+            assert steps(app.call("GET", "/api/machines/Barn/routes/steps")["routes"]) == both
+        api(m, "POST", at + "/routes/steps/read?wait=0")   # and nobody takes them
+        until(lambda: api(m, "GET", at)[1]["lastCommand"]["error"] == "unexpected", 60)
+        m.shows("Het lezen is gestopt")
+        assert m.barn.robot.mode == "home" and m.barn.robot.schedule
+
+
 def test_their_log_in_an_app():
     """What the buttons did and where they crashed, in an app that reaches the robot through them."""
     with on_wifi() as m:
