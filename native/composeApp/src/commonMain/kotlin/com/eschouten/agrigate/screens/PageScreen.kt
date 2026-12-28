@@ -30,7 +30,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
@@ -50,9 +52,12 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import com.eschouten.agrigate.texts.tr
 import com.eschouten.agrigate.ui.Action
 import com.eschouten.agrigate.ui.Block
+import com.eschouten.agrigate.ui.Drawn
 import com.eschouten.agrigate.ui.Empty
 import com.eschouten.agrigate.ui.Fact
 import com.eschouten.agrigate.ui.Field
@@ -93,7 +99,7 @@ fun PageScreen(p: Page, back: () -> Unit) {
     if (p.header == null) TopBar(p, back)
     Pulled(p, Modifier.weight(1f).fillMaxWidth()) {
       LazyColumn(
-        Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+        Modifier.fillMaxSize(), scrolled(p), horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(bottom = Space.xxl + if (p.buttons.isEmpty()) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp),
       ) {
         item(key = "top") { Spacer(Modifier.height(1.dp)) }   // who is at the top stays there: what is new above the rest is seen
@@ -108,6 +114,23 @@ fun PageScreen(p: Page, back: () -> Unit) {
     if (p.buttons.isNotEmpty()) Buttons(p.buttons)
   }
 }
+
+/** The list of the page: it goes to where the page asks for it. */
+@Composable
+private fun scrolled(p: Page): LazyListState {
+  val list = rememberLazyListState()
+  var done by rememberSaveable { mutableIntStateOf(p.scroll?.id ?: 0) }
+  LaunchedEffect(p.scroll?.id) {
+    val scroll = p.scroll?.takeIf { it.id != done } ?: return@LaunchedEffect
+    done = scroll.id
+    val above = 1 + listOfNotNull(p.header, p.progress, p.lead.ifEmpty { null }).size   // "top", and what is there of the others before the blocks
+    list.animateScrollToItem(above + p.blocks.take(scroll.to).sumOf { it.items })
+  }
+  return list
+}
+
+/** How many of the list it is, below. */
+private val Block.items get() = if (this is Rows) 1 + rows.size + (if (footer.isEmpty()) 0 else 1) else 1
 
 private fun LazyListScope.block(b: Block) {
   val m = Modifier.column().padding(horizontal = Space.gutter)
@@ -127,6 +150,7 @@ private fun LazyListScope.block(b: Block) {
     is Underway -> item { UnderwayView(b, m.padding(top = Space.xl)) }
     is Radar -> item(key = "radar") { RadarView(b, m) }
     is Press -> item { ActionButton(b.action, m.padding(top = Space.xl)) }
+    is Drawn -> item { DrawingView(b.drawing, b.says, m.padding(top = Space.l).testTag(b.testId)) }
     is Qr -> item { QrView(b, m.padding(top = Space.l)) }
   }
 }

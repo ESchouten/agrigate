@@ -56,6 +56,7 @@ class Asked {
 // ---- how it goes
 
 static std::string titleOf(const std::string& what) {
+  if (what == "routes/steps/read") return tx::readingRoutes;
   if (starts(what, "routes/") && what != "routes/read") {
     const char letter = (char)toupper(what[7]);
     const std::string name = screens::routeName(robot::seen(), letter);
@@ -69,7 +70,7 @@ static const tx::Text& inWords(const std::string& step, const std::string& what)
   static const struct { const char* step; const tx::Text& text; } steps[] = {
       {"connect", tx::connecting}, {"logIn", tx::checkingPin}, {"read", tx::readingStatus}, {"scheduleOff", tx::pausingSchedule},
       {"scheduleOn", tx::resumingSchedule}, {"menu", tx::openingRouteMenu}, {"select", tx::choosingRoute}, {"start", tx::pressingStart},
-      {"answer", tx::answeringQuestion}, {"stop", tx::stopping}, {"manual", tx::safetyYes}, {"charger", tx::charger}};
+      {"answer", tx::answeringQuestion}, {"stop", tx::stopping}, {"manual", tx::safetyYes}, {"charger", tx::charger}, {"steps", tx::readingRoutes}};
   if (starts(what, "schedule/") && starts(step, "schedule")) return tx::switchingSchedule;
   for (const auto& s : steps)
     if (step == s.step) return s.text;
@@ -78,9 +79,10 @@ static const tx::Text& inWords(const std::string& step, const std::string& what)
 
 static void drawProgress(const Running& now, bool cancellable, bool cancelling) {
   std::string text = tx::finishing;
+  const std::string step = now.done < now.steps.size() ? now.steps[now.done] : "";
   if (cancelling) text = tx::cancelling;
-  else if (now.progress) text = tx::syncing + " " + std::to_string((int)*now.progress) + "%";
-  else if (now.done < now.steps.size()) text = inWords(now.steps[now.done], now.what);
+  else if (now.progress) text = (step == "steps" ? tx::readingRoutes : tx::syncing) + " " + std::to_string((int)*now.progress) + "%";
+  else if (!step.empty()) text = inWords(step, now.what);
   const bool stops = now.what == "stop";
   screens::progress(stops ? tx::stopping : titleOf(now.what), text, (int)now.done, (int)now.steps.size(), cancellable);
 }

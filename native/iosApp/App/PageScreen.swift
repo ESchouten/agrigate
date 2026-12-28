@@ -19,22 +19,27 @@ struct PageScreen: View {
 
   var body: some View {
     pulled {
-      ScrollView {
-        LazyVStack(spacing: 0) {
-          if let h = p.header { HeaderView(h: h) }
-          if p.progress != nil {
-            Text(p.title).font(.system(size: scaled(28), weight: .heavy)).kerning(-0.5).accessibilityAddTraits(.isHeader)
-              .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Space.xl).padding(.top, Space.l).column()
+      ScrollViewReader { list in
+        ScrollView {
+          LazyVStack(spacing: 0) {
+            if let h = p.header { HeaderView(h: h) }
+            if p.progress != nil {
+              Text(p.title).font(.system(size: scaled(28), weight: .heavy)).kerning(-0.5).accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Space.xl).padding(.top, Space.l).column()
+            }
+            if !p.lead.isEmpty {
+              Text(p.lead).font(.system(size: scaled(16))).foregroundStyle(C.onSurfaceVariant)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Space.xl).padding(.vertical, Space.s).column()
+            }
+            ForEach(numbered) { BlockView(b: $0.block) }
           }
-          if !p.lead.isEmpty {
-            Text(p.lead).font(.system(size: scaled(16))).foregroundStyle(C.onSurfaceVariant)
-              .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Space.xl).padding(.vertical, Space.s).column()
-          }
-          ForEach(numbered) { BlockView(b: $0.block) }
+          .padding(.bottom, Space.xxl)
         }
-        .padding(.bottom, Space.xxl)
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: p.scroll?.id) { _ in
+          if let to = p.scroll?.to { withAnimation { list.scrollTo("\(to)", anchor: .top) } }
+        }
       }
-      .scrollDismissesKeyboard(.interactively)
     }
     .background(C.surface)
     .safeAreaInset(edge: .bottom, spacing: 0) { if !p.buttons.isEmpty { Buttons(all: p.buttons) } }

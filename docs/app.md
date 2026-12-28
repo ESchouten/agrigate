@@ -7,6 +7,8 @@ English.
   animal has a page of its own, with where she was read last.
 - **Manure robots**: start a route with one tap, switch the schedule, stop, drive by hand, the robot's
   own panel, a logbook, widgets on the home screen, Siri and Shortcuts.
+- **A map of the barn**: drawn from the robot's own routes, that the app reads once from its display, also through
+  [the buttons](buttons.md). It shows where the robot is while you follow it.
 - **Your own names**: Edit, beside a robot's routes, calls route A "Waiting area", in the app and the widgets.
   Through [the buttons](buttons.md) or [a computer](farm.md) the name is kept there: on their screen, and for
   everyone who connects through them.

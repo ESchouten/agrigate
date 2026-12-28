@@ -158,6 +158,49 @@ paths:
       description: Looks in the robot's menu; what it `runs` is then with each route.
       parameters: [{ $ref: "#/components/parameters/WaitDone" }]
       responses: *command
+  /api/machines/{machine}/routes/steps:
+    parameters: [{ $ref: "#/components/parameters/Machine" }]
+    get:
+      summary: Its own routes, step by step
+      operationId: routeSteps
+      description: |
+        As they were read from the machine the last time, enough to draw a map of. A machine that `can` do `steps` has
+        them. Its own routes have numbers; those that a person starts (`driving.routes`) consist of them (`runs`).
+        With a `tag`: as soon as they are others.
+
+        A small device (`device` in `/api`) has no room to keep them. It gives the steps while it reads them, a few at
+        a time: each part says of which route it is and `from` which step on, and the `tag` counts them, for the next
+        ones. An Agrigate that has such a device as a source puts them together, keeps them, and gives them whole.
+      parameters:
+        - { $ref: "#/components/parameters/Wait" }
+        - { $ref: "#/components/parameters/Tag" }
+      responses:
+        "200": { description: The routes that were read, content: { application/json: { schema: { $ref: "#/components/schemas/RouteSteps" } } } }
+        "400": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/Refused" }
+        "502": { $ref: "#/components/responses/Refused" }
+  /api/machines/{machine}/routes/steps/read:
+    parameters: [{ $ref: "#/components/parameters/Machine" }]
+    post:
+      summary: Read its own routes, step by step
+      operationId: readRouteSteps
+      description: |
+        Goes through all their steps on the robot's display, about two seconds for each, and changes nothing. Its
+        schedule is off meanwhile, and put back. `busy`, with nothing pressed: it is driving, or a run begins within
+        six minutes. Each route is there (`GET .../routes/steps`) once it was read, also when
+        this is cancelled. One that the machine does not have any more is gone. A small device stops with
+        `unexpected` when nobody takes what it reads.
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                routes: { type: [array, "null"], items: { type: integer, minimum: 1, maximum: 99 }, description: "Only these; none: all it has" }
+                known: { type: array, items: { type: integer, minimum: 1, maximum: 99 }, description: "To a small device: those that are known already. New ones go first, and it says which are gone" }
+      responses: *command
   /api/machines/{machine}/stop:
     parameters: [{ $ref: "#/components/parameters/Machine" }]
     post:
@@ -166,7 +209,7 @@ paths:
       description: |
         A safety stop. A start that did not get to starting yet is called off. The robot may then
         ask whether to finish the route (`asks`): that is for a person to answer.
-        `busy` when no route runs.
+        `busy` when no route runs, or one that has to be stopped at the machine itself (a manure robot's own schedule).
       parameters: [{ $ref: "#/components/parameters/WaitDone" }]
       responses: *command
   /api/machines/{machine}/answer/{answer}:
@@ -631,9 +674,9 @@ components:
           type: array
           description: |
             What it can be told to do; empty: it can only be read. `start`: its routes' `start`, `check` and
-            `button`; `routes`: `routes/read`; `names`: a route's `name`; the others by their own path. A machine that can `refresh` is only
+            `button`; `routes`: `routes/read`; `steps`: `routes/steps` and `routes/steps/read`; `names`: a route's `name`; the others by their own path. A machine that can `refresh` is only
             spoken to when there is something to say (over Bluetooth): it is as it was `updated`.
-          items: { type: string, enum: [refresh, start, stop, schedule, answer, routes, names, panel, manual] }
+          items: { type: string, enum: [refresh, start, stop, schedule, answer, routes, steps, names, panel, manual] }
         running:
           description: The command it carries out now
           oneOf:
@@ -647,7 +690,7 @@ components:
                   items: { type: string }
                   description: |
                     All that it takes, in order: `connect`, `logIn`, `read`, `scheduleOff`, `menu`, `select`, `start`,
-                    `answer`, `stop`, `manual`, `charger`, `home`, `scheduleOn`. Those a machine does not need
+                    `answer`, `stop`, `manual`, `charger`, `steps`, `home`, `scheduleOn`. Those a machine does not need
                     now are not among them
                 done: { type: integer, minimum: 0, description: "So many of the `steps` are done; it is at the one after those" }
                 progress: { $ref: "#/components/schemas/Count", description: "Of the step it is at, when that takes long, in percent" }
@@ -674,12 +717,13 @@ components:
 
     Driving:
       type: object
-      required: [schedule, nextRun, nextRunAt, route, routes]
+      required: [schedule, nextRun, nextRunAt, route, step, routes]
       properties:
         schedule: { $ref: "#/components/schemas/YesNo", description: "Whether it runs its routes by itself, on its own times. Stays `true` while a route runs after which it comes back on" }
         nextRun: { $ref: "#/components/schemas/Text", description: "When, on the machine's own clock (`21:00`); `null` once that has passed, until it is read again" }
         nextRunAt: { $ref: "#/components/schemas/Time", description: "The same as a time, whatever its clock says" }
-        route: { $ref: "#/components/schemas/Text", description: "The one that runs now, as the machine shows it" }
+        route: { $ref: "#/components/schemas/Text", description: "The one that runs now, by the machine's own number" }
+        step: { type: [integer, "null"], minimum: 1, description: "The number of the step it is at (`routes/steps`), as far as the machine was looked at: it is while its panel is `open`" }
         routes:
           type: array
           items:
@@ -690,13 +734,74 @@ components:
               name: { $ref: "#/components/schemas/Text", description: "What the farm calls it (`POST .../routes/A/name`)" }
               runs: { $ref: "#/components/schemas/Text", description: "What it consists of on the machine (`1 2 3`), once that was read" }
 
+    RouteSteps:
+      type: object
+      required: [routes, tag]
+      properties:
+        routes:
+          type: array
+          items:
+            type: object
+            required: [number, steps]
+            properties:
+              number: { type: integer }
+              from: { type: integer, minimum: 1, description: "Of a part, from a small device: which step its first one is. Without `steps` the machine does not have the route" }
+              last: { type: boolean, description: "Of a part: it has the last step of the route" }
+              steps:
+                type: array
+                description: In order. What a step does not have, or the machine does not tell, is `null`
+                items:
+                  type: object
+                  required: [type, kind, side, distance, untilBump, angle, radius, wall, gyro, back]
+                  properties:
+                    type: { type: string, description: "As the machine calls it (`WANDVOLG_DST`)" }
+                    kind:
+                      type: string
+                      enum: [other, water, followWall, alongWall, straight, corner, charger]
+                      description: "`water`: it fills its tank; `followWall`: with its wheel against it; `alongWall`: at a distance from it; `charger`: onto it"
+                    side: { type: [string, "null"], enum: [left, right, null], description: Where the wall is }
+                    distance: { type: [number, "null"], description: How far, in meters }
+                    untilBump: { type: boolean, description: "It drives on until it bumps into something: there is a wall" }
+                    angle: { type: [number, "null"], description: "How far it turns, in degrees; to the left below 0" }
+                    radius: { type: [number, "null"], description: "Of that turn, in meters; 0: on the spot" }
+                    wall: { type: [number, "null"], description: "How far from the wall its middle drives, in meters" }
+                    gyro: { type: [number, "null"], description: "How far it corrects its direction, in degrees" }
+                    back: { type: [number, "null"], description: "How far it drives back after, or before a corner, in meters" }
+        tag: { type: string }
+
     Panel:
       type: object
-      required: [state, screen, highlighted, language, keys, manual, charger, tag]
+      required: [state, screen, highlighted, display, language, keys, manual, charger, tag]
       properties:
         state: { type: string, enum: [closed, opening, open], description: "`opening`: it is being connected to (`running` tells how far it is). Keys go only to one that is `open`" }
         screen: { $ref: "#/components/schemas/Text", description: "Its display, line by line; `null`: there is no connection" }
         highlighted: { $ref: "#/components/schemas/Text", description: The row that is selected }
+        display:
+          description: |
+            The same as the robot draws it, in the pixels of its own display: every text in its own place, and what is
+            selected in it. `null` when it does not tell
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [width, height, texts, inverted, frames, pictures]
+              properties:
+                width: { type: integer }
+                height: { type: integer }
+                texts:
+                  type: array
+                  description: |
+                    A letter is 6 wide and 8 high, from `x`, `y`. The robot's own signs are letters below 32: 16 and 17 point to
+                    the right and the left, 30 and 31 say that there is more above and below
+                  items: { type: object, required: [x, y, text], properties: { x: { type: integer }, y: { type: integer }, text: { type: string } } }
+                inverted:
+                  type: array
+                  description: The selected row, but for the field in it that is being changed; a key or a figure that is on
+                  items: &area { type: object, required: [x, y, width, height], properties: { x: { type: integer }, y: { type: integer }, width: { type: integer }, height: { type: integer } } }
+                frames: { type: array, items: *area }
+                pictures:
+                  type: array
+                  description: The robot's own pictures, by the number it gives them
+                  items: { type: object, required: [x, y, number], properties: { x: { type: integer }, y: { type: integer }, number: { type: integer } } }
         language: { $ref: "#/components/schemas/Text", description: The robot's own }
         keys: { type: array, items: { type: string }, description: "As they are on the robot, in rows of three" }
         manual:

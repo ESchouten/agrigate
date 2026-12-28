@@ -96,6 +96,7 @@ void Robot::idle(uint32_t ms) {
 void Robot::settle(const Pred& expected) {
   const uint32_t start = t_.now();
   uint32_t since = start, v = screen.version();
+  const uint32_t quiet = editing_ ? 300 : 400;   // a value on the page of a step blinks every 400 ms; the parts of a page are never more than 245 ms apart (real robot)
   while (t_.now() - start < 4000 && t_.linkUp()) {
     if (!patient_ && expected && expected(screen) && screen.drawn()) return;
     keepAlive();
@@ -103,7 +104,7 @@ void Robot::settle(const Pred& expected) {
     if (screen.version() != v) {
       v = screen.version();
       since = t_.now();
-    } else if (t_.now() - since >= 400) {
+    } else if (t_.now() - since >= quiet) {
       return;
     }
   }
@@ -230,7 +231,8 @@ Result Robot::connect() {
 void Robot::payBack() {
   const int want = scheduleAtConnect_ = owed_;
   if (screen.isManual() || screen.isCharger()) exitManual();
-  if (screen.isRouteMenu() || screen.isMainMenu()) goHome();
+  editing_ = inEditor();
+  if (editing_ || screen.isRouteMenu() || screen.isMainMenu()) goHome();
   if (screen.isHome() && screen.schedule() >= 0 && screen.schedule() != want) switchSchedule(want == 1);
   track();
 }
@@ -240,7 +242,7 @@ Result Robot::finish() {
   holdEnd();
   // Out of the charger's screen only when a key from here led there: a robot that was found on it may be on its way.
   if (screen.isManual() || (screen.isCharger() && owed_ >= 0)) exitManual();
-  if (screen.isRouteMenu() || screen.isMainMenu()) goHome();
+  if ((editing_ && inEditor()) || screen.isRouteMenu() || screen.isMainMenu()) goHome();
   if (scheduleAtConnect_ < 0 || !screen.isHome()) return Result::Ok;
   if (screen.schedule() >= 0 && screen.schedule() != scheduleAtConnect_) return switchSchedule(scheduleAtConnect_ == 1);
   track();
@@ -258,9 +260,14 @@ Result Robot::goHome() {
   // a screen that is still being drawn can look like another one
   if (!screen.isHome() && !screen.drawn() && !screen.isDriving() && !screen.isStopQuestion()) settle();
   for (int i = 0, escapes = 0; i < 12; i++) {
-    if (screen.isHome()) return Result::Ok;
+    if (screen.isHome()) {
+      editing_ = false;
+      return !status().driving ? Result::Ok : fail(Result::Busy, "De robot rijdt een rit van zijn tijdpad. Er is niets ingedrukt.", "The robot is driving a run of its schedule. Nothing was pressed.");
+    }
     if (screen.isMainMenu()) {
       mainMenuToHome();
+    } else if (editing_ && inEditor()) {
+      tap(Key::Back, [was = screen.text()](const Screen& s) { return s.text() != was && !s.lines().empty(); });
     } else if (screen.isManual()) {   // it stands still there: no key is held
       holdEnd();
       tap(Key::Back, [](const Screen& s) { return !s.isManual(); });
@@ -397,6 +404,8 @@ Result Robot::route(int route, bool check, bool wasOn) {
 }
 
 Result Robot::stopRoute() {
+  if (screen.isHome() && status().driving)   // what Start/Stop does to such a run is not known: there it switches the schedule
+    return fail(Result::Busy, "De robot rijdt een rit van zijn tijdpad. Er is niets ingedrukt: stop hem bij de robot zelf.", "The robot is driving a run of its schedule. Nothing was pressed: stop it at the robot itself.");
   if (!screen.isDriving()) return fail(Result::Busy, "De robot rijdt geen route. Er is niets ingedrukt.", "The robot is not driving a route. Nothing was pressed.");
   if (!tap(Key::StartStop, [](const Screen& s) { return !s.isDriving(); })) return fail(Result::Unexpected, "De robot rijdt nog na Stop.", "The robot still drives after Stop.");
   onStep(Step::Stop);

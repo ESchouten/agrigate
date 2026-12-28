@@ -77,11 +77,22 @@ data class Running(val what: String = "", val steps: List<String> = emptyList(),
 /** Of a machine that drives: its routes, and when it drives them by itself. */
 @Serializable
 data class Driving(
-  val schedule: Boolean? = null, val nextRun: String? = null, val nextRunAt: String? = null, val route: String? = null, val routes: List<Route> = emptyList(),
+  val schedule: Boolean? = null, val nextRun: String? = null, val nextRunAt: String? = null, val route: String? = null, val step: Int? = null, val routes: List<Route> = emptyList(),
 )
 
 /** [runs]: what it consists of on the machine ("1 2 3"), once that was read. */
 @Serializable data class Route(val id: String = "", val name: String? = null, val runs: String? = null)
+
+/** The machine's own routes, by their numbers. */
+@Serializable data class RouteSteps(val routes: List<OwnRoute> = emptyList(), val tag: String = "")
+@Serializable data class OwnRoute(val number: Int = 0, val steps: List<RouteStep> = emptyList())
+
+/** [kind]: water, followWall, alongWall, straight, corner, charger or other. In meters and degrees. */
+@Serializable
+data class RouteStep(
+  val type: String = "", val kind: String = "other", val side: String? = null, val distance: Double? = null, val untilBump: Boolean = false,
+  val angle: Double? = null, val radius: Double? = null, val wall: Double? = null, val gyro: Double? = null, val back: Double? = null,
+)
 
 /** An animal as a machine read her ([since]), or as the herd knows her (the lists, [at], [source]). */
 @Serializable
@@ -179,9 +190,19 @@ data class Bluetooth(val prefix: String = "", val ble: Ble = Ble(), val classic:
 data class Panel(
   val state: String = "closed", val screen: String? = null, val highlighted: String? = null,
   val language: String? = null, val keys: List<String> = emptyList(), val manual: Manual? = null, val charger: Charger? = null, val tag: String = "",
+  val display: Display? = null,
 ) {
   val open get() = state == "open"
 
+  /** As it is drawn, in the pixels of the robot's own display. */
+  @Serializable data class Display(
+    val width: Int = 128, val height: Int = 64, val texts: List<Text> = emptyList(), val inverted: List<Area> = emptyList(),
+    val frames: List<Area> = emptyList(), val pictures: List<Picture> = emptyList(),
+  ) {
+    @Serializable data class Text(val x: Int, val y: Int, val text: String)
+    @Serializable data class Area(val x: Int, val y: Int, val width: Int, val height: Int)
+    @Serializable data class Picture(val x: Int, val y: Int, val number: Int)
+  }
   @Serializable data class Manual(val left: Boolean? = null, val right: Boolean? = null, val forward: Boolean? = null)
   @Serializable data class Charger(val left: Boolean = false, val right: Boolean = false, val volt: Double? = null, val amp: Double? = null)
 }

@@ -55,6 +55,7 @@ class DemoFarmTest {
   @Test fun theSchedule() = same("home", "on", "schedule/off", "schedule/on")
   @Test fun aStopAndGoingOn() = same("driving", "off", "refresh", "routes/A/start", "routes/A/button", "answer/yes")
   @Test fun aStopAndTheEnd() = same("driving", "off", "stop", "answer/no")
+  @Test fun itsOwnRoutesWhileItDrives() = same("driving", "off", "routes/steps/read")
   @Test fun nothingToStop() = same("home", "on", "stop")
 
   @Test fun theFarm() = runBlocking {

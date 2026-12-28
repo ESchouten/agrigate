@@ -232,14 +232,7 @@ static void update() {
   screens::update(latest.release.version, kVersion);
   if (choice() != 2) return;
   screens::busy(tx::downloading);
-  switch (updates::install(latest.release, false)) {
-    case updates::Installed::Yes:
-      tell(tx::restarting, true);
-      ESP.restart();
-      return;
-    case updates::Installed::Forged: return tell(tx::notTrusted, false);
-    default: return tell(tx::updateFailed, false);
-  }
+  tell(updates::install(latest.release, false) == updates::Failed::Forged ? tx::notTrusted : tx::updateFailed, false);
 }
 
 // ---- all of them

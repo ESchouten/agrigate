@@ -30,9 +30,12 @@ import com.eschouten.agrigate.api.Machines
 import com.eschouten.agrigate.api.Milking
 import com.eschouten.agrigate.api.Panel
 import com.eschouten.agrigate.api.Place
+import com.eschouten.agrigate.api.OwnRoute
 import com.eschouten.agrigate.api.PregnancyCheck
 import com.eschouten.agrigate.api.Read
 import com.eschouten.agrigate.api.Route
+import com.eschouten.agrigate.api.RouteStep
+import com.eschouten.agrigate.api.RouteSteps
 import com.eschouten.agrigate.api.Running
 import com.eschouten.agrigate.api.Source
 import com.eschouten.agrigate.api.SourceLog
@@ -189,6 +192,8 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
           val what = parts.drop(2).joinToString("/")
           if (what == "panel" && method == "GET") {
             ok(news(tag, wait, { c.robot().panel() }) { it.tag })
+          } else if (what == "routes/steps" && method == "GET") {
+            ok(news(tag, wait, { c.robot().steps() }) { it.tag })
           } else if (method != "POST") {
             throw FarmError("notFound", "nothing at $method $path")
           } else {
@@ -257,7 +262,7 @@ private fun demoMilking(source: String, herd: List<Animal>): List<Machine> {
 /** A manure robot: its panel, as copied from a real one, and what the API has it do. */
 class DemoRobot(words: Map<String, String> = emptyMap()) {
   /** As it was the last time somebody was connected to it. */
-  data class Seen(val at: String? = null, val schedule: Boolean? = null, val screen: String = "", val runs: Boolean = false)
+  data class Seen(val at: String? = null, val schedule: Boolean? = null, val screen: String = "", val runs: Boolean = false, val steps: Boolean = false)
 
   private val english = (words["lang"] ?: tr.code) == "en"
   private val language = if (english) "en" else "nl"
@@ -267,6 +272,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
   private var mode = words["mode"] ?: "home"   // home, menu, main, safety, manual, charger, driving, question, abort
   private var resume = false                   // the schedule comes back on after the route, or driving by hand
   private var route = 0
+  private var drove = Clock.System.now()       // when it drove off
   private var item = 3
   private var left = false
   private var right = false
@@ -286,15 +292,21 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
     return Machine(
       c.machine, c.name.ifEmpty { "Discovery" }, MachineKind.ManureRobot, online = s.at != null, updated = s.at,
       state = when (s.screen) { "" -> MachineState.Unknown; "driving" -> MachineState.Working; "abort" -> MachineState.Assistance; else -> MachineState.Idle },
-      stateRaw = "WANDVOLG_DST".takeIf { s.screen == "driving" }, language = language.takeIf { s.at != null },
+      stateRaw = OWN[0].steps[step() - 1].type.takeIf { s.screen == "driving" }, language = language.takeIf { s.at != null },
       asks = "finishRoute".takeIf { s.screen == "abort" }, batteryVolt = 13.5.takeIf { s.at != null },
-      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual"), running = running.value, lastCommand = last, sources = listOf(KnownBy(c.id, c.machine.removePrefix("${c.id}."))),
+      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual", "steps"), running = running.value, lastCommand = last, sources = listOf(KnownBy(c.id, c.machine.removePrefix("${c.id}."))),
       driving = Driving(
-        s.schedule, "21:00".takeIf { s.at != null }, route = "1".takeIf { s.screen == "driving" },
+        s.schedule, "21:00".takeIf { s.at != null }, route = "1".takeIf { s.screen == "driving" }, step = step().takeIf { s.screen == "driving" },
         routes = ROUTES.zip(RUNS) { id, runs -> Route(id, names[id]?.ifEmpty { null }, if (s.runs) runs.filter(Char::isDigit).toList().joinToString(" ") else null) },
       ),
     )
   }
+
+  /** Of route 1: each takes as long. */
+  private fun step() = (1 + (Clock.System.now() - drove).inWholeMilliseconds / (24 * pause).coerceAtLeast(1)).coerceAtMost(OWN[0].steps.size.toLong()).toInt()
+
+  /** Its own routes, once they were read. */
+  fun steps(): RouteSteps = (if (seen.value.steps) OWN else emptyList()).let { RouteSteps(it, it.size.toString()) }
 
   private fun look() {
     val shows = if (mode == "home") schedule else if (mode == "driving" && resume) true else seen.value.schedule
@@ -360,6 +372,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
       what == "manual/off" -> if (!byHand()) emptyList() else if (resume) listOf("home", "scheduleOn") else listOf("home")
       parts[0] == "manual" -> (if (byHand()) emptyList() else (if (mode == "abort") listOf("answer", "menu") else menu) + "manual") + (if (parts[1] == "charger") listOf("charger") else emptyList())
       what == "routes/read" -> menu + back
+      what == "routes/steps/read" -> menu.dropLast(1) + "steps" + back
       parts[0] == "routes" -> menu + "select" + if (parts.last() == "check") back else listOf("start", "answer")
       else -> emptyList()
     }
@@ -401,10 +414,12 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
         if (mode == "charger") "charger" else "manualOn"
       }
       what == "routes/read" -> "read".also { seen.update { it.copy(runs = true) } }
+      what == "routes/steps/read" -> "read".also { seen.update { it.copy(steps = true) } }
       what.endsWith("/check") -> "checked"
       else -> {
         resume = schedule
         mode = "driving"
+        drove = Clock.System.now()
         "started"
       }
     }
@@ -428,7 +443,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
     val p = if (!open) Panel(if (running.value?.what in listOf("panel/open", "manual/on", "manual/charger")) "opening" else "closed", keys = KEYS) else Panel(
       "open", screen(), when (mode) { "menu" -> "${ROUTES[route]} ->  ${RUNS[route]}"; "main" -> main()[item]; else -> null }, language, KEYS,
       if (mode == "manual") Panel.Manual(left, right, forward) else null,
-      if (mode == "charger") Panel.Charger(chargerLeft, !chargerLeft, 13.5, 0.1) else null,
+      if (mode == "charger") Panel.Charger(chargerLeft, !chargerLeft, 13.5, 0.1) else null, display = display(),
     )
     return p.copy(tag = p.hashCode().toUInt().toString(16))
   }
@@ -447,6 +462,59 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
     "question" -> t("HANDM. ROUTE\nTijdpad na rijden\nroute aanzetten?\nJa Nee", "MANUAL ROUTE\nTimepath on after\ndriving route?\nYes No")
     "abort" -> t("ROUTE GESTOPT\nRoute stop gezet:\nroute afmaken?\nHAND\nJa Pauze Nee", "ROUTE STOPPED\nRoute stopped:\nfinish route?\nHAND\nYes Pause No")
     else -> t("ROUTE->TIJDPAD\nRoute  : 1\nRitnr  : 11\nActie  : WANDVOLG_DST", "ROUTE->TIMEPATH\nRoute  : 1\nRunnr  : 11\nAction : WANDVOLG_DST")
+  }
+
+  /** [screen] as a real one draws it: its title, its rows, and the keys at the bottom. */
+  private fun display(): Panel.Display {
+    val lines = screen().split('\n')
+    val texts = mutableListOf<Panel.Display.Text>()
+    val inverted = mutableListOf<Panel.Display.Area>()
+    val frames = mutableListOf<Panel.Display.Area>()
+    val pictures = mutableListOf<Panel.Display.Picture>()
+    fun title(text: String) = texts.add(Panel.Display.Text(maxOf(1, 64 - 3 * text.length), 3, text))
+    fun bottom(vararg names: String) = names.zip(if (names.size == 2) listOf(0, 85) else listOf(0, 42, 85)).forEach { (name, x) ->
+      frames += Panel.Display.Area(x, 51, 42, 12)
+      texts += Panel.Display.Text(x + 21 - 3 * name.length, 54, name)
+    }
+    if (mode != "main") frames += listOf(Panel.Display.Area(0, 0, 127, 12), Panel.Display.Area(0, 0, 127, 63))
+    when (mode) {
+      "home" -> {
+        texts += listOf(Panel.Display.Text(4, 3, lines[0].take(8)), Panel.Display.Text(if (schedule) 111 else 105, 3, lines[0].drop(9).trim()))
+        if (schedule) inverted += Panel.Display.Area(1, 1, 126, 11)
+        for ((i, line) in lines.drop(1).withIndex()) {
+          val value = line.substringAfter(": ").trim()
+          texts += listOf(Panel.Display.Text(4, 14 + 8 * i, line.take(if (i == 2) 7 else 8).trimEnd()), Panel.Display.Text((if (i == 2) 120 else 106) - 6 * value.length, 14 + 8 * i, value))
+        }
+        pictures += Panel.Display.Picture(123, 15, 70)
+      }
+      "main" -> {
+        texts += lines.mapIndexed { i, line -> Panel.Display.Text(6, 4 + 8 * i, line) }
+        inverted += Panel.Display.Area(0, 4 + 8 * item, 128, 8)
+      }
+      "menu" -> {
+        title(lines[0])
+        texts += lines.subList(1, 5).mapIndexed { i, line -> Panel.Display.Text(25, 16 + 8 * i, line) }
+        inverted += Panel.Display.Area(19, 16 + 8 * route, 90, 8)
+        pictures += Panel.Display.Picture(123, 15, 71)
+        bottom("Reset", "Save", ">")
+      }
+      "manual", "charger" -> {
+        title(lines[0])
+        if (mode == "charger") texts += lines.subList(1, 3).mapIndexed { i, line -> Panel.Display.Text(4, 28 + 8 * i, line) }
+        pictures += listOf(Panel.Display.Picture(49, 16, 13), Panel.Display.Picture(123, 15, if (mode == "manual") 72 else 73))
+        if (mode == "manual") pictures += Panel.Display.Picture(58, 53, if (forward) 16 else 15)
+        if (if (mode == "manual") left else chargerLeft) inverted += Panel.Display.Area(1, 52, 41, 11)
+        if (if (mode == "manual") right else !chargerLeft) inverted += Panel.Display.Area(86, 52, 41, 11)
+        bottom("L", "R")
+      }
+      else -> {
+        title(lines[0])
+        val asks = mode != "driving"
+        texts += (if (asks) lines.drop(1).dropLast(1) else lines.drop(1)).filter { it != "HAND" }.mapIndexed { i, line -> Panel.Display.Text(4, 14 + 8 * i, line) }
+        if (asks) bottom(*lines.last().split(' ').toTypedArray())
+      }
+    }
+    return Panel.Display(texts = texts, inverted = inverted, frames = frames, pictures = pictures)
   }
 
   private fun key(key: String, how: String?): String {
@@ -488,6 +556,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
       "question" -> if (key == "soft1" || key == "soft3") {
         resume = key == "soft1"
         mode = "driving"
+        drove = Clock.System.now()
       }
       "driving" -> if (key == "startStop") mode = "abort"
       "abort" -> if (key == "soft1") mode = "driving" else if (key == "soft3") ended()
@@ -495,8 +564,21 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
     return if (how == null) "pressed" else "down"
   }
 
-  private companion object {
-    val RUNS = listOf("1  -  -", "2  3  -", "1  2  3", "4  -  -")
-    val KEYS = listOf("soft1", "soft2", "soft3", "up", "startStop", "back", "down", "prog", "enter")
+  companion object {
+    private val RUNS = listOf("1  -  -", "2  3  -", "1  2  3", "4  -  -")
+
+    /** Its routes step by step, in a barn that is made up: two alleys of 32 m with a passage. */
+    private val WATER = RouteStep("WATERVULLEN", "water", "left", 0.0, back = 0.5)
+    private val HOME = RouteStep("LADER_DRIVE", "charger")
+    private fun follow(side: String, meters: Double, bump: Boolean = false) = RouteStep(if (bump) "WANDVOLG_END" else "WANDVOLG_DST", "followWall", side, meters, bump)
+    private fun straight(meters: Double) = RouteStep("RECHTUIT_DST", "straight", distance = meters, gyro = 0.0)
+    private fun corner(degrees: Double) = RouteStep("HOEK", "corner", angle = degrees, radius = 0.0)
+    val OWN = listOf(
+      OwnRoute(1, listOf(WATER, follow("left", 32.0, bump = true), corner(90.0), follow("left", 8.0, bump = true), corner(90.0), follow("left", 31.5), corner(90.0), straight(8.0), corner(90.0), HOME)),
+      OwnRoute(2, listOf(WATER, corner(45.0), straight(1.7), corner(-45.0), RouteStep("ULTRA_L_DST", "alongWall", "left", 28.0, wall = 1.65), corner(90.0), straight(1.2), corner(90.0), follow("left", 28.7), corner(90.0), straight(2.4), corner(90.0), HOME)),
+      OwnRoute(3, listOf(WATER, follow("left", 14.0), corner(90.0), straight(5.6), corner(90.0), follow("right", 13.5), corner(90.0), straight(5.6), corner(90.0), HOME)),
+      OwnRoute(4, listOf(WATER, follow("left", 6.0), corner(180.0), straight(5.5), corner(180.0), HOME)),
+    )
+    private val KEYS = listOf("soft1", "soft2", "soft3", "up", "startStop", "back", "down", "prog", "enter")
   }
 }

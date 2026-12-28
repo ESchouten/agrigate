@@ -14,7 +14,7 @@ enum class Tone { Ok, Warn, Idle, Error, Brand, Neutral }
 enum class Glyph {
   Check, Stop, Science, BluetoothOff, BluetoothSearching, Bluetooth, Lock, Pending, Visibility, Error,
   Schedule, Shield, Touch, Robot, Add, Widgets, Translate, Logbook, Restart, Badge, Delete, Dialpad,
-  Phone, Computer, Server, Play, Refresh, Forward, Backward, Settings, Search, Animal, Milk, Gate, Alarm, Close, Share,
+  Map, Phone, Computer, Server, Play, Refresh, Forward, Backward, Settings, Search, Animal, Milk, Gate, Alarm, Close, Share,
 }
 
 /** A button. */
@@ -41,7 +41,11 @@ data class Page(
   val buttons: List<Action> = emptyList(),
   /** Pulled down. */
   val refresh: Refresh? = null,
+  val scroll: Scroll? = null,
 )
+
+/** To the block [to], counted from 0, as a tap asked for that: again with every other [id]. */
+data class Scroll(val to: Int, val id: Int)
 
 data class Refresh(val busy: Boolean, val start: () -> Unit)
 
@@ -107,6 +111,9 @@ data class Underway(val headline: String, val value: Float, val done: List<Strin
 data class Radar(val scanning: Boolean, val headline: String) : Block
 
 data class Press(val action: Action) : Block
+
+/** [says]: what it shows, for who cannot see it. */
+data class Drawn(val drawing: Drawing, val says: String, val testId: String) : Block
 
 /** A QR code: its rows of dark modules. */
 data class Qr(val rows: List<BooleanArray>) : Block

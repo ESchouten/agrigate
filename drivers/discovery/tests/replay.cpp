@@ -1,5 +1,6 @@
 // Gives the records of a real robot's screen (captures/*.txt) to the driver's Screen, and prints what it
 // recognises after each block. Run by test_core.py, or by hand: replay < captures/<file>.txt
+// With "display": what is on the display then, a line for each text, inverted area, frame and picture.
 #include <cstdio>
 #include <iostream>
 #include <sstream>
@@ -22,7 +23,16 @@ static void report(const Screen& s, const std::string& block) {
   printf("\n");
 }
 
-int main() {
+static void draw(const Screen& s, const std::string& block) {
+  const Display d = s.display();
+  printf("== %s\n", block.c_str());
+  for (const auto& t : d.texts) printf("text %d %d %s\n", t.y, t.x, t.text.c_str());
+  for (const auto& a : d.inverted) printf("inverted %d %d %d %d\n", a.y, a.x, a.h, a.w);
+  for (const auto& a : d.frames) printf("frame %d %d %d %d\n", a.y, a.x, a.h, a.w);
+  for (const auto& p : d.pictures) printf("picture %d %d %d\n", p.y, p.x, p.number);
+}
+
+int main(int argc, char**) {
   Screen s;
   std::string line, block;
   int capture = 0;
@@ -41,6 +51,7 @@ int main() {
       for (int i = 0; i < 8; i++) d[i] = (uint8_t)std::stoi(hex.substr(2 * i, 2), nullptr, 16);
       s.feed(d);
     }
-    report(s, block);
+    if (argc > 1) draw(s, block);
+    else report(s, block);
   }
 }
