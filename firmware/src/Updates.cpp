@@ -132,14 +132,14 @@ Latest latest() {
   return {signedByUs(m) ? Is::Newer : Is::Forged, m};
 }
 
-Installed install(const Manifest& m, bool quietly) {
+Failed install(const Manifest& m, bool quietly) {
   quiet = quietly;
   pressed = false;
   const network::Alone alone;
   sayMemory("update");
   WiFiClientSecure c;
   long size = -1, done = 0, shown = -1;
-  if (!online() || !get(c, kReleases + m.file, size) || (size >= 0 && size != m.size) || !Update.begin((size_t)m.size)) return pressed ? Installed::Stopped : Installed::No;
+  if (!online() || !get(c, kReleases + m.file, size) || (size >= 0 && size != m.size) || !Update.begin((size_t)m.size)) return pressed ? Failed::Stopped : Failed::Broken;
   mbedtls_sha256_context sum;
   mbedtls_sha256_init(&sum);
   mbedtls_sha256_starts(&sum, 0);
@@ -160,10 +160,11 @@ Installed install(const Manifest& m, bool quietly) {
   const bool right = agrigate::hex({(const char*)hash, sizeof hash}) == m.sha256;
   if (done != m.size || !right || !Update.end(true)) {
     Update.abort();
-    return pressed ? Installed::Stopped : done == m.size && !right ? Installed::Forged : Installed::No;
+    return pressed ? Failed::Stopped : done == m.size && !right ? Failed::Forged : Failed::Broken;
   }
   configure([&m](Config& c) { c.updated = m.version; });
-  return Installed::Yes;
+  ESP.restart();   // at once: Bluetooth and the robot's logic would only be started to be cut off
+  return Failed::Broken;
 }
 
 bool tick() {
@@ -174,11 +175,12 @@ bool tick() {
   last = millis();
   quiet = true;
   pressed = false;
+  const network::Alone alone;   // for both at once: in between, the robot would be read again
   const Latest found = latest();
   say("update: %s", pressed ? "stopped by a button" : found.is == Is::Unknown ? "no answer" : (found.release.version + (found.is == Is::Newer ? ", installing" : ", not needed")).c_str());
   if (found.is == Is::Newer && !pressed) {
     screens::busy(tx::newVersion + " " + found.release.version + " " + tx::autoUpdating, true);
-    if (install(found.release, true) == Installed::Yes) ESP.restart();
+    install(found.release, true);
   }
   quiet = false;
   return std::exchange(pressed, false);

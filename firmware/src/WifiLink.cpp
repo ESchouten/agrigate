@@ -57,6 +57,7 @@ static void serve(bool on) {
   }
   failed.reset();
   if (MDNS.begin(name().c_str())) MDNS.addService("http", "tcp", 80);
+  else say("no room for its name on the network");
   say("API: http://%s/api", WiFi.localIP().toString().c_str());
   sayMemory("wifi");
 }
@@ -164,7 +165,10 @@ int wps(bool (*stop)(), std::string& name, std::string& password) {
   return 1;
 }
 
+static int alone = 0;
+
 Alone::Alone() {
+  if (alone++) return;
   robot::off();
   std::lock_guard<std::recursive_mutex> lock(mutex);
   serve(false);
@@ -172,6 +176,7 @@ Alone::Alone() {
 }
 
 Alone::~Alone() {
+  if (--alone) return;
   off();   // Bluetooth starts before the wifi: next to it there is no room for that
   bt::start();
   robot::on();

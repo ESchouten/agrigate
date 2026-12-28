@@ -1,7 +1,7 @@
 """The M5Stack buttons as a whole, on a computer: the firmware with a simulated robot in the air
 (firmware/test_host/m5.py). A finger on the buttons, an eye on the screen, and an app on its wifi.
 Run: python3 tests/test_buttons.py [part of a test's name] [--pictures FOLDER]"""
-import argparse, concurrent.futures, http.server, json, os, sys, tempfile, threading, time, traceback, urllib.error, urllib.request
+import argparse, concurrent.futures, contextlib, http.server, json, os, sys, tempfile, threading, time, traceback, urllib.error, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, *p) for p in (("firmware", "test_host"), ("api",), ("python",))]
@@ -574,15 +574,13 @@ sig=3045022100c44c6925bc2a56f63082a315bfa2a536ef20c18484d2b96429c0a4a8fe49985e02
 
 class Releases(http.server.BaseHTTPRequestHandler):
     """In the place of GitHub, that sends a download on to another server first."""
-    files = {}
-
     def do_GET(self):
         name = self.path.rsplit("/", 1)[-1]
         if not self.path.startswith("/files/"):
             self.send_response(302)
             self.send_header("Location", "https://elsewhere/files/" + name)
             return self.end_headers()
-        body = self.files.get(name)
+        body = self.server.files.get(name)
         self.send_response(200 if body else 404)
         self.send_header("Content-Length", str(len(body or b"")))
         self.end_headers()
@@ -592,33 +590,55 @@ class Releases(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def test_updates():
-    size = int(next(line for line in RELEASE.splitlines() if line.startswith("size=")).partition("=")[2])
-    name = next(line for line in RELEASE.splitlines() if line.startswith("file=")).partition("=")[2]
+SIZE = int(next(line for line in RELEASE.splitlines() if line.startswith("size=")).partition("=")[2])
+NAME = next(line for line in RELEASE.splitlines() if line.startswith("file=")).partition("=")[2]
+
+
+@contextlib.contextmanager
+def with_releases(files):
+    """Buttons that find those of [files]."""
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Releases)
+    server.files = files
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with on_wifi(env={"M5_RELEASES": "127.0.0.1:%d" % server.server_port}) as m:
+        yield m
+
+
+def test_updates():
+    files = {}
+    with with_releases(files) as m:
         ready(m)
 
         def update(down=0):
             choose(m, "Instellingen", "Versie dev", down=down)
 
-        Releases.files = {}
         m.hold(RIGHT)
         update(5)
         m.shows("Geen antwoord")
         m.press(LEFT)
-        Releases.files = {"update.ini": RELEASE.replace("version=1.6.245", "version=1.6.246").encode()}
+        files["update.ini"] = RELEASE.replace("version=1.6.245", "version=1.6.246").encode()
         update()
         m.shows("Update niet vertrouwd")
         m.press(LEFT)
-        Releases.files = {"update.ini": RELEASE.encode(), name: b"x" * size}
+        files.update({"update.ini": RELEASE.encode(), NAME: b"x" * SIZE})
         update()
         m.shows("Nieuwe versie 1.6.245", "Updaten")   # signed by us, but the file is another one
         m.press(RIGHT)
         m.shows("Update niet vertrouwd")
         m.press(LEFT)
         until(lambda: api(m, "GET", "/api")[0] == 200)   # and everything is on again
+
+
+def test_an_update_by_itself():
+    with with_releases({"update.ini": RELEASE.encode(), NAME: b"x" * SIZE}) as m:
+        ready(m)
+        until(lambda: not m.barn.line and api(m, "GET", "/api")[0] == 200)
+        before = m.barn.connections
+        m.tell("later 120")   # nobody was at the buttons for so long
+        m.shows("Nieuwe versie 1.6.245", "wordt geïnstalleerd")
+        until(lambda: "downloaded" in open(m.log.name).read())
+        assert m.barn.connections == before   # Bluetooth stays off all the while: stopping it is asking for a crash
+        until(lambda: m.barn.connections > before and api(m, "GET", "/api")[0] == 200)
 
 
 def test_after_an_update():

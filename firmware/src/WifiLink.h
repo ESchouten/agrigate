@@ -33,7 +33,8 @@ bool join(const std::string& name, const std::string& password);
 int wps(bool (*stop)(), std::string& name, std::string& password);
 
 /** As long as one of these is there the device does nothing else: the robot is let go, the API is off, and
- *  Bluetooth's memory is free. For wifi searches and https: with the screen they do not fit next to it. */
+ *  Bluetooth's memory is free. For wifi searches and https: with the screen they do not fit next to it. Within
+ *  another one it changes nothing. */
 struct Alone {
   Alone();
   ~Alone();

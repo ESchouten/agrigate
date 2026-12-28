@@ -170,7 +170,6 @@ inline constexpr Text downloading{"Downloaden...", "Downloading..."};
 inline constexpr Text noUpdateInfo{"Geen antwoord\nDe updates zijn nu niet te bereiken. Probeer het later nog eens.", "No answer\nThe updates cannot be reached right now. Please try again later."};
 inline constexpr Text updateFailed{"Update mislukt\nDe huidige versie blijft staan.", "Update failed\nThe current version stays."};
 inline constexpr Text notTrusted{"Update niet vertrouwd\nDe handtekening klopt niet. Er is niets veranderd.", "Update not trusted\nThe signature does not match. Nothing changed."};
-inline constexpr Text restarting{"Klaar. De knop start opnieuw.", "Done. The button restarts."};
 inline constexpr Text autoUpdating{"wordt geïnstalleerd", "is being installed"};
 inline constexpr Text updatedTo{"Bijgewerkt naar versie", "Updated to version"};
 
