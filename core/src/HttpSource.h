@@ -14,6 +14,10 @@
 
 namespace agrigate {
 
+/** The server at [address] ("192.168.1.10", "http://farm:81/t4c/"): scheme://host:port, and what stands before every
+ *  path. [port]: for an address without one. */
+std::string serverAt(const std::string& address, int port);
+
 class HttpSource : public Source {
  public:
   HttpSource(const Driver& driver, const Settings& settings);
@@ -62,7 +66,7 @@ class HttpSource : public Source {
   void proceed();
   Json headersJson() const;
 
-  std::string base_;   // scheme://host:port, and what stands before every path
+  const std::string base_;   // serverAt()
   std::deque<Request> queue_;
   std::function<void()> read_;   // the read that runs, again after a new login
   std::string leftOut_;

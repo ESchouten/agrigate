@@ -34,6 +34,7 @@ extends:
 | HTTP, with the herd in the ICAR ADE standard | `IcarSource` ([core/src/IcarSource.h](../core/src/IcarSource.h)) | `login()`, and what the server has of its own. When that is nothing, the [`icar`](../drivers/icar/API.md) driver reads it already |
 | a line on which it tells by itself (UDP, USB traffic) | `LineSource` ([core/src/Source.h](../core/src/Source.h)) | `line()`: what to open; `incoming()`: what a message means; `tick()`: what to send now, if anything |
 | a file a program on the computer keeps | `FileSource` | `read()`: the whole file |
+| HTTP, but not in JSON | `Source` itself | `start()`, `question()` and `answered()`: [delpro](../drivers/delpro) (SOAP) |
 | a service on the internet, that is asked little and lets in only after a login of several steps | `Source` itself | `start()`, `question()` and `answered()`, with a pace of its own: [crv](../drivers/crv) |
 | a machine that is only spoken to when there is something to say (a robot over Bluetooth) | `Source` itself | `line()` while there is something to say, `command()`: see [Machines that take commands](#machines-that-take-commands) |
 

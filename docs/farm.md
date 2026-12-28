@@ -149,6 +149,7 @@ WantedBy=multi-user.target
 | [`t4c`](../drivers/t4c/API.md) | A Lely T4C server | The farm's licence key as the `password` without a `user`, or a user of the server |
 | [`astronaut`](../drivers/astronaut/API.md) | A Lely Astronaut A4 itself: which cow is in it, as it happens (experimental) | Its address on the robot network |
 | [`fullsense`](../drivers/fullsense/API.md) | A Fullwood FULLSENSE server | A user of its own there, made once with `agrigate setup`; an ordinary user of the program has the robots, not the herd |
+| [`delpro`](../drivers/delpro/API.md) | A DeLaval DelPro FarmManager server: its VMS robots, which cow is in them, the herd (experimental) | Its address on the farm network; no login |
 | [`vc3`](../drivers/vc3/API.md) | A GEA selection gate: which cow passes, as it happens (experimental) | DairyPlan C21's own computer, as an administrator; no address |
 | [`dairyplan`](../drivers/dairyplan/API.md) | The herd in GEA DairyPlan C21 (experimental) | DairyPlan's own computer, as an administrator; no address |
 | [`crv`](../drivers/crv/API.md) | The herd at CRV: inseminations, pregnancy, heats, calvings (experimental) | The `user` and `password` of CRV; no address |

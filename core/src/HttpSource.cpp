@@ -10,14 +10,17 @@ constexpr int kTimeoutMs = 15000;
 
 }  // namespace
 
-HttpSource::HttpSource(const Driver& d, const Settings& s) : Source(d, s) {
-  base_ = s.address.find("://") == std::string::npos ? "http://" + s.address : s.address;
-  while (!base_.empty() && base_.back() == '/') base_.pop_back();
-  for (size_t space; (space = base_.find(' ')) != std::string::npos;) base_.replace(space, 1, "%20");
-  const size_t host = base_.find("://") + 3, end = std::min(base_.find('/', host), base_.size());
-  const size_t v6 = base_.find(']', host), port = base_.find(':', v6 < end ? v6 : host);
-  if (d.port && port >= end) base_.insert(end, ":" + std::to_string(d.port));   // 0: the scheme's own
+std::string serverAt(const std::string& address, int port) {
+  std::string base = address.find("://") == std::string::npos ? "http://" + address : address;
+  while (!base.empty() && base.back() == '/') base.pop_back();
+  for (size_t space; (space = base.find(' ')) != std::string::npos;) base.replace(space, 1, "%20");
+  const size_t host = base.find("://") + 3, end = std::min(base.find('/', host), base.size());
+  const size_t v6 = base.find(']', host), given = base.find(':', v6 < end ? v6 : host);
+  if (port && given >= end) base.insert(end, ":" + std::to_string(port));   // 0: the scheme's own
+  return base;
 }
+
+HttpSource::HttpSource(const Driver& d, const Settings& s) : Source(d, s), base_(serverAt(s.address, d.port)) {}
 
 void HttpSource::start(What w) {
   read_ = [this, w] {
