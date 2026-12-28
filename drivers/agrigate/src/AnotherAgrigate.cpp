@@ -18,7 +18,7 @@ constexpr int64_t kStepsMs = 3000;   // between looks for the next steps of a ro
 
 class AnotherAgrigate : public HttpSource {
  public:
-  AnotherAgrigate(const Driver& d, const Settings& s) : HttpSource(d, s), routes_(Json::parse(s.memory)["steps"]) {
+  AnotherAgrigate(const Driver& d, const Settings& s) : HttpSource(d, s), routes_(Json::parse(s.memory)["steps"], Json::parse(s.memory)["took"]) {
     device_ = !routes_.all().items().empty();   // it was, the last time
   }
 
@@ -82,7 +82,7 @@ class AnotherAgrigate : public HttpSource {
     std::vector<Place> here;
     alone_ = answer["machines"].items().size() == 1;
     for (const Json& m : answer["machines"].items()) {
-      machines.push_back(called(machine(m)));
+      machines.push_back(followed(called(machine(m))));
       if (!m["identifies"].isTrue()) continue;
       Place p;
       p.id = machines.back().id;
@@ -175,11 +175,20 @@ class AnotherAgrigate : public HttpSource {
       const Json& parts = answer["routes"];
       if (status == 200) passed_ = answer["tag"].str();
       for (const Json& part : parts.items())
-        if (routes_.take(part)) keep(Json::object({{"steps", routes_.all()}}));
+        if (routes_.take(part)) remember();
       nextSteps_ = parts.items().empty() ? now + kStepsMs : now;
       takes_ = reads || !parts.items().empty();   // what was read last comes after it
     });
   }
+
+  /** Its robot, with what the buttons do not know of the step that it is at. */
+  Machine followed(Machine m) {
+    if (!device_ || !alone_ || !m.driving) return m;
+    routes_.follow(*m.driving);
+    if (!m.driving->stepSince && routes_.learned()) remember();   // once for a run or a connection: these are kept as a whole
+    return m;
+  }
+  void remember() { keep(Json::object({{"steps", routes_.all()}, {"took", routes_.took()}})); }
 
   void showRoutes() {
     if (watchers_.empty()) return;
@@ -211,7 +220,7 @@ class AnotherAgrigate : public HttpSource {
       if (!handOn(*c, status, body)) return;
       const Json& after = c->answer["machine"];
       for (Machine& m : machines)
-        if (m.id == after["id"].str()) m = called(machine(after));
+        if (m.id == after["id"].str()) m = followed(called(machine(after)));
       if (!isKey(*c)) told_++;
     });
   }

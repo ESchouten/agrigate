@@ -77,7 +77,8 @@ data class Running(val what: String = "", val steps: List<String> = emptyList(),
 /** Of a machine that drives: its routes, and when it drives them by itself. */
 @Serializable
 data class Driving(
-  val schedule: Boolean? = null, val nextRun: String? = null, val nextRunAt: String? = null, val route: String? = null, val step: Int? = null, val routes: List<Route> = emptyList(),
+  val schedule: Boolean? = null, val nextRun: String? = null, val nextRunAt: String? = null, val route: String? = null, val step: Int? = null,
+  val stepSince: String? = null, val stepTakes: Double? = null, val routes: List<Route> = emptyList(),
 )
 
 /** [runs]: what it consists of on the machine ("1 2 3"), once that was read. */

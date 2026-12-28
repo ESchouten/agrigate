@@ -316,7 +316,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
       asks = "finishRoute".takeIf { s.screen == "abort" }, batteryVolt = 13.5.takeIf { s.at != null },
       can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual", "steps", "runs"), running = running.value, lastCommand = last, sources = listOf(KnownBy(c.id, c.machine.removePrefix("${c.id}."))),
       driving = Driving(
-        s.schedule, "21:00".takeIf { s.at != null }, route = "1".takeIf { s.screen == "driving" }, step = step().takeIf { s.screen == "driving" },
+        s.schedule, "21:00".takeIf { s.at != null }, route = "1".takeIf { s.screen == "driving" }, step = step().takeIf { s.screen == "driving" }, stepTakes = (24 * pause / 1000.0).takeIf { s.screen == "driving" },
         routes = ROUTES.zip(RUNS) { id, runs -> Route(id, names[id]?.ifEmpty { null }, if (s.runs) runs.filter(Char::isDigit).toList().joinToString(" ") else null) },
       ),
     )

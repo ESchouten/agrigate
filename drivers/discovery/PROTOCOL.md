@@ -185,8 +185,9 @@ Text is opaque: every letter fills its 6×8 cell, bright on dark, or dark on bri
 robot sends the field that is being changed again with the other `inv`, so the row stays selected around it (`B ->
 [2] 3 -`): the selection of a row is therefore what is inverted in its pixels, not whether an op 37 was sent for it.
 `Screen::display()` keeps the screen that way; the API gives it as `display` of the panel. Texts are Latin-1, the
-API's UTF-8. A picture whose number the apps do not know is shown as a box with that number: those of the corners
-(page `1-4 Hoek -->`) are still to be read at a robot.
+API's UTF-8. A picture whose number the apps do not know is shown as a box with that number. Those of the corners
+(page `1-4 Hoek -->`), of the robot and the battery at the charger (`HANDM. LADER`) and of the wheel that turns while it
+calibrates its gyroscope are still to be read at a robot: until then the apps draw them by the page they are on.
 
 A text lies in an area when `x ≤ tx < x+w` and `y−2 ≤ ty < y+h`.
 
@@ -279,4 +280,10 @@ they are not, a step is `other` or a corner. The page of a step that takes in wa
 
 `Actienr` is the number of the step in this list, on the driving screen and on the home screen.
 
-To check at the robot: the editor in another language, a step that takes in water, and the numbers of the pictures of the corners.
+The robot does not tell where it is within a step. `core/src/OwnRoutes` remembers how long each one took, of those that it
+was seen to begin and to end while somebody was connected (`stepTakes`): the mean, in which a time counts for a third at
+least, and one for twice the usual at most, as a cow may have been in its way. Before a step was seen it goes by how far
+the step goes, at the speed that the robot had on this route. A route that is read again and has other steps begins anew.
+
+To check at the robot: the editor in another language, a step that takes in water, the numbers of the pictures of
+the corners, the charger and the wheel, and that the number of its runs begins at 1 when it is switched on (the note "began anew").

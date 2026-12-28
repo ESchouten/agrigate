@@ -113,7 +113,7 @@ Json json(const Alarm& a) {
 Json json(const Milking& m) { return Json::object({{"kg", m.kg}, {"count", m.count}, {"failed", m.failed}}); }
 
 Json json(const Driving& d) {
-  return Json::object({{"schedule", d.schedule ? Json(*d.schedule) : Json()}, {"nextRun", known(d.nextRun)}, {"nextRunAt", timeJson(d.nextRunAt)}, {"route", known(d.route)}, {"step", d.step ? Json(d.step) : Json()},
+  return Json::object({{"schedule", d.schedule ? Json(*d.schedule) : Json()}, {"nextRun", known(d.nextRun)}, {"nextRunAt", timeJson(d.nextRunAt)}, {"route", known(d.route)}, {"step", d.step ? Json(d.step) : Json()}, {"stepSince", timeJson(d.stepSince)}, {"stepTakes", d.stepTakes},
                        {"routes", list(d.routes, [](const Route& r) { return Json::object({{"id", r.id}, {"name", known(r.name)}, {"runs", known(r.runs)}}); })}});
 }
 
@@ -182,6 +182,8 @@ Machine machine(const Json& j) {
     d.nextRunAt = timeMs(k["nextRunAt"].str());
     d.route = k["route"].str();
     d.step = (int)k["step"].num(0);
+    d.stepSince = timeMs(k["stepSince"].str());
+    d.stepTakes = k["stepTakes"].number();
     for (const Json& r : k["routes"].items()) d.routes.push_back({r["id"].str(), r["name"].str(), r["runs"].str()});
   }
   for (const Json& word : j["can"].items()) m.can.push_back(word.str());

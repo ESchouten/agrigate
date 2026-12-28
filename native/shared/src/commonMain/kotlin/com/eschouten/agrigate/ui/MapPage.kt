@@ -1,11 +1,14 @@
 // The map of the barn (Barn.kt), with where the robot is on it. The robot tells its route and the step it is at while
-// somebody is connected to its panel; where it is within that step goes by the time it took so far.
+// somebody is connected to its panel; where it is within that step goes by the time it took so far, of what that step
+// takes: the core remembers that of the times before (core/src/OwnRoutes.h).
 package com.eschouten.agrigate.ui
 
 import com.eschouten.agrigate.api.FarmError
+import com.eschouten.agrigate.api.Driving
 import com.eschouten.agrigate.api.Machine
 import com.eschouten.agrigate.api.OwnRoute
 import com.eschouten.agrigate.api.RouteStep
+import com.eschouten.agrigate.api.moment
 import com.eschouten.agrigate.api.routeSteps
 import com.eschouten.agrigate.app.FarmState
 import com.eschouten.agrigate.texts.tr
@@ -22,17 +25,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** [shown]: the route that was chosen. [looks]: how often the map was asked for. [took]: how long steps took before, in milliseconds. */
+/** [shown]: the route that was chosen. [looks]: how often the map was asked for. */
 internal data class MapState(
   val ref: String, val routes: List<OwnRoute>? = null, val barn: Barn? = null, val shown: Int? = null, val looks: Int = 0, val at: At? = null,
-  val took: Map<Pair<Int, Int>, Long> = emptyMap(), val tick: Int = 0,
+  val tick: Int = 0,
 ) {
-  /** The step the robot is at, [since] then; [whole]: it was seen to begin. */
-  data class At(val route: Int, val step: Int, val since: Long, val whole: Boolean)
+  /** The step the robot is at, [since] then. [takes]: so many seconds, as far as that is known. */
+  data class At(val route: Int, val step: Int, val since: Long, val takes: Double?)
 }
 
 private const val SPEED = 0.2        // meters and
-private const val TURN = 20.0        // degrees in a second, until it is known how long a step takes
+private const val TURN = 20.0        // degrees in a second, when nobody knows how long a step takes
+private const val LONGEST_MS = 900_000L
 private const val STEPS_READ = "routes/steps/read"
 
 private fun Shell.maps(change: (MapState) -> MapState) = ui.update { it.copy(map = it.map?.let(change)) }
@@ -60,16 +64,16 @@ internal fun Shell.followMap(ref: String): Job = scope.launch {
     val driving = app.state.value.machine(ref)?.driving?.takeIf { following(ui.value, ref) }
     val route = driving?.route?.trim()?.toIntOrNull()
     val step = driving?.step
-    if (route != null && step != null) maps { it.moved(route, step, now()) }
+    if (route != null && step != null) maps { it.moved(route, step, driving, now()) }
     else if (ui.value.map?.at != null) maps { it.copy(at = null) }
   }
 }
 
-private fun MapState.moved(route: Int, step: Int, now: Long): MapState {
+private fun MapState.moved(route: Int, step: Int, driving: Driving, now: Long): MapState {
   if (at?.route == route && at.step == step) return copy(tick = tick + 1)
-  val next = at?.route == route && at.step + 1 == step
-  val took = if (next && at.whole) took + ((route to at.step) to (now - at.since)) else took
-  return copy(at = MapState.At(route, step, now, next), took = took, shown = if (at?.route != route && barn?.way(route) != null) route else shown)
+  val next = at?.route == route && at.step + 1 == step   // begun just now; else maybe long before the map was opened
+  val since = moment(driving.stepSince)?.takeIf { !next && it in now - LONGEST_MS..now } ?: now
+  return copy(at = MapState.At(route, step, since, driving.stepTakes), shown = if (at?.route != route && barn?.way(route) != null) route else shown)
 }
 
 internal fun Shell.mapPage(s: FarmState, u: Ui, m: Machine, ref: String, now: Long): Page {
@@ -102,7 +106,7 @@ internal fun Shell.mapPage(s: FarmState, u: Ui, m: Machine, ref: String, now: Lo
       top = size
       u.panel?.takeIf { it.ref == ref }?.error?.let { add(Note(Glyph.BluetoothOff, it, Tone.Error)) }
       val here = if (!live) null else if (state.at == null) Spot(0.0, 0.0, 0.0).takeIf { m.driving?.route == null } else at?.takeIf { barn.way(it.second.route)!!.known || it.second.route == way.number }
-        ?.let { (stretch, a) -> stretch.at(((now - a.since).toDouble() / state.lasts(stretch, a)).coerceIn(0.0, 1.0)) }
+        ?.let { (stretch, a) -> stretch.at(((now - a.since).toDouble() / a.lasts(stretch)).coerceIn(0.0, 1.0)) }
       if (live) add(Note(Glyph.Robot, state.says(at), if (state.at == null) Tone.Neutral else Tone.Ok, testId = "map-status"))
       add(Drawn(barn.drawing(way, here, state.at?.takeIf { it.route == way.number }?.step), tr.mapOf(way.number), "map-drawing"))
       add(Note(Glyph.Visibility, listOfNotNull(tr.mapInfo, when (way.lies) { Lies.Back -> tr.mapFromEnd; Lies.Unknown -> tr.mapNowhere; else -> null }).joinToString(" ")))
@@ -118,8 +122,9 @@ internal fun Shell.mapPage(s: FarmState, u: Ui, m: Machine, ref: String, now: Lo
   )
 }
 
-private fun MapState.lasts(s: Stretch, a: MapState.At): Long =
-  took[a.route to a.step] ?: (1000 * max(1.5, s.length / SPEED + if (s.step.kind == "corner") abs(s.step.angle ?: 0.0) / TURN else 0.0)).toLong()
+/** In milliseconds. */
+private fun MapState.At.lasts(s: Stretch): Double =
+  1000 * (takes?.takeIf { it > 0 } ?: max(1.5, s.length / SPEED + if (s.step.kind == "corner") abs(s.step.angle ?: 0.0) / TURN else 0.0))
 
 private fun MapState.says(at: Pair<Stretch, MapState.At>?): String = when {
   this.at == null -> tr.mapIdle

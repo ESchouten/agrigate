@@ -4,16 +4,20 @@
 package com.eschouten.agrigate.ui
 
 import com.eschouten.agrigate.api.Panel
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private const val CELL = 6f
 private const val LINE = 8f
 
-internal fun drawing(d: Panel.Display): Drawing {
+/** [charger]: it is on the page for driving onto that. */
+internal fun drawing(d: Panel.Display, charger: Panel.Charger? = null): Drawing {
   val shapes = mutableListOf<Shape>()
   for (a in d.inverted) shapes += Filled(box(a.x.toFloat(), a.y.toFloat(), a.width.toFloat(), a.height.toFloat()), Ink.Selected)
   for (a in d.frames) shapes += Stripe(box(a.x + 0.5f, a.y + 0.5f, a.width.toFloat(), a.height.toFloat()).let { it + it.first() }, 0.5f, Ink.Faint)
-  val corners = corners(d)
-  for (p in d.pictures) shapes += corners[p] ?: picture(p)
+  val placed = corners(d) + wheel(d) + onto(d, charger)
+  for (p in d.pictures) shapes += placed[p] ?: picture(p)
   for (t in d.texts) shapes += letters(t)
   return Drawing(d.width.toFloat(), d.height.toFloat(), shapes, Ink.Ground)
 }
@@ -44,6 +48,8 @@ private fun Shape.moved(x: Float, y: Float, mirrored: Float? = null): Shape {
     is Letters -> copy(x = x + this.x, y = y + this.y)
   }
 }
+
+private val KNOWN = setOf(13, 15, 16, 82, 83) + (70..73)
 
 private fun picture(p: Panel.Display.Picture): List<Shape> = when (p.number) {
   13 -> robot()
@@ -117,3 +123,38 @@ private fun corners(d: Panel.Display): Map<Panel.Display.Picture, List<Shape>> {
       listOfNotNull(corner.angle?.takeIf { !told }?.let { Letters(x + 27, 41f, "$it", LINE, Ink.Text, CELL) })
   }
 }
+
+// ---- pictures whose numbers were not seen yet either, drawn by the page they are on
+
+/** While it calibrates its gyroscope, as it does when it is switched on: a wheel that turns, in three pictures one after the other. */
+private fun wheel(d: Panel.Display): Map<Panel.Display.Picture, List<Shape>> {
+  if (d.texts.none { it.y < 10 && it.text.contains("gyro", ignoreCase = true) }) return emptyMap()
+  return d.pictures.filter { it.number !in KNOWN }.associateWith { p ->
+    fun rim(degrees: Int) = (degrees * PI / 180).let { Dot(9.5f + 9 * cos(it).toFloat(), 8.5f - 8 * sin(it).toFloat()) }
+    val middle = Dot(9.5f, 8.5f)
+    val white = listOf(0, 120, 60)[p.number % 3]   // two of its six parts; the one after it is a part further to the right
+    (listOf(Stripe((0..360 step 15).map(::rim), 1f, Ink.Text)) + listOf(0, 60, 120).map { Stripe(listOf(rim(it), rim(it + 180)), 0.8f, Ink.Text) } +
+      listOf(white, white + 180).map { from -> Filled(listOf(middle) + (from..from + 60 step 15).map(::rim), Ink.Text) }).map { it.moved(p.x.toFloat(), p.y.toFloat()) }
+  }
+}
+
+/** The page for driving onto the charger: the robot with the contact of the charger at its side, and a battery on that side. */
+private fun onto(d: Panel.Display, charger: Panel.Charger?): Map<Panel.Display.Picture, List<Shape>> {
+  if (charger == null) return emptyMap()
+  val own = d.pictures.filter { it.number !in KNOWN }
+  val left = if (charger.left != charger.right) charger.left else own.any { it.x < 40 }
+  val contact = Filled(listOf(Dot(48f, 33f), Dot(50f, 33f), Dot(53f, 36.5f), Dot(53f, 39.5f), Dot(50f, 43f), Dot(48f, 43f)), Ink.Text).let { if (left) it else it.moved(0f, 0f, 127.5f) }
+  val between = (if (left) 47.5f else 80f).let { Stripe(listOf(Dot(it, 16f), Dot(it, 46f)), 0.5f, Ink.Faint) }
+  return own.associateWith { p ->
+    when {
+      p.x !in 40..80 -> battery().map { it.moved(p.x.toFloat(), p.y.toFloat()) } + between
+      p.y < 28 -> robot().map { it.moved(49f, 16f) } + contact
+      else -> listOf(contact)
+    }
+  }
+}
+
+private fun battery(): List<Shape> = listOf(
+  Filled(box(0f, 5f, 26f, 12f), Ink.Text), Filled(box(2f, 7f, 22f, 2f), Ink.Ground), Filled(box(3f, 4f, 3f, 1f), Ink.Text), Filled(box(20f, 4f, 3f, 1f), Ink.Text),
+  stroke(3f to 1.5f, 6f to 1.5f, width = 1f), stroke(4.5f to 0f, 4.5f to 3f, width = 1f), stroke(20f to 1.5f, 23f to 1.5f, width = 1f),
+)

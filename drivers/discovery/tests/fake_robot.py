@@ -279,10 +279,15 @@ class FakeRobot:
         elif self.mode == "submenu":   # a settings list someone left open (Instellingen > ...): title, rows, no answers
             f += text(3, 28, "INSTELLINGEN") + text(14, 4, "RealTime Klok") + text(22, 4, "Taal") + text(30, 4, "Gyroscoop")
         elif self.mode == "charger":   # HANDM. LADER: L / R on the bottom row, like a question
-            f += text(3, 25, "HANDM. LADER") + text(22, 40, "13.5 V") + text(30, 40, "0.1 A")
+            left = self.charger_side == "L"   # the numbers of the robot at the charger and of the battery are made up
+            f += text(3, 25, "HANDM. LADER") + text(34, 4 if left else 82, "13.5 V") + text(42, 4 if left else 82, " 0.1 A")
+            f += [can([3, 36, 16, 49, 90 if left else 91]), can([3, 36, 14, 9 if left else 87, 92]), can([3, 36, 15, 123, 73])]
             f += [can([3, 33, 51, 0, 12, 42, 1]), can([3, 33, 51, 85, 12, 42, 1])]
             f += text(54, 18, "L") + text(54, 103, "R")
             f += [can([3, 37, 52, 1, 11, 41, 2]) if self.charger_side == "L" else can([3, 37, 52, 86, 11, 41, 2])]
+        elif self.mode == "gyro":   # after it was switched on, in English on a Dutch robot too; the numbers of the wheel are made up
+            f += text(3, 21, "Calibrate Gyro") + text(18, 21, "NIET BEWEGEN!!") + text(32, 10, "Gyro:") + text(40, 10, "Temp:")
+            f += text(32, 82, "-30.215") + text(40, 82, "530.529") + [can([3, 36, 38, 54, 93])]
         elif self.mode == "pages":
             f += self.pages.draw()
         elif self.mode == "question":

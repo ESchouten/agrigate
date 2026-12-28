@@ -1,7 +1,7 @@
 """Offline tests: another Agrigate as a source of the farm, or asked by a program (Farm.at): one on this
 computer that knows milking robots, a T4C server and a manure robot (all made up).
 Run: python3 drivers/agrigate/tests/test_agrigate.py"""
-import sys, threading, time
+import contextlib, sys, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
@@ -103,6 +103,41 @@ def test_a_button_on_the_wall():
         Farm.at(there.url, there.token).name_route("discovery", "B", "Yard")   # by another phone
         until(lambda: farm.machine("Alley")["driving"]["routes"][1]["name"] == "Yard")
         assert farm.start("Alley", "A")["name"] == "Alley" and farm.machine("agrigate.discovery")["state"] == "working"
+
+
+def test_how_long_a_step_takes_through_buttons():
+    """They have no room for the robot's routes: what is known of the steps is kept here. They say when they saw one begin."""
+    straight = dict(type="RECHTUIT_DST", kind="straight", distance=4.0)
+    at = dict(route=None, step=None, stepSince=None)
+
+    def answer(key):
+        path, tag = key.split("?")[0], str(at["step"])
+        if path == "GET /api/machines":
+            return {"tag": tag, "machines": [{"id": "robot", "name": "Barn", "kind": "manureRobot", "state": "working", "online": True, "driving": {"routes": [], **at}}]}
+        if path == "GET /api/animals":
+            return {"animals": []}
+        if f"tag={tag}&" in key:   # it waits for news
+            with contextlib.suppress(AssertionError):
+                until(lambda: str(at["step"]) != tag, 2)
+        tag = str(at["step"])
+        return {"service": "agrigate", "api": 3, "device": True, "tag": tag, "tags": {"machines": tag}, "lastEvent": 0}
+
+    server = FakeFarm("")
+    server.route = answer
+    memory = {"steps": [{"number": 1, "steps": [straight] * 4}]}
+    with Farm([{"driver": "agrigate", "address": server.address, "password": server.token, "memory": memory}]) as farm:
+        def driving(step):
+            until(lambda: farm.machine("Barn")["driving"]["step"] == step, 10)
+            return farm.machine("Barn")["driving"]
+        assert driving(None)["stepTakes"] is None
+        for step, since in (1, None), (2, "10:00:00"), (3, "10:00:12"), (4, None):   # it was let go at 3, and looked at again at 4
+            at.update(route="1", step=step, stepSince=since and f"2026-12-28T{since}.000Z")
+            d = driving(step)
+            assert d["stepSince"] == at["stepSince"] and d["stepTakes"] == 1 + 4 / 0.2, d
+        at.update(step=2)
+        assert driving(2)["stepTakes"] == 12, driving(2)
+        at.update(step=3)
+        assert driving(3)["stepTakes"] == 1 + 4 / 0.2, driving(3)
 
 
 def test_its_logs():
