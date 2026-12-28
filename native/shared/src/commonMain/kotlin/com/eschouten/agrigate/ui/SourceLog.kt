@@ -3,6 +3,7 @@
 // to those of the connections there.
 package com.eschouten.agrigate.ui
 
+import com.eschouten.agrigate.AppVersion
 import com.eschouten.agrigate.api.Animal
 import com.eschouten.agrigate.api.Event
 import com.eschouten.agrigate.api.EventKind
@@ -13,6 +14,7 @@ import com.eschouten.agrigate.api.Source
 import com.eschouten.agrigate.api.moment
 import com.eschouten.agrigate.app.ANOTHER
 import com.eschouten.agrigate.app.FarmState
+import com.eschouten.agrigate.host.Platform
 import com.eschouten.agrigate.texts.tr
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,7 +35,7 @@ internal fun Shell.follow(source: String): Job = scope.launch {
     val known = ui.value.log?.lines
     val new = app.log(source, known?.firstOrNull()?.seq ?: 0, if (known == null) 0 else WAIT_S).entries.asReversed()
     show { copy(lines = (new + lines.orEmpty()).take(LINES), error = null) }
-    if (app.state.value.isAnother(source)) {
+    if (app.state.value.driverOf(source) == ANOTHER) {
       val there = try { app.sourcesOf(source) } catch (_: FarmError) { emptyList() }   // why is in the log itself
       show { copy(there = there) }
     }
@@ -43,7 +45,7 @@ internal fun Shell.follow(source: String): Job = scope.launch {
   }
 }
 
-private fun FarmState.isAnother(source: String) = (settings.connection(source)?.driver ?: sources.firstOrNull { it.id == source }?.driver) == ANOTHER
+private fun FarmState.driverOf(source: String) = settings.connection(source)?.driver ?: sources.firstOrNull { it.id == source }?.driver
 
 /** One source, and how it is: a tap opens its log, of a small device that of its own. [of]: it is another Agrigate's, this one's source of that id. */
 internal fun Shell.sourceRow(u: Ui, source: Source, of: String? = null): Row {
@@ -67,6 +69,15 @@ internal fun logBlocks(lines: List<Pair<Long, Row>>, now: Long, search: String, 
   days.forEachIndexed { i, (day, all) -> add(Rows(day, all, footer = if (i == days.lastIndex) footer else "")) }
 }
 
+/** Gives a log to another app as text, or copies it where that is not usual; null: this device cannot. */
+internal fun Shell.shareLog(id: String, enabled: Boolean, text: () -> String): Action? = sharing?.let { give ->
+  val copies = platform != Platform.Android
+  Action(if (copies) tr.copy else tr.share, id, enabled = enabled, glyph = Glyph.Share) {
+    give.text(text())
+    if (copies) say(tr.copied)
+  }
+}
+
 internal fun Shell.sourceLogPage(s: FarmState, u: Ui, of: Screen.OfLog, now: Long): Page {
   val log = u.log?.takeIf { it.source == of.source } ?: Following(of.source)
   val herd = s.animals.associateBy { it.key }
@@ -79,7 +90,13 @@ internal fun Shell.sourceLogPage(s: FarmState, u: Ui, of: Screen.OfLog, now: Lon
       log.lines != null -> add(Empty(Glyph.Logbook, tr.logbookEmpty, tr.sourceLogEmpty, "source-log-empty"))
       log.error == null -> add(Empty(Glyph.Pending, tr.waiting, "", "source-log-waiting"))
     }
-  })
+  }, tools = listOfNotNull(shareLog("source-log-share", rows.isNotEmpty()) { rows.text(listOfNotNull(of.name, s.driverOf(of.source)), now) }))
+}
+
+/** As text, oldest first, for who looks into it: all of it, also when somebody searches. */
+private fun List<Pair<Long, Row>>.text(source: List<String>, now: Long) = buildString {
+  appendLine("$APP_NAME ${AppVersion.NAME}, ${source.joinToString()}, ${Fmt.stamp(now)}")
+  this@text.asReversed().forEach { (at, row) -> appendLine("${Fmt.stamp(at)} ${listOf(row.title, row.subtitle).filter { it.isNotEmpty() }.joinToString(" · ")}") }
 }
 
 private fun Shell.lineRow(u: Ui, l: LogLine, herd: Map<String, Animal>, name: String): Row {

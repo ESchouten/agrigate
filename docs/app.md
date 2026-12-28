@@ -62,7 +62,8 @@ More of them, or another name, PIN or address: **Settings**.
 
 Each connection there has a **Log**: which cow a gate or a robot recognised and when, what was read, and when it
 was not connected and why. That of another Agrigate leads to the logs of its own connections, so a phone can see
-what the gate at the parlour's computer does. It holds the last 500 entries, until the app starts again.
+what the gate at the parlour's computer does. It holds the last 500 entries, until the app starts again. The button
+at the top right shares it as text, for whoever helps you; a computer and an iPhone copy it.
 
 ## From everywhere on the farm
 
