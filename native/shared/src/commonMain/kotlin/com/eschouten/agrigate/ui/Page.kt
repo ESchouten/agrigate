@@ -41,7 +41,11 @@ data class Page(
   val buttons: List<Action> = emptyList(),
   /** Pulled down. */
   val refresh: Refresh? = null,
+  val scroll: Scroll? = null,
 )
+
+/** To the block [to], counted from 0, as a tap asked for that: again with every other [id]. */
+data class Scroll(val to: Int, val id: Int)
 
 data class Refresh(val busy: Boolean, val start: () -> Unit)
 

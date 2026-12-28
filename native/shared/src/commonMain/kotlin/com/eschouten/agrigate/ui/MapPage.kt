@@ -22,9 +22,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** [shown]: the route that was chosen. [took]: how long steps took before, in milliseconds. */
+/** [shown]: the route that was chosen. [looks]: how often the map was asked for. [took]: how long steps took before, in milliseconds. */
 internal data class MapState(
-  val ref: String, val routes: List<OwnRoute>? = null, val barn: Barn? = null, val shown: Int? = null, val at: At? = null,
+  val ref: String, val routes: List<OwnRoute>? = null, val barn: Barn? = null, val shown: Int? = null, val looks: Int = 0, val at: At? = null,
   val took: Map<Pair<Int, Int>, Long> = emptyMap(), val tick: Int = 0,
 ) {
   /** The step the robot is at, [since] then; [whole]: it was seen to begin. */
@@ -83,6 +83,7 @@ internal fun Shell.mapPage(s: FarmState, u: Ui, m: Machine, ref: String, now: Lo
   val read = Action(tr.readSteps, "map-read", primary = way == null, enabled = !s.busy(m) && !live && !connecting) {
     ask(Confirm(Glyph.Map, tr.readStepsQ, tr.readStepsBody, tr.readSteps, tr.cancel) { tellPanel(ref, "$STEPS_READ?wait=0") })
   }
+  var top = 0   // where the map begins, with what there is to say about it
   return Page(
     "map", tr.map,
     buildList {
@@ -91,26 +92,29 @@ internal fun Shell.mapPage(s: FarmState, u: Ui, m: Machine, ref: String, now: Lo
         if (reading.cancellable) add(Press(Action(tr.cancel, "map-cancel", primary = false) { scope.launch { app.cancel(ref) } }))
       }
       m.lastCommand?.takeIf { reading == null && it.what == STEPS_READ && it.error != null && it.error != "cancelled" }?.let { add(Note(Glyph.Error, it.message.orEmpty(), Tone.Error, testId = "map-error")) }
-      u.panel?.takeIf { it.ref == ref }?.error?.let { add(Note(Glyph.BluetoothOff, it, Tone.Error)) }
       if (way == null) {
         if (state.routes != null && reading == null) add(Empty(Glyph.Map, tr.noMap, tr.noMapHelp, "map-empty", read))
         return@buildList
       }
+      add(Rows(tr.ownRoutes, barn.ways.map { w ->
+        Row("own-${w.number}", tr.ownRoute(w.number), tr.ownRouteLine(w.stretches.size, round(w.length).toInt()), checked = w == way, testId = "map-route-${w.number}") { maps { it.copy(shown = w.number, looks = it.looks + 1) } }
+      }, action = read))
+      top = size
+      u.panel?.takeIf { it.ref == ref }?.error?.let { add(Note(Glyph.BluetoothOff, it, Tone.Error)) }
       val here = if (!live) null else if (state.at == null) Spot(0.0, 0.0, 0.0).takeIf { m.driving?.route == null } else at?.takeIf { barn.way(it.second.route)!!.known || it.second.route == way.number }
         ?.let { (stretch, a) -> stretch.at(((now - a.since).toDouble() / state.lasts(stretch, a)).coerceIn(0.0, 1.0)) }
       if (live) add(Note(Glyph.Robot, state.says(at), if (state.at == null) Tone.Neutral else Tone.Ok, testId = "map-status"))
       add(Drawn(barn.drawing(way, here, state.at?.takeIf { it.route == way.number }?.step), tr.mapOf(way.number), "map-drawing"))
-      add(Rows(
-        tr.ownRoutes, barn.ways.map { w ->
-          Row("own-${w.number}", tr.ownRoute(w.number), tr.ownRouteLine(w.stretches.size, round(w.length).toInt()), checked = w == way, testId = "map-route-${w.number}") { maps { it.copy(shown = w.number) } }
-        },
-        footer = listOfNotNull(tr.mapInfo, when (way.lies) { Lies.Back -> tr.mapFromEnd; Lies.Unknown -> tr.mapNowhere; else -> null }).joinToString(" "), action = read,
-      ))
+      add(Note(Glyph.Visibility, listOfNotNull(tr.mapInfo, when (way.lies) { Lies.Back -> tr.mapFromEnd; Lies.Unknown -> tr.mapNowhere; else -> null }).joinToString(" ")))
     },
     buttons = if (way == null || reading != null || !m.can("panel")) emptyList() else listOf(
       if (live) Action(tr.stopFollowing, "map-unfollow") { disconnectPanel() }
-      else Action(if (connecting) tr.connectingDots else tr.followLive, "map-follow", enabled = !connecting && !s.busy(m), busy = connecting) { connectPanel(ref, byHand = false) },
+      else Action(if (connecting) tr.connectingDots else tr.followLive, "map-follow", enabled = !connecting && !s.busy(m), busy = connecting) {
+        connectPanel(ref, byHand = false)
+        maps { it.copy(looks = it.looks + 1) }
+      },
     ),
+    scroll = Scroll(top, state.looks),
   )
 }
 
