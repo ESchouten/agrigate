@@ -184,8 +184,8 @@ class AnotherAgrigate : public HttpSource {
   /** Its robot, with what the buttons do not know of the step that it is at. */
   Machine followed(Machine m) {
     if (!device_ || !alone_ || !m.driving) return m;
-    routes_.follow(*m.driving, now);
-    if (!m.driving->step && routes_.learned()) remember();   // once for a run: these are kept as a whole
+    routes_.follow(*m.driving);
+    if (!m.driving->stepSince && routes_.learned()) remember();   // once for a run or a connection: these are kept as a whole
     return m;
   }
   void remember() { keep(Json::object({{"steps", routes_.all()}, {"took", routes_.took()}})); }

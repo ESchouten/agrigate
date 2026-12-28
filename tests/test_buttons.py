@@ -7,7 +7,7 @@ from datetime import datetime
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, *p) for p in (("firmware", "test_host"), ("api",), ("python",))]
 import build  # noqa: E402
-from agrigate import Farm  # noqa: E402
+from agrigate import Farm, links  # noqa: E402
 from check import check  # noqa: E402
 from m5 import M5, Barn, until  # noqa: E402
 
@@ -441,6 +441,28 @@ def test_the_routes_for_its_map():
         until(lambda: api(m, "GET", at)[1]["lastCommand"]["error"] == "unexpected", 60)
         m.shows("Het lezen is gestopt")
         assert m.barn.robot.mode == "home" and m.barn.robot.schedule
+
+
+def test_how_long_its_steps_take():
+    """The buttons say when they saw the robot begin a step. The app, that keeps its routes, remembers how long each took."""
+    with on_wifi(barn=Barn(clock=time.time, step_s=3)) as m:
+        ready(m)
+        until(lambda: api(m, "GET", "/api")[0] == 200)
+        steps = [{"kind": "straight", "distance": 4}] * len(m.barn.robot.pages.steps[1])
+        through = {"driver": "agrigate", "address": f"127.0.0.1:{m.port}", "password": "4321", "memory": {"steps": [{"number": 1, "steps": steps}]}}
+        with Farm([through]) as app:
+            def at(step):
+                until(lambda: app.panel("Barn") and app.machine("Barn")["driving"]["step"] >= step, 30)
+                return app.machine("Barn")["driving"]
+
+            app.start("Barn", "A")
+            app.command("Barn", "panel/open")
+            first = at(1)["step"]
+            assert at(first + 1)["stepSince"] and at(first + 2)["stepTakes"] == 1 + 4 / 0.2   # not seen before
+            until(lambda: not m.barn.line, 20)   # nobody looks any more
+            until(lambda: app.machine("Barn")["driving"]["stepSince"] is None)
+        its, = links.kept("agrigate " + through["address"])["memory"]["took"]
+        assert [s["times"] for s in its["steps"]][first:first + 1] == [1] and all(2000 < s["ms"] < 4000 for s in its["steps"] if s["times"]), its
 
 
 def test_the_log_of_its_runs():

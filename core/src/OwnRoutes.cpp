@@ -64,19 +64,14 @@ const Json& OwnRoutes::stepsOf(int route) const {
   return none;
 }
 
-void OwnRoutes::follow(Driving& at, int64_t now) {
+void OwnRoutes::follow(Driving& at) {
   const bool digits = !at.route.empty() && at.route.size() <= 2 && std::all_of(at.route.begin(), at.route.end(), [](unsigned char c) { return c >= '0' && c <= '9'; });
-  const int route = digits ? std::stoi(at.route) : 0, step = route ? at.step : 0;
-  if (!step) return lose();
-  if (route != route_ || step != step_) {
-    const bool next = route == route_ && step == step_ + 1;
-    if (next && since_) learn(route, step_, (double)(now - since_));
-    since_ = next ? now : 0;
-    route_ = route;
-    step_ = step;
-  }
-  if (!at.stepSince) at.stepSince = since_;
-  if (!at.stepTakes) at.stepTakes = takes(route, step);
+  const int route = digits ? std::stoi(at.route) : 0, step = route ? std::max(at.step, 0) : 0;
+  if (step_ && route == route_ && step == step_ + 1 && since_ && at.stepSince) learn(route, step_, (double)(at.stepSince - since_));
+  route_ = route;
+  step_ = step;
+  since_ = at.stepSince;
+  if (step && !at.stepTakes) at.stepTakes = takes(route, step);
 }
 
 void OwnRoutes::learn(int route, int step, double ms) {

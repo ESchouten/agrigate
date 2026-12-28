@@ -286,4 +286,4 @@ least, and one for twice the usual at most, as a cow may have been in its way. B
 the step goes, at the speed that the robot had on this route. A route that is read again and has other steps begins anew.
 
 To check at the robot: the editor in another language, a step that takes in water, the numbers of the pictures of
-the corners, the charger and the wheel, and that the number of its runs begins at 1 when it is switched on (the note "started again").
+the corners, the charger and the wheel, and that the number of its runs begins at 1 when it is switched on (the note "began anew").

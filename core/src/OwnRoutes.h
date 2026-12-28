@@ -23,10 +23,8 @@ class OwnRoutes {
    *  what was known of that route; without any the machine does not have it (any more). True: all() is something else. */
   bool take(const Json& part);
 
-  /** Where the machine is, each time that it is looked at: what [at] does not say of its step is filled in. */
-  void follow(Driving& at, int64_t now);
-  /** It is not looked at for a while: what it does now is not seen to end. */
-  void lose() { route_ = step_ = 0; }
+  /** Where the machine is, each time that it is looked at: how long its step takes is filled in, if [at] does not say it. */
+  void follow(Driving& at);
   /** What is known of its steps now; null: nothing. */
   Json took() const;
   /** It learned something since this was asked last. */
@@ -43,8 +41,8 @@ class OwnRoutes {
   Json all_, its_ = Json::array();   // its_: the steps so far of the route [number_]
   int number_ = 0;                   // 0: a part of it was missed
   std::map<int, Steps> took_;        // by route
-  int route_ = 0, step_ = 0;         // where it is; 0: not known
-  int64_t since_ = 0;                // it was seen to come there; 0: it was there already
+  int route_ = 0, step_ = 0;         // where it was, the last time; 0: not known
+  int64_t since_ = 0;                // stepSince of that
   bool learned_ = false;
 };
 

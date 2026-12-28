@@ -494,6 +494,25 @@ def test_how_long_a_step_takes():
         assert farm.command("Barn", "refresh")["driving"]["stepTakes"] is None
 
 
+def test_a_step_that_was_not_seen_to_end():
+    with barn(memory={**KNOWN, "steps": [{"number": 1, "steps": [{"kind": "straight", "distance": 4}] * 6}]}, mode="driving", step=3) as farm:
+        def driving(step):   # it is there now, and somebody looks at the panel
+            Air.robot.step = step
+            Air.robot.draw()
+            until(lambda: panel(farm) and farm.machine("Barn")["driving"]["step"] == step)
+            return farm.machine("Barn")["driving"]
+        farm.command("Barn", "panel/open")
+        assert driving(3)["stepSince"] is None and driving(4)["stepSince"]
+        until(lambda: not connected(), 20)   # nobody looks any more
+        d = farm.machine("Barn")["driving"]
+        assert d["step"] == 4 and d["stepSince"] is None, d
+        Air.robot.step = 5
+        d = farm.command("Barn", "refresh")["driving"]
+        assert d["step"] == 5 and d["stepSince"] is None and d["stepTakes"] == 1 + 4 / 0.2, d
+        until(lambda: not connected())
+        assert "took" not in links.kept("discovery " + ADDRESS)["memory"]
+
+
 def test_a_robot_that_was_started_again():
     def notes(farm):
         return [e["message"] for e in farm.call("GET", "/api/sources/discovery/log")["entries"] if e["kind"] == "note"]
@@ -505,7 +524,7 @@ def test_a_robot_that_was_started_again():
     with barn(memory={**seen, "seen": {"number": 63}}) as farm:
         farm.command("Barn", "refresh")
         farm.command("Barn", "refresh")
-        assert len(notes(farm)) == 1 and "started again" in notes(farm)[0], notes(farm)
+        assert len(notes(farm)) == 1 and "began anew" in notes(farm)[0], notes(farm)
     with barn(mode="gyro") as farm:   # it is starting: only Esc, as on any page that is not known
         farm.command("Barn", "panel/open")
         assert "Calibrate Gyro" in panel(farm)["screen"] and panel(farm)["display"]["pictures"] == [{"x": 54, "y": 38, "number": 93}]

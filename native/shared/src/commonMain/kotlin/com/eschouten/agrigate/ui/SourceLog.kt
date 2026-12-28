@@ -86,7 +86,7 @@ internal fun Shell.sourceLogPage(s: FarmState, u: Ui, of: Screen.OfLog, now: Lon
 /** Of the line [i] that says that it answers again: how long it did not, in milliseconds. */
 internal fun List<LogLine>.awayBefore(i: Int): Long? {
   if (this[i].kind != EventKind.Online) return null
-  val gone = drop(i + 1).filter { it.kind == EventKind.Offline || it.kind == EventKind.Online }.takeWhile { it.kind == EventKind.Offline }.lastOrNull()
+  val gone = subList(i + 1, size).asSequence().filter { it.kind == EventKind.Offline || it.kind == EventKind.Online }.takeWhile { it.kind == EventKind.Offline }.lastOrNull()
   return moment(gone?.time)?.let { from -> moment(this[i].time)?.minus(from) }?.takeIf { it > 0 }
 }
 

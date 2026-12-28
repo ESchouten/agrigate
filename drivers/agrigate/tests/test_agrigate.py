@@ -106,9 +106,9 @@ def test_a_button_on_the_wall():
 
 
 def test_how_long_a_step_takes_through_buttons():
-    """They have no room for the robot's routes: what is known of the steps is kept here."""
+    """They have no room for the robot's routes: what is known of the steps is kept here. They say when they saw one begin."""
     straight = dict(type="RECHTUIT_DST", kind="straight", distance=4.0)
-    at = dict(route=None, step=None)
+    at = dict(route=None, step=None, stepSince=None)
 
     def answer(key):
         path, tag = key.split("?")[0], str(at["step"])
@@ -130,13 +130,14 @@ def test_how_long_a_step_takes_through_buttons():
             until(lambda: farm.machine("Barn")["driving"]["step"] == step, 10)
             return farm.machine("Barn")["driving"]
         assert driving(None)["stepTakes"] is None
-        for step in 1, 2, 3, 4:
-            at.update(route="1", step=step)
+        for step, since in (1, None), (2, "10:00:00"), (3, "10:00:12"), (4, None):   # it was let go at 3, and looked at again at 4
+            at.update(route="1", step=step, stepSince=since and f"2026-12-28T{since}.000Z")
             d = driving(step)
-            assert (d["stepSince"] is None) == (step == 1) and d["stepTakes"] == 1 + 4 / 0.2, d
-            time.sleep(1)
-        at.update(route="1", step=2)
-        assert 0.7 < driving(2)["stepTakes"] < 3, driving(2)
+            assert d["stepSince"] == at["stepSince"] and d["stepTakes"] == 1 + 4 / 0.2, d
+        at.update(step=2)
+        assert driving(2)["stepTakes"] == 12, driving(2)
+        at.update(step=3)
+        assert driving(3)["stepTakes"] == 1 + 4 / 0.2, driving(3)
 
 
 def test_its_logs():
