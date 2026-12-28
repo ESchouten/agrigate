@@ -254,6 +254,21 @@ void share(int done, int total) {
   slide(d.share, [](void* o, int32_t w) { lv_obj_set_width((lv_obj_t*)o, w); }, animate ? std::min(from, to) : to, to, 350, 1, lv_anim_path_ease_out);
 }
 
+static void cow(const lv_image_dsc_t& of, int x, int y, Color c, Color tile) {
+  Lock l;
+  const int size = of.header.w;
+  lv_obj_t* const o = box(x, y, size, size, size * 27 / 100, tile);
+  lv_obj_set_style_bg_image_src(o, &of, 0);
+  lv_obj_set_style_bg_image_recolor(o, col(c), 0);
+}
+
+void mark(int x, int y) {
+  const bool onRed = now().mood == Mood::Calm;
+  cow(ui_cow, x, y, onRed ? kRed : kWhite, onRed ? kWhite : kRed);
+}
+
+void largeMark(int y) { cow(ui_cow_large, (kW - ui_cow_large.header.w) / 2, y, kTitleOn, kNone); }
+
 void pill(const std::string& s, int right, int y, Color c) {
   Lock l;
   const int w = textW(s, kBold) + 34, x = right - w;

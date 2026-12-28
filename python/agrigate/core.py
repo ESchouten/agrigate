@@ -36,13 +36,12 @@ _loading = threading.Lock()
 
 def lib():
     global _lib
-    with _loading:   # threads may be the first together, and it is built only once
-        if _lib is None:
-            _lib = load()
+    with _loading:   # threads that need it at the same moment build it once
+        _lib = _lib or _load()
     return _lib
 
 
-def load():
+def _load():
     L = ctypes.CDLL(str(library_path()))
     farm, text, i32, i64 = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32, ctypes.c_int64
 

@@ -41,7 +41,8 @@ static void anyKey(Look look, const std::string& label, int y = kTap) { key(0, 2
 
 void start(const std::string& version) {
   Screen s("start", kH);
-  centred(kName, kW / 2, (kH - fontH(kBig)) / 2, kBig, kTitleOn);
+  largeMark(16);
+  centred(kName, kW / 2, 142, kBig, kTitleOn);
   centred(version, kW / 2, 212, kSmall, kLessOn);
 }
 
@@ -99,7 +100,8 @@ void home(const robot::Seen& s, const Note& note) {
   const bool rests = !drives && !asks && d.schedule && !off;
   Screen screen("home", drives ? 140 : kHead, drives ? Mood::Good : asks || off ? Mood::Asks : Mood::Calm);
   if (drives) moving();
-  text(kName, kMargin, 10, kBold, kWordsOn);
+  mark(kMargin, 8);
+  text(kName, kMargin + 34, 10, kBold, kWordsOn);
   const int end = small(ago(s), s.age() >= 60 * 60000, battery(s), rests ? 103 : kSmallY);   // it is read every 15 minutes
   if (drives) {
     text(tx::drives, kMargin - 3, 40, kHuge, kTitleOn);
