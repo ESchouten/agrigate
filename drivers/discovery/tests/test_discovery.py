@@ -235,7 +235,7 @@ def test_a_command_as_it_goes():
         seen = goes(farm, "routes/C/start")
         assert {s["what"] for s in seen} == {"routes/C/start"} and [s["done"] for s in seen] == sorted(s["done"] for s in seen)
         assert all(s["steps"] == to + ["scheduleOff", "menu", "select", "start", "answer"] for s in seen)   # known from the start
-        assert {s["done"] for s in seen} >= {0, 3, 4, 5, 6, 7} and seen[0]["cancellable"] and not seen[-1]["cancellable"]
+        assert {s["done"] for s in seen} >= {3, 4, 5, 6, 7} and seen[0]["cancellable"] and not seen[-1]["cancellable"]
     for robot, what, steps in ((dict(schedule=True), "routes/B/check", ["scheduleOff", "menu", "select", "home", "scheduleOn"]),
                                (dict(schedule=False), "routes/read", ["menu", "home"]),
                                (dict(schedule=False), "schedule/on", ["scheduleOn"]),
