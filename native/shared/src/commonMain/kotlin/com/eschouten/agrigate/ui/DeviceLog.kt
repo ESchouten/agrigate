@@ -5,7 +5,6 @@ package com.eschouten.agrigate.ui
 
 import com.eschouten.agrigate.api.DeviceLog
 import com.eschouten.agrigate.api.FarmError
-import com.eschouten.agrigate.host.Platform
 import com.eschouten.agrigate.texts.tr
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -64,13 +63,7 @@ internal fun Shell.listen(source: String): Job = scope.launch {
 
 internal fun Shell.devicePage(u: Ui, of: Screen.OfDevice, now: Long): Page {
   val log = u.device?.takeIf { it.source == of.source } ?: Listening(of.source)
-  val copies = platform != Platform.Android
-  val share = sharing?.let { give ->
-    Action(if (copies) tr.copy else tr.share, "device-share", enabled = log.device != null, glyph = Glyph.Share) {
-      give.text(log.text(of.name))
-      if (copies) say(tr.copied)
-    }
-  }
+  val share = shareLog("device-share", log.device != null) { log.text(of.name) }
   return Page("device-log", tr.deviceLogOf(of.name), tools = listOfNotNull(share), blocks = buildList {
     log.error?.let { add(Note(Glyph.Error, it, Tone.Error, testId = "device-error")) }
     log.device?.crash?.let {
