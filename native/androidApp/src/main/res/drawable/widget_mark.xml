@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The app's mark, small: red rounded square with a white play triangle. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="18dp" android:height="18dp" android:viewportWidth="18" android:viewportHeight="18">
-    <path android:fillColor="#C8102E"
-        android:pathData="M5,0h8a5,5 0,0 1,5 5v8a5,5 0,0 1,-5 5h-8a5,5 0,0 1,-5 -5v-8a5,5 0,0 1,5 -5z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M7,5L13,9L7,13Z" />
-</vector>
+<!-- The app's mark, small, on its red tile. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <solid android:color="@color/ic_launcher_background" />
+            <corners android:radius="5dp" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/cow" />
+</layer-list>

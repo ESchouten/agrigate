@@ -5,7 +5,7 @@ import SwiftUI
 extension Glyph {
   var symbol: String {
     switch self {
-    case .app, .play: return "play.fill"
+    case .play: return "play.fill"
     case .check: return "checkmark"
     case .stop: return "stop.fill"
     case .science: return "flask"

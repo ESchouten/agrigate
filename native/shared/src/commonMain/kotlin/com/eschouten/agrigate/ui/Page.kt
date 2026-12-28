@@ -12,7 +12,7 @@ enum class Tone { Ok, Warn, Idle, Error, Brand, Neutral }
 
 /** An icon: Material's in Compose, an SF Symbol in SwiftUI. */
 enum class Glyph {
-  App, Check, Stop, Science, BluetoothOff, BluetoothSearching, Bluetooth, Lock, Pending, Visibility, Error,
+  Check, Stop, Science, BluetoothOff, BluetoothSearching, Bluetooth, Lock, Pending, Visibility, Error,
   Schedule, Shield, Touch, Robot, Add, Widgets, Translate, Logbook, Restart, Badge, Delete, Dialpad,
   Map, Phone, Computer, Server, Play, Refresh, Forward, Backward, Settings, Search, Animal, Milk, Gate, Alarm, Close, Share,
 }

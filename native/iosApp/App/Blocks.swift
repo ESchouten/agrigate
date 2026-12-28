@@ -182,47 +182,14 @@ struct Tile: View {
   var size: CGFloat = 36
   var body: some View {
     let (fg, bg) = toneColors(tone ?? .neutral)
-    if glyph == .app {
-      AppLogo(size: size)
-    } else {
-      glyph.image.font(.system(size: size * 0.46, weight: .medium)).foregroundStyle(fg)
-        .frame(width: size, height: size).background(bg, in: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
-    }
+    glyph.image.font(.system(size: size * 0.46, weight: .medium)).foregroundStyle(fg)
+      .frame(width: size, height: size).background(bg, in: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
   }
 }
 
 struct Dot: View {
   let color: Color
   var body: some View { Circle().fill(color).frame(width: 8, height: 8) }
-}
-
-/// The app's mark: a play button in a ring. [inverse]: red on a white tile.
-struct AppLogo: View {
-  var size: CGFloat = 96
-  var inverse = false
-  var body: some View {
-    Canvas { ctx, sz in
-      let w = sz.width
-      let tile = Path(roundedRect: CGRect(origin: .zero, size: sz), cornerRadius: w * 0.27, style: .continuous)
-      let fg: Color = inverse ? Brand.red : .white
-      if inverse {
-        ctx.fill(tile, with: .color(.white))
-      } else {
-        ctx.fill(tile, with: .linearGradient(Gradient(colors: [Brand.redLight, Brand.red, Brand.redDeep]), startPoint: .zero, endPoint: CGPoint(x: w, y: w)))
-      }
-      let r = w * 0.29
-      ctx.stroke(Path(ellipseIn: CGRect(x: w / 2 - r, y: w / 2 - r, width: 2 * r, height: 2 * r)), with: .color(fg), lineWidth: w * 0.065)
-      var t = Path()
-      t.move(to: CGPoint(x: w * 0.435, y: w * 0.375))
-      t.addLine(to: CGPoint(x: w * 0.435, y: w * 0.625))
-      t.addLine(to: CGPoint(x: w * 0.64, y: w * 0.50))
-      t.closeSubpath()
-      ctx.fill(t, with: .color(fg))
-      ctx.stroke(t, with: .color(fg), style: StrokeStyle(lineWidth: w * 0.05, lineJoin: .round))
-    }
-    .frame(width: size, height: size)
-    .accessibilityHidden(true)
-  }
 }
 
 // MARK: buttons

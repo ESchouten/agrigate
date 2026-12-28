@@ -75,6 +75,20 @@ func toneColors(_ t: Tone) -> (Color, Color) {
   }
 }
 
+/// The app's mark: the cow (Assets.xcassets) on a tile. [inverse]: red on white.
+struct AppLogo: View {
+  var size: CGFloat
+  var inverse = false
+  var body: some View {
+    Image("Cow").resizable().frame(width: size, height: size)
+      .foregroundStyle(inverse ? Brand.red : .white)
+      .background(
+        LinearGradient(colors: inverse ? [.white, .white] : [Brand.redLight, Brand.red, Brand.redDeep], startPoint: .topLeading, endPoint: .bottomTrailing),
+        in: RoundedRectangle(cornerRadius: size * 0.27, style: .continuous))
+      .accessibilityHidden(true)
+  }
+}
+
 /// A route's letter.
 struct RouteBadge: View {
   let letter: String
