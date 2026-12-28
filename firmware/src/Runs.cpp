@@ -1,5 +1,6 @@
 #include "Runs.h"
 
+#include <FS.h>   // LittleFS.h includes it in a way that the library finder does not see
 #include <LittleFS.h>
 
 #include <algorithm>
