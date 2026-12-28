@@ -55,8 +55,11 @@ import com.eschouten.agrigate.texts.tr
 import com.eschouten.agrigate.ui.APP_NAME
 import com.eschouten.agrigate.ui.Confirm
 import com.eschouten.agrigate.ui.Glyph
+import com.eschouten.agrigate.ui.Sharing
 import com.eschouten.agrigate.ui.Shell
 import java.awt.Desktop
+import java.awt.FileDialog
+import java.awt.Frame
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.awt.desktop.AppReopenedListener
@@ -90,7 +93,7 @@ fun main(args: Array<String>) {
   if (demo == null && !OneApp.first(FileStore.FOLDER, showing.value) { showing.value = true }) return
   if (ThisComputer.program != null) logTo(File(FileStore.FOLDER, "agrigate.log"))
   val store = FileStore()
-  val shell = Shell(AppStart.app(DeviceHost(Platform.Desktop, Simulator.wanted() ?: DeviceRadio, ThisComputer), store, demo), ::copy)
+  val shell = Shell(AppStart.app(DeviceHost(Platform.Desktop, Simulator.wanted() ?: DeviceRadio, ThisComputer), store, demo), sharing)
   val settings = shell.app.state.value.settings
   if (!settings.alwaysOn) showing.value = true
   log("started: ${AppVersion.NAME}" + if (ThisComputer.windows && ThisComputer.administrator) ", as an administrator" else "")
@@ -151,7 +154,15 @@ fun main(args: Array<String>) {
   }
 }
 
-private fun copy(text: String) = Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
+private val sharing = object : Sharing {
+  override fun text(text: String) = Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
+
+  override fun file(name: String, text: String) = FileDialog(null as Frame?, name, FileDialog.SAVE).run {
+    file = name
+    isVisible = true   // until it was chosen
+    files.forEach { it.writeText(text) }
+  }
+}
 
 private fun demoWords(args: Array<String>): String? {
   val i = args.indexOf("--demo")

@@ -9,6 +9,9 @@ English.
   own panel, a logbook, widgets on the home screen, Siri and Shortcuts.
 - **A map of the barn**: drawn from the robot's own routes, that the app reads once from its display, also through
   [the buttons](buttons.md). It shows where the robot is while you follow it.
+- **A log of its runs**: how often a manure robot drove and how long, by day and by month, with a file of the month to
+  share. For that something near the robot has to stay on: [the buttons](buttons.md), or
+  [a computer](farm.md). A phone only sees the runs while the app is open.
 - **Your own names**: Edit, beside a robot's routes, calls route A "Waiting area", in the app and the widgets.
   Through [the buttons](buttons.md) or [a computer](farm.md) the name is kept there: on their screen, and for
   everyone who connects through them.

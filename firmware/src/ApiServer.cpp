@@ -14,6 +14,8 @@
 #include "Log.h"
 #include "PinGate.h"
 #include "Robot.h"
+#include "RunLog.h"
+#include "Runs.h"
 
 namespace server {
 
@@ -153,6 +155,22 @@ static esp_err_t sendCrash(httpd_req_t* r) {
   return httpd_resp_send_chunk(r, nullptr, 0);
 }
 
+/** The runs of the robot, as many as there are in the period that is asked for. */
+static esp_err_t sendRuns(httpd_req_t* r, const std::string& target) {
+  const auto period = agrigate::RunLog::period(agrigate::Farm::query(target));
+  if (!period) return reply(r, 400, R"({"error":"badRequest","message":"'from' and 'to' have to be times: 2026-12-01T00:00:00Z"})");
+  head(r, "application/json");
+  std::string text = R"({"runs":[)";
+  bool first = true, went = true;
+  runs::read(*period, [&](const std::string& line) {
+    text += (std::exchange(first, false) ? "" : ",") + line;
+    if (text.size() > 1024) went = httpd_resp_send_chunk(r, text.data(), text.size()) == ESP_OK, text.clear();
+    return went;
+  });
+  text += "]}";
+  return went && httpd_resp_send_chunk(r, text.data(), text.size()) == ESP_OK ? httpd_resp_send_chunk(r, nullptr, 0) : ESP_FAIL;
+}
+
 // ---- a request
 
 static std::string authorization(httpd_req_t* r) {
@@ -191,6 +209,7 @@ static esp_err_t handle(httpd_req_t* r) {
     return sendDevice(r, after == std::string::npos ? 0 : strtoul(target.c_str() + after + 6, nullptr, 10));
   }
   if (method == "GET" && path == "/api/log") return sendLog(r);
+  if (method == "GET" && path == robot::path("runs")) return sendRuns(r, target);
   if (method == "GET" && path == "/api/crash") return sendCrash(r);
   const std::string given = body(r);
   const auto w = std::make_shared<Parked>();

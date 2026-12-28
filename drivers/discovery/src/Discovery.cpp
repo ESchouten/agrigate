@@ -14,6 +14,7 @@
 #include "Bytes.h"
 #include "DiscoveryConnection.h"
 #include "OwnRoutes.h"
+#include "RunLog.h"
 #include "Source.h"
 
 using namespace discovery;
@@ -34,6 +35,7 @@ constexpr int64_t kOwedForMs = 6 * 3600000;   // what the robot is owed after a 
 constexpr int64_t kSameMs = 2000;         // the time of the next run, by the second of the robot's clock
 constexpr int64_t kPassing = 16, kAtOnce = 3;   // steps of its own routes that a small device has room for, and gives in one answer
 constexpr int64_t kPassedMs = 20000;      // after the last one it needs that room again
+constexpr int64_t kRunsMs = 400 * kDayMs;   // its runs are kept for this long: a year, and the month to compare it with
 constexpr size_t kNameBytes = 40;         // of a route: four of them are kept in the little memory of the buttons (firmware/)
 
 int64_t steadyMs() {
@@ -109,7 +111,7 @@ Json bluetooth() {
 class Discovery : public Source {
  public:
   Discovery(const Driver& it, const Settings& s) : Discovery(it, rarely(s), Json::parse(s.memory)) {}
-  Discovery(const Driver& it, const Settings& s, const Json& memory) : Source(it, s), routes_(memory["steps"]) {
+  Discovery(const Driver& it, const Settings& s, const Json& memory) : Source(it, s), routes_(memory["steps"]), runs_(memory["run"]) {
     rest_ = {kReadMs, kReadMs};
     lineWait_ = {kAgainMs, kAgainMs};
     images_ = unhex(memory["lasting"]["images"].str()).value_or("");
@@ -121,7 +123,7 @@ class Discovery : public Source {
     m.id = s.id;
     m.name = s.name;
     m.kind = driver.machine;
-    m.can = {"refresh", "start", "stop", "schedule", "answer", "routes", "steps", "names", "panel", "manual"};
+    m.can = {"refresh", "start", "stop", "schedule", "answer", "routes", "steps", "runs", "names", "panel", "manual"};
     Driving& d = m.driving.emplace();
     const Json& seen = memory["seen"];   // the last time, until it is read again
     if (!seen["schedule"].isNull()) d.schedule = seen["schedule"].isTrue();
@@ -144,6 +146,7 @@ class Discovery : public Source {
     const size_t slash = c->what.find('/');
     const std::string first = c->what.substr(0, slash), rest = slash == std::string::npos ? "" : c->what.substr(slash + 1);
     const bool on = rest == "on", yes = rest == "yes";
+    if (c->method == "GET" && c->what == "runs" && !settings.device) return c->answered(200, Json::object({{"runs", RunLog::within(c->body, were_)}}));
     if (c->method == "GET") return c->what == "panel" || c->what == "routes/steps" ? look(c) : unknown(*c);
     if (c->what == "refresh") return read(c);
     if (c->what == "cancel") return cancel(*c);
@@ -229,6 +232,7 @@ class Discovery : public Source {
       }
     }
     passOn();
+    logRuns();
     showRunning();
     showPanel();
   }
@@ -681,9 +685,13 @@ class Discovery : public Source {
     m.stateRaw = s.action.find_first_not_of("- ") == std::string::npos ? "" : s.action;   // dashes: nothing
     if (!s.language.empty()) m.language = s.language;
     m.asks = s.stopQuestion ? "finishRoute" : "";
-    d.route = s.driving ? s.route.substr(std::min(s.route.find_first_not_of('0'), s.route.size())) : "";   // "01" on its home screen, "1" on the other
+    const std::string route = s.route.substr(std::min(s.route.find_first_not_of('0'), s.route.size()));   // "01" on its home screen, "1" on the other
+    d.route = s.driving ? route : "";
     d.step = s.driving ? std::max(s.step, 0) : 0;
     m.state = s.driving ? State::Working : s.stopQuestion ? State::Assistance : s.busy ? State::Unknown : State::Idle;
+    if (s.stopQuestion) runs_.stopped(now);
+    else if (s.number >= 0 && s.driving) runs_.drives(now, s.number, route);
+    else if (s.number >= 0 && s.batteryMv >= 0) runs_.stands(now, s.number, d.schedule.value_or(false) ? d.nextRunAt : 0, route);   // that is written last
     report_.updated = now;
     dueAt_ = 0;
     news = true;
@@ -703,8 +711,20 @@ class Discovery : public Source {
         {"lasting", Json::object({{"images", hex(images_)}, {"runs", runs}, {"names", names}})},
         {"owed", owed_ < 0 ? Json() : Json::object({{"schedule", owed_ == 1}, {"at", owedAt_}})},
         {"seen", Json::object({{"schedule", d.schedule ? Json(*d.schedule) : Json()}, {"nextRun", known(d.nextRun)}, {"nextRunAt", d.nextRunAt}, {"batteryVolt", machines.front().batteryVolt}, {"at", report_.updated}})}});
+    memory.set("run", runs_.memory());
     if (!routes_.all().items().empty()) memory.set("steps", routes_.all());
     keep(std::move(memory));
+  }
+
+  /** Those that are over now, to where they are kept. */
+  void logRuns() {
+    std::vector<Json> over = runs_.over(now);
+    if (over.empty()) return;
+    remember();   // without them
+    if (settings.device) return keepRuns(std::move(over));
+    were_ = RunLog::within(Json::object({{"from", timeText(now - kRunsMs)}}), were_);
+    for (Json& run : over) were_.add(std::move(run));
+    store(Json::object({{"runs", were_}}));
   }
 
   /** The task [i] is over: what it did, or why not. */
@@ -735,6 +755,7 @@ class Discovery : public Source {
   }
 
   void giveUp(Result r, const std::string& why) {
+    if (r == Result::Unreachable) runs_.away(now);
     report_.tried = true;
     report_.fault = r == Result::Unreachable ? Fault::Unreachable : r == Result::LoginRejected ? Fault::LoginRejected : Fault::Unexpected;
     report_.message = why;
@@ -806,6 +827,8 @@ class Discovery : public Source {
   std::deque<ReadStep> passing_;
   int64_t last_ = 0, taken_ = 0, passedAt_ = 0;
   bool untaken_ = false;       // reading them was called off as nobody takes them
+  RunLog runs_;
+  Json were_ = RunLog::within(Json(), settings.stored["runs"]);   // its runs that are over, but on a small device
   // to remember: the version of its pictures, and the schedule that the robot is owed (Robot::owed()) and since when
   std::string images_;
   int owed_ = -1;

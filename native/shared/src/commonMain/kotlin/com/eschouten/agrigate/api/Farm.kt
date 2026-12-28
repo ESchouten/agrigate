@@ -50,5 +50,8 @@ suspend fun Farm.refresh(wait: Int): List<Source> = ask<Sources>("POST", "/api/r
 suspend fun Farm.command(machine: String, what: String, body: String = ""): Done = ask("POST", "/api/machines/${machine.encodeURLPathPart()}/$what", body)
 suspend fun Farm.routeSteps(machine: String, tag: String, wait: Int): RouteSteps =
   ask("GET", "/api/machines/${machine.encodeURLPathPart()}/routes/steps?wait=$wait&tag=${tag.encodeURLParameter()}")
+/** Those that began at [from] or later, and before [to]. */
+suspend fun Farm.runs(machine: String, from: String, to: String): List<LoggedRun> =
+  ask<Runs>("GET", "/api/machines/${machine.encodeURLPathPart()}/runs?from=${from.encodeURLParameter()}&to=${to.encodeURLParameter()}").runs
 suspend fun Farm.panel(machine: String, tag: String, wait: Int): Panel =
   ask("GET", "/api/machines/${machine.encodeURLPathPart()}/panel?wait=$wait&tag=${tag.encodeURLParameter()}")

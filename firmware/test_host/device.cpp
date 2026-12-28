@@ -31,6 +31,7 @@ SerialPort Serial;
 Chip ESP;
 volatile size_t heap = 100000;
 Device M5;
+Files_ LittleFS;
 Wifi WiFi;
 Mdns MDNS;
 Updater Update;
@@ -119,6 +120,15 @@ void Preferences::putString(const char* key, const char* value) {
     if (k != key) all.set(k.c_str(), v);
   std::ofstream(inState("flash.json")) << all.dump();
 }
+
+size_t File::readBytesUntil(char end, char* b, size_t size) {
+  size_t n = 0;
+  for (int c; n < size && (c = fgetc(f_.get())) != EOF && c != end;) b[n++] = (char)c;
+  return n;
+}
+bool Files_::exists(const char* path) { return !access(inState(path).c_str(), F_OK); }
+bool Files_::remove(const char* path) { return !::remove(inState(path).c_str()); }
+File Files_::open(const char* path, const char* mode) { return File(fopen(inState(path).c_str(), mode)); }
 
 // ---- the wifi
 struct Net { std::string name, password; };

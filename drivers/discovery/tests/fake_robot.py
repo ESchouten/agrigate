@@ -43,6 +43,17 @@ def encrypt_pin(pin: str) -> bytes:
 # What routes A to D are made of (HANDM. ROUTE); 0: none.
 ROUTE_PARTS = [[1, 0, 0], [2, 3, 0], [1, 2, 3], [4, 0, 0]]
 ROUTES = 14   # so many it knows
+BEGIN = 20 * 3600 + 21 * 60 + 19   # what its clock says when it is made: 20:21:19
+DAY = 24 * 3600
+
+
+@dataclass
+class Driven:
+    """A run it drove, by its own clock, in seconds since the midnight before it was made."""
+    number: int
+    route: int
+    begin: float
+    end: float
 
 
 @dataclass
@@ -110,11 +121,17 @@ TEXTS = {
 
 
 class FakeRobot:
-    def __init__(self, on=None, *, schedule=True, mode="home", version=b"DIS0018T4", slow=False, after=0.0, lang="nl", stop_asks=True, silent_pins=0, mute_after_pin=0, stray=0, next_run="21:00:00", step=None, step_s=0):
+    """With a clock (time.time, or a test's own) its time goes on, and it drives the runs of its time path and those it is
+    told to, step by step, which it keeps in `driven`. Without one it stands still at 20:21:19, where a test puts it."""
+
+    def __init__(self, on=None, *, schedule=True, mode="home", version=b"DIS0018T4", slow=False, after=0.0, lang="nl", stop_asks=True, silent_pins=0, mute_after_pin=0, stray=0, next_run="21:00:00", step=None, step_s=120, clock=None, path=None):
         self.on, self.schedule, self.mode, self.sel = on, schedule, mode, 0   # on: who gets what it sends
-        self.next_run = next_run   # its clock says 20:21:19
-        self.step = step           # of route 1; on the home screen: a run of its own schedule
-        self.step_s = step_s       # so many seconds for each: while it drives it shows them one after the other
+        self.next_run = next_run
+        self.route, self.number = 1, 10   # that it drives or drives next, and of its last run: that this counts them all is assumed
+        self.step = step           # of that route; on the home screen: a run of its own schedule
+        self.step_s = step_s       # so many seconds for each
+        self.clock, self.driven = clock, []
+        self._made, self._seen, self._left = clock and clock(), BEGIN, 0   # _seen: what it did is known until then
         self.version, self.pressed, self.answer, self.images_sent = version, [], None, 0
         self._images_announced = False
         self.ignored = []          # keys that came while the robot was still redrawing (slow mode)
@@ -133,15 +150,19 @@ class FakeRobot:
         self.parts, self.saved_parts = [list(p) for p in ROUTE_PARTS], [list(p) for p in ROUTE_PARTS]
         self.field = None          # the one of the three routes of A to D that is being changed
         self.pages = Pages(lang, can, text)   # the menu Routes (mode "pages")
+        self.pages.path = path or self.pages.path   # its schedule
         self._buf = bytearray()
         # slow: as a real robot over Bluetooth LE. A redraw arrives in pieces over ~0.5 s, and keys
         # pressed before its last piece is sent are ignored.
         # after: it also ignores keys for that many seconds after the last piece.
-        self.slow, self.after, self._busy_until, self._lock = slow, after, 0.0, threading.Lock()
+        self.slow, self.after, self._busy_until, self._lock = slow, after, 0.0, threading.RLock()
         self._live = False
         # slow: the first screen comes after the splash image (about a second), which Esc ends at once
         # (splash_skipped)
         self._splash, self.splash_skipped = slow, False
+        if mode in ("driving", "abort"):
+            self.drive(self.route, BEGIN, mode)
+            self.step = step or self.step
 
     def _live_values(self):
         # A real home screen writes the battery voltage again about every 250 ms, and the clock every
@@ -151,22 +172,58 @@ class FakeRobot:
             time.sleep(0.05)
             if time.monotonic() < self._busy_until:
                 continue
+            was = self.mode, self.step
+            self._go_on()
             n += 1
-            if self.mode == "home" and n % 5 == 0:
-                self._send(*(text(3, 4, f"20:21:{n // 20 % 60:02d}", int(self.schedule)) if n % 20 == 0 else []), *text(54, 76, "13500"))
+            if (self.mode, self.step) != was:
+                self.draw()
+            elif self.mode == "home" and n % 5 == 0:
+                self._send(*(text(3, 4, self._time() if self.clock else f"20:21:{n // 20 % 60:02}", int(self.schedule)) if n % 20 == 0 else []), *text(54, 76, "13500"))
             elif self.mode == "pages" and n % 8 == 0:
                 self._send(*self.pages.blink())
 
-    def _drive(self):
-        """Along the steps of route 1, and home."""
-        while self.mode in ("driving", "abort"):
-            time.sleep(self.step_s)
-            if self.mode == "driving":
-                if self.step == len(self.pages.steps[1]):
-                    self.mode, self.step, self.schedule = "home", None, self.answer == "ja"
-                else:
-                    self.step += 1
-                self.draw()
+    def now(self):
+        """Its clock, in seconds since the midnight before it was made."""
+        return BEGIN + (self.clock() - self._made if self.clock else 0)
+
+    def _time(self):
+        s = int(self.now()) % DAY
+        return f"{s // 3600:02}:{s // 60 % 60:02}:{s % 60:02}"
+
+    def _steps(self):
+        return self.pages.steps.get(self.route) or self.pages.steps[1]
+
+    def drive(self, route, begin, mode="driving"):
+        """[mode] is "home" for a run of its time path: a real robot keeps that screen then."""
+        with self._lock:
+            self.mode, self.route, self.number, self.step = mode, route, self.number + 1, 1
+            self.driven.append(Driven(self.number, route, begin, begin + len(self._steps()) * self.step_s))
+
+    def _go_on(self):
+        """What it did since the last time, by its clock."""
+        with self._lock:
+            now = self.now() if self.clock else self._seen
+            while self._seen < now:
+                if self.step:
+                    if self.mode not in ("home", "driving"):   # it was stopped
+                        break
+                    left = self.driven[-1].end - now
+                    if left > 0:
+                        self.step = max(1, len(self._steps()) - int(left / self.step_s))
+                        break
+                    if self.mode == "driving":
+                        self.schedule = self.answer == "ja"
+                    self.mode, self.step, self._seen = "home", None, max(self._seen, self.driven[-1].end)
+                due, route = min(((self._seen + ((h * 3600 + m * 60 - self._seen) % DAY or DAY), route) for h, m, route, _, on in self.pages.path if on), default=(None, None))
+                if not due:
+                    break
+                if due > now:
+                    self.route, self.next_run = route, f"{int(due) % DAY // 3600:02}:{int(due) // 60 % 60:02}:00"
+                    break
+                self._seen = due
+                if self.mode == "home" and self.schedule:   # else it passes that one over
+                    self.drive(route, due, "home")
+            self._seen = now
 
     def _send(self, *frames):
         self._out(Msg(1536, 244, 245, b"".join(frames)).to_bytes())
@@ -179,6 +236,7 @@ class FakeRobot:
                 self._live = False
 
     def draw(self):
+        self._go_on()
         f = [can([3, 1])]
         t = self.t
         if self.mode not in ("mainmenu", "pages"):   # the frame around the title, and that around it all
@@ -188,8 +246,8 @@ class FakeRobot:
             # last the clock and the battery voltage
             f += text(14, 4, t["home"]) + [can([3, 36, 15, 123, 70])] + ([can([3, 37, 1, 1, 11, 126])] if self.schedule else [])
             f += text(3, 105, " ON" if self.schedule else "OFF", int(self.schedule))
-            f += text(46, 76, "   10") + text(14, 58, self.next_run) + text(22, 94, "01") + text(38, 76, f"{self.step or '-':>5}")
-            f += text(30, 48, "------------") + text(3, 4, "20:21:19", int(self.schedule)) + text(54, 76, "13500")
+            f += text(46, 76, f"{self.number:5}") + text(14, 58, self.next_run) + text(22, 94, f"{self.route:02}") + text(38, 76, f"{self.step or '-':>5}")
+            f += text(30, 48, "------------") + text(3, 4, self._time(), int(self.schedule)) + text(54, 76, "13500")
         elif self.mode == "mainmenu":
             for i, m in enumerate(t["main"]):
                 f += text(4 + 8 * i, 0, f" {m:<15}")
@@ -232,11 +290,14 @@ class FakeRobot:
             f += text(54, 15, t["yes"]) + text(54, 97, t["no"])
         else:
             f += text(3, 20, t["drive"][0]) + text(14, 4, t["drive"][1])
-            f += text(14, 90, "1") + text(22, 90, "11") + text(30, 48, f"{self.pages.steps[1][(self.step or 2) - 1][0]:<12}") + text(38, 76, f"{self.step or 2:5}")
+            f += text(14, 90, f"{self.route}") + text(22, 90, f"{self.number}") + text(30, 48, f"{self._steps()[self.step - 1][0]:<12}") + text(38, 76, f"{self.step:5}")
         self._show(f)
 
     def _show(self, f):
         """Sends a page, or the part of it that changed; a slow robot in pieces."""
+        if (self.slow or self.clock) and not self._live:
+            self._live = True
+            threading.Thread(target=self._live_values, daemon=True).start()
         if not self.slow:
             self._send(*f)
             return
@@ -245,9 +306,6 @@ class FakeRobot:
             self._send(can([3, 1]), can([3, 36, 0, 0, 10]))
             splash_end = time.monotonic() + 1.0
         self._busy_until = time.monotonic() + 60
-        if not self._live:
-            self._live = True
-            threading.Thread(target=self._live_values, daemon=True).start()
 
         def pieces():                 # four pieces, 0.12 s apart; done drawing with the last one
             while self._splash and time.monotonic() < splash_end:
@@ -326,6 +384,7 @@ class FakeRobot:
             self.ignored.append(k)
             return
         self.pressed.append(k)
+        self._go_on()
         if self.mode == "home":
             # the real robot only leaves the home screen while the schedule is off
             if k == "start_stop": self.schedule = not self.schedule
@@ -408,21 +467,20 @@ class FakeRobot:
             self.mode, self.main_sel = "mainmenu", 3
         elif self.mode == "question" and k in ("soft1", "soft3"):
             self.answer = "ja" if k == "soft1" else "nee"
-            self.mode, self.step = "driving", 1
-            if self.step_s:
-                threading.Thread(target=self._drive, daemon=True).start()
+            self.drive(self.parts[self.sel][0], self.now())   # what it shows during the parts after that was not seen
         elif self.mode == "driving" and k == "back":
             self.mode = "STOPPED-BY-ESC"
         elif self.mode == "driving" and k == "start_stop":
             # Stop during a route: it stops at once and asks "Route gestopt. Route afmaken? Ja / Pauze / Nee"
             # (stop_asks).
             self.stopped = True
+            self._left, self.driven[-1].end = self.driven[-1].end - self.now(), self.now()
             if self.stop_asks:
                 self.mode = "abort"
             else:
                 self.mode, self.step, self.schedule = "home", None, False
         elif self.mode == "abort" and k == "soft1":    # Ja = finish the route: drives on
-            self.mode, self.stopped = "driving", False
+            self.mode, self.stopped, self.driven[-1].end = "driving", False, self.now() + self._left
         elif self.mode == "abort" and k == "soft2":    # Pauze (assumed: middle)
             self.mode = "paused"
         elif self.mode == "abort" and k == "soft3":    # Nee: route over, the schedule off (seen)
