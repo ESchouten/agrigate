@@ -122,7 +122,7 @@ def until(what, seconds=10):
 class FakeFarm:
     """routes: {"GET /path?query": answer}; a key ending in "*" answers every request that starts
     with the rest (for a query with the time in it). An answer is given as JSON; (status, text) is given
-    as it is; a function gets the request's JSON and returns one of those. Every path but
+    as it is; a function gets the request's JSON (or XML, as text) and returns one of those. Every path but
     `login` wants the login the server last handed out (`token`), else 401. With `key` (a server
     that takes a licence key instead, as T4C does) every path wants the header "licensekey" with
     that key, written exactly so: a real T4C fails on "Licensekey". streams: {"GET /path": function},
@@ -149,7 +149,7 @@ class FakeFarm:
                 else:
                     answer = farm.route(key)
                 if callable(answer):
-                    answer = answer(json.loads(body))
+                    answer = answer(body.decode() if "xml" in self.headers["Content-Type"] else json.loads(body))
                 status, text = answer if isinstance(answer, tuple) else (200, json.dumps(answer))
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
