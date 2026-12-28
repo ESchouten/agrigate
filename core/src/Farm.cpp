@@ -115,6 +115,7 @@ std::unique_ptr<Farm> Farm::open(const std::string& text, std::string& error) {
     if (s["memory"].isObject()) own.memory = s["memory"].dump();
     if (s["stored"].isObject()) own.stored = s["stored"];
     own.language = settings["language"].str();
+    own.device = farm->device_;
     own.keepLog = (size_t)std::max(0.0, settings["keepLog"].num((double)own.keepLog));
     const Json& only = s["read"];
     for (What w : (*driver)->reads) own.read[w] = only.isNull();

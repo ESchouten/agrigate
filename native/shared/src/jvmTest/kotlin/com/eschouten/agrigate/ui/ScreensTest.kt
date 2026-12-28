@@ -198,8 +198,12 @@ class ScreensTest {
     fun Page.robots() = blocks.filterIsInstance<Drawn>().single().drawing.shapes.count { it is Filled && it.ink == Ink.Robot }
     assertEquals(0, read.robots())
     read.row("map-route-2").press()
-    page("map") { row("map-route-2").checked }.press("map-follow")
-    assertEquals("The robot is not driving now.", page("map") { note("map-status") != null }.note("map-status")!!.text)
+    val second = page("map") { row("map-route-2").checked }
+    assertTrue(second.blocks[second.scroll!!.to] is Drawn && second.scroll!!.id > read.scroll!!.id)   // to the map, below the routes
+    second.press("map-follow")
+    val followed = page("map") { note("map-status") != null }
+    assertEquals("The robot is not driving now.", followed.note("map-status")!!.text)
+    assertEquals("map-status", (followed.blocks[followed.scroll!!.to] as Note).testId)
     page("map") { robots() == 1 }.press("map-unfollow")
     page("map") { buttons.any { it.testId == "map-follow" } && note("map-status") == null }
     shell.back()
@@ -215,7 +219,7 @@ class ScreensTest {
     val driving = page("map") { note("map-status")?.text?.startsWith("Route 1, step 4 of 10") == true }
     assertEquals("Route 1, step 4 of 10: follows the wall on the left, 8.0 m", driving.note("map-status")!!.text)
     val shapes = driving.blocks.filterIsInstance<Drawn>().single().drawing.shapes
-    assertTrue(shapes.any { it is Line && it.ink == Ink.Done } && shapes.any { it is Filled && it.ink == Ink.Robot })
+    assertTrue(shapes.any { it is Stripe && it.ink == Ink.Done } && shapes.any { it is Filled && it.ink == Ink.Robot })
   }
 
   @Test fun drivingByHand() = start("setup=done") {

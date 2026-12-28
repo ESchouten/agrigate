@@ -41,8 +41,8 @@ Connection::Connection(const std::string& pin, Lang lang, const std::string& ima
     look();
     tell([&] { news_.steps.push_back(s); }, true);
   };
-  robot_.onRoute = [this](int route, const std::vector<RouteStep>& steps) {
-    tell([&] { news_.routes.emplace_back(route, steps); }, true);
+  robot_.onRead = [this](ReadStep&& s) {
+    tell([&] { news_.read.push_back(std::move(s)); }, true);
   };
   robot_.onOwed = [this] { look(); };
   thread_ = std::thread([this] { run(); });

@@ -35,9 +35,10 @@ Wifi WiFi;
 Mdns MDNS;
 Updater Update;
 
+static std::atomic<uint32_t> passed{0};   // time that a test did not wait for
 uint32_t millis() {
   static const auto start = std::chrono::steady_clock::now();
-  return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+  return passed + (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 }
 void delay(uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 void configTime(long, int, const char*, const char*) {}
@@ -45,6 +46,7 @@ size_t SerialPort::write(const uint8_t* b, size_t n) { return fwrite(b, 1, n, st
 
 int xTaskCreatePinnedToCore(void (*run)(void*), const char*, uint32_t, void* with, int, TaskHandle_t*, int) {
   std::thread(run, with).detach();
+  delay(20);   // it goes first: its priority is higher than that of the loop
   return 1;
 }
 
@@ -265,6 +267,8 @@ static std::string tell(const std::string& said) {
   words >> what >> which;
   if (what == "down" || what == "up") {
     M5.getButton(which[0] - '0').finger = what == "down";
+  } else if (what == "later") {
+    passed += (uint32_t)std::stoul(which) * 1000;
   } else if (what == "free") {
     heap = std::stoul(which);
   } else if (what == "look") {

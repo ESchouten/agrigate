@@ -68,6 +68,12 @@ struct RouteStep {
   char side = 0;      // 'L' or 'R'
   std::optional<double> distance{}, angle{}, radius{}, wall{}, gyro{}, back{};
 };
+/** One that was read: the [nr]th of a route, from 1. 0: the robot does not have that route (any more). */
+struct ReadStep {
+  int route, nr;
+  bool last;
+  RouteStep step{};
+};
 
 /** Of what is said to people. */
 enum class Lang { Nl, En };
@@ -92,11 +98,11 @@ class Robot {
   Result startRoute(int route, bool check = false);
   /** What its routes are made of. Looks in the route menu, and selects and starts nothing. */
   Result readRoutes(std::vector<std::string>& runs);
-  /** The steps of its own routes [wanted], none: all it has. [known]: those that were read before. onRoute gives
-   *  them one by one. Changes nothing of them; the schedule is off meanwhile. */
+  /** The steps of its own routes [wanted], none: all it has. [known]: those that were read before. onRead gives
+   *  them one by one, a route that has to be read once more again from its first. Changes nothing of them; the
+   *  schedule is off meanwhile. */
   Result readSteps(std::vector<int> wanted, const std::vector<int>& known);
-  /** Without steps: the robot does not have it (any more). */
-  std::function<void(int route, const std::vector<RouteStep>&)> onRoute = [](int, const std::vector<RouteStep>&) {};
+  std::function<void(ReadStep&&)> onRead = [](ReadStep&&) {};
   /** How far that is, 0 to 100; -1: it does not. */
   int readPercent() const { return readPercent_; }
   /** A safety stop: one tap on Start/Stop on the driving screen, as on the robot's own panel. It stops at
@@ -170,7 +176,7 @@ class Robot {
   Result toRouteList();
   bool nextRoute(bool down);
   Result listRoutes(std::vector<int>& all);
-  Result readRoute(int route, std::vector<RouteStep>& steps, bool& there, const std::function<void(int)>& at);
+  Result readRoute(int route, bool& there, const std::function<void(int)>& at);
 
   Result fail(Result r, const char* nl, const char* en);
 

@@ -575,7 +575,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
     private fun corner(degrees: Double) = RouteStep("HOEK", "corner", angle = degrees, radius = 0.0)
     val OWN = listOf(
       OwnRoute(1, listOf(WATER, follow("left", 32.0, bump = true), corner(90.0), follow("left", 8.0, bump = true), corner(90.0), follow("left", 31.5), corner(90.0), straight(8.0), corner(90.0), HOME)),
-      OwnRoute(2, listOf(WATER, corner(45.0), straight(1.7), corner(-45.0), RouteStep("ULTRA_L_DST", "alongWall", "left", 28.0, wall = 1.2), corner(90.0), straight(1.2), corner(90.0), follow("left", 28.7), corner(90.0), straight(2.4), corner(90.0), HOME)),
+      OwnRoute(2, listOf(WATER, corner(45.0), straight(1.7), corner(-45.0), RouteStep("ULTRA_L_DST", "alongWall", "left", 28.0, wall = 1.65), corner(90.0), straight(1.2), corner(90.0), follow("left", 28.7), corner(90.0), straight(2.4), corner(90.0), HOME)),
       OwnRoute(3, listOf(WATER, follow("left", 14.0), corner(90.0), straight(5.6), corner(90.0), follow("right", 13.5), corner(90.0), straight(5.6), corner(90.0), HOME)),
       OwnRoute(4, listOf(WATER, follow("left", 6.0), corner(180.0), straight(5.5), corner(180.0), HOME)),
     )

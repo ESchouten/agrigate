@@ -13,7 +13,7 @@ struct WelcomeScreen: View {
           Text(w.lead).font(.system(size: scaled(16))).opacity(0.85).padding(.top, Space.m).padding(.bottom, 40)
           ForEach(w.features, id: \.id) { f in
             HStack(alignment: .top, spacing: Space.l) {
-              (f.glyph ?? .app).image.font(.system(size: 20))
+              f.glyph?.image.font(.system(size: 20))
                 .frame(width: 44, height: 44).background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: Radii.m, style: .continuous))
               VStack(alignment: .leading, spacing: 3) {
                 Text(f.title).font(.system(size: scaled(16), weight: .heavy))

@@ -122,7 +122,7 @@ static void log() {
 
 static void carry(void*) {
   esp_pthread_cfg_t cfg = esp_pthread_get_default_config();   // for the thread of the robot's own logic, that the driver starts from here
-  cfg.stack_size = 4096;   // it takes 2.9 KB
+  cfg.stack_size = 5120;   // a route start takes 2.9 KB, reading the steps of one about 4
   cfg.prio = 2;
   cfg.pin_to_core = 1;   // with this task, away from the drawing
   cfg.thread_name = "robot logic";

@@ -34,7 +34,7 @@ class MapOfTheRobotTest {
     assertEquals("Routes gelezen", shell.app.command("robot", "routes/steps/read").message)
     val read = page { blocks.any { it is Drawn } && buttons.any { it.testId == "map-follow" && it.enabled } }
     assertEquals(listOf("Route 1", "Route 2", "Route 4"), read.blocks.filterIsInstance<Rows>().single().rows.map { it.title })
-    assertTrue(read.blocks.filterIsInstance<Drawn>().single().drawing.shapes.any { it is Line && it.ink == Ink.Wall })
+    assertTrue(read.blocks.filterIsInstance<Drawn>().single().drawing.shapes.any { it is Stripe && it.ink == Ink.Wall })
 
     read.press("map-follow")   // first: the simulated robot begins anew with every connection
     page { status() == "De robot rijdt nu niet." }

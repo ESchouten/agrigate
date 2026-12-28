@@ -16,6 +16,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
@@ -37,6 +38,7 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.compose.ui.test.waitUntilDoesNotExist
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.eschouten.agrigate.app.AppStart
 import com.eschouten.agrigate.app.MemoryStore
 import com.eschouten.agrigate.host.DeviceHost
@@ -224,6 +226,7 @@ class ScenarioTest {
     tap("map-follow")
     waitText("map-status", tr.mapIdle)
     tapInList("map-route-2")
+    waitUntil(timeoutMillis = WAIT) { onNodeWithTag("map-status").getBoundsInRoot().top < 100.dp }   // right below the title, the map under it
     tap("back")
     waitFor("home")
   }

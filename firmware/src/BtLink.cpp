@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cstring>
 #include <mutex>
+#include <optional>
 
 #include "Log.h"
 
@@ -47,6 +48,8 @@ static BLEClient* client = nullptr;   // kept for every connection (BLEDevice ow
 static BLERemoteCharacteristic* rx = nullptr;   // the robot's: what is written to it
 static bool classicNow = false;       // the line that is open is a classic one
 static bool stuck = false;            // the last try was refused at once, on our side
+static const uint32_t kLetGoMs = 2000;
+static std::optional<uint32_t> ended; // when the last connection was over, or the last try for one
 static std::mutex mutex;
 static std::string inbox;             // from the Bluetooth task
 
@@ -71,6 +74,10 @@ static bool startClassic() {
 }
 
 void release() {
+  // The stack goes on for a moment after it says that a connection is over, or a try that was given up. Stopping it
+  // meanwhile crashes the device, in one of its own tasks.
+  while (ended && millis() - *ended < kLetGoMs) delay(10);
+  ended.reset();
   // LE first, while the host still runs (its client unregisters cleanly); it stops the host and the
   // controller, false: so Bluetooth can start again. Then the classic side frees its tasks.
   if (BLEDevice::getInitialized()) BLEDevice::deinit(false);
@@ -141,9 +148,7 @@ static bool openClassic(const std::string& address, std::string& why) {
 
 bool open(const Json& how, BtRobot& robot, std::string& why) {
   quiet();
-  // A try that was refused at once: the stack is stuck on our side, and restarts as with a power cycle.
-  // Only now, not right after that try: the stack is still letting go of it then, and stopping it
-  // crashes the device.
+  // a try that was refused at once: the stack is stuck on our side, and restarts as with a power cycle
   if (std::exchange(stuck, false)) release();
   if (robot.address.empty()) {
     const std::vector<BtRobot> found = search(how, true);
@@ -158,7 +163,9 @@ bool open(const Json& how, BtRobot& robot, std::string& why) {
     inbox.clear();
   }
   classicNow = robot.classic;
-  return robot.classic ? openClassic(robot.address, why) : openLe(how, robot.address, why);
+  if (robot.classic ? openClassic(robot.address, why) : openLe(how, robot.address, why)) return true;
+  ended = millis();
+  return false;
 }
 
 bool up() { return classicNow ? sppStarted && spp.connected(0) : client && client->isConnected(); }
@@ -189,6 +196,7 @@ void close() {
     for (const uint32_t t0 = millis(); client->isConnected() && millis() - t0 < 1000;) delay(10);
   }
   rx = nullptr;
+  ended = millis();
 }
 
 }  // namespace bt

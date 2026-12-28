@@ -67,8 +67,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -218,7 +216,6 @@ fun RouteBadge(letter: String, size: Dp = 52.dp, muted: Boolean = false) {
 /** An icon in a soft square. */
 @Composable
 fun Tile(glyph: Glyph, tone: Tone? = null, chosen: Boolean = false, size: Dp = 36.dp) {
-  if (glyph == Glyph.App) return AppLogo(size)
   val (fg, bg) = toneColors(if (chosen) Tone.Brand else tone ?: Tone.Neutral)
   Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(bg), contentAlignment = Alignment.Center) {
     Icon(glyph.icon, null, Modifier.size(size * 0.54f), tint = fg)
@@ -228,23 +225,14 @@ fun Tile(glyph: Glyph, tone: Tone? = null, chosen: Boolean = false, size: Dp = 3
 @Composable
 fun Dot(color: Color, size: Dp = 8.dp) = Box(Modifier.size(size).clip(CircleShape).background(color))
 
-/** The app's mark: a play button in a ring. [inverse]: red on a white tile. */
+/** The app's mark: the [Cow] on a tile. [inverse]: red on white. */
 @Composable
-fun AppLogo(size: Dp, inverse: Boolean = false) = Canvas(Modifier.size(size)) {
-  val w = this.size.width
-  val fg = if (inverse) Brand.red else Color.White
-  val tile = if (inverse) Brush.linearGradient(listOf(Color.White, Color.White)) else Brush.linearGradient(listOf(Brand.redLight, Brand.red, Brand.redDeep), Offset.Zero, Offset(w, w))
-  drawRoundRect(tile, cornerRadius = CornerRadius(w * 0.27f))
-  drawCircle(fg, w * 0.29f, Offset(w / 2, w / 2), style = Stroke(w * 0.065f))
-  val play = Path().apply {
-    moveTo(w * 0.435f, w * 0.375f)
-    lineTo(w * 0.435f, w * 0.625f)
-    lineTo(w * 0.64f, w * 0.50f)
-    close()
-  }
-  drawPath(play, fg)
-  drawPath(play, fg, style = Stroke(w * 0.05f, join = StrokeJoin.Round))
-}
+fun AppLogo(size: Dp, inverse: Boolean = false) = Icon(
+  Cow, null,
+  Modifier.size(size).clip(RoundedCornerShape(27))
+    .background(Brush.linearGradient(if (inverse) listOf(Color.White, Color.White) else listOf(Brand.redLight, Brand.red, Brand.redDeep))),
+  tint = if (inverse) Brand.red else Color.White,
+)
 
 // ---- buttons ----
 

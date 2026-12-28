@@ -166,19 +166,21 @@ class FakeRobot:
 
     def _live_values(self):
         # A real home screen writes the battery voltage again about every 250 ms, and the clock every
-        # second, also when nothing else changes.
+        # second, also when nothing else changes. On the page of a step of a route a value blinks.
         n = 0
         while self._live:
-            time.sleep(0.25)
+            time.sleep(0.05)
             if time.monotonic() < self._busy_until:
                 continue
             was = self.mode, self.step
             self._go_on()
+            n += 1
             if (self.mode, self.step) != was:
                 self.draw()
-            elif self.mode == "home":
-                n += 1
-                self._send(*(text(3, 4, self._time() if self.clock else f"20:21:{n // 4 % 60:02}", int(self.schedule)) if n % 4 == 0 else []), *text(54, 76, "13500"))
+            elif self.mode == "home" and n % 5 == 0:
+                self._send(*(text(3, 4, self._time() if self.clock else f"20:21:{n // 20 % 60:02}", int(self.schedule)) if n % 20 == 0 else []), *text(54, 76, "13500"))
+            elif self.mode == "pages" and n % 8 == 0:
+                self._send(*self.pages.blink())
 
     def now(self):
         """Its clock, in seconds since the midnight before it was made."""

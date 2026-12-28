@@ -307,6 +307,8 @@ jobs:
             --title "Agrigate $VERSION" \
             --notes "Agrigate $VERSION.
 
+          New in 2.1: a map of the barn, drawn from the manure robot's own routes, with where the robot is. The app reads the routes over Bluetooth or through the M5 buttons, and finds those on the phone's own hotspot too. The robot's display looks in the app as it does on the robot. And there is a new logo.
+
           New in 2.0: one app for all machines on the farm, on phone and computer. Programs of your own read all of it from one API (docs/api.md).
 
           New after 2.0.276: the app on Windows, Mac and Android no longer updates an older one. Install this version by hand, once: first remove the Agrigate that is there. A computer keeps its settings; on a phone you connect your machines again, and place the widgets again.

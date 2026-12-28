@@ -11,7 +11,7 @@ private const val LINE = 8f
 internal fun drawing(d: Panel.Display): Drawing {
   val shapes = mutableListOf<Shape>()
   for (a in d.inverted) shapes += Filled(box(a.x.toFloat(), a.y.toFloat(), a.width.toFloat(), a.height.toFloat()), Ink.Selected)
-  for (a in d.frames) shapes += Line(box(a.x + 0.5f, a.y + 0.5f, a.width.toFloat(), a.height.toFloat()).let { it + it.first() }, 0.5f, Ink.Faint)
+  for (a in d.frames) shapes += Stripe(box(a.x + 0.5f, a.y + 0.5f, a.width.toFloat(), a.height.toFloat()).let { it + it.first() }, 0.5f, Ink.Faint)
   val corners = corners(d)
   for (p in d.pictures) shapes += corners[p] ?: picture(p)
   for (t in d.texts) shapes += letters(t)
@@ -34,12 +34,12 @@ private fun letters(t: Panel.Display.Text): List<Shape> {
   return signs + Letters(x, y, t.text.map { if (it.code < 32) ' ' else it }.joinToString("").trimEnd(), LINE, Ink.Text, CELL)
 }
 
-private fun stroke(vararg at: Pair<Float, Float>, width: Float = 1.2f, dotted: Float = 0f) = Line(at.map { Dot(it.first, it.second) }, width, Ink.Text, dotted)
+private fun stroke(vararg at: Pair<Float, Float>, width: Float = 1.2f, dotted: Float = 0f) = Stripe(at.map { Dot(it.first, it.second) }, width, Ink.Text, dotted)
 
 private fun Shape.moved(x: Float, y: Float, mirrored: Float? = null): Shape {
   fun Dot.to() = Dot(x + (if (mirrored == null) this.x else mirrored - this.x), y + this.y)
   return when (this) {
-    is Line -> copy(dots = dots.map { it.to() })
+    is Stripe -> copy(dots = dots.map { it.to() })
     is Filled -> copy(dots = dots.map { it.to() })
     is Letters -> copy(x = x + this.x, y = y + this.y)
   }
@@ -51,11 +51,11 @@ private fun picture(p: Panel.Display.Picture): List<Shape> = when (p.number) {
   16 -> listOf(Filled(listOf(Dot(6f, 0f), Dot(12f, 5f), Dot(8.5f, 5f), Dot(8.5f, 10f), Dot(3.5f, 10f), Dot(3.5f, 5f), Dot(0f, 5f)), Ink.Text))   // forward
   in 70..73 -> (0..3).map { i ->   // at the edge: which of its four first screens this is
     val tab = listOf(Dot(5f, 8f * i), Dot(1f, 8f * i + 2), Dot(1f, 8f * i + 6), Dot(5f, 8f * i + 8))
-    if (i == p.number - 70) Filled(tab, Ink.Text) else Line(tab, 0.7f, Ink.Text)
+    if (i == p.number - 70) Filled(tab, Ink.Text) else Stripe(tab, 0.7f, Ink.Text)
   }
-  82, 83 -> listOf(Line(box(0.5f, 1.4f, 7f, 6.2f).let { it + it.first() }, 0.9f, Ink.Text)) +   // water in the time path: with a cross, or empty
+  82, 83 -> listOf(Stripe(box(0.5f, 1.4f, 7f, 6.2f).let { it + it.first() }, 0.9f, Ink.Text)) +   // water in the time path: with a cross, or empty
     if (p.number == 82) listOf(stroke(0.8f to 1.7f, 7.2f to 7.3f, width = 0.9f), stroke(7.2f to 1.7f, 0.8f to 7.3f, width = 0.9f)) else emptyList()
-  else -> listOf(Line(box(0.5f, 0.5f, 7f, 7f).let { it + it.first() }, 0.7f, Ink.Text), Letters(1f, 2f, "${p.number}", 4.5f, Ink.Text))
+  else -> listOf(Stripe(box(0.5f, 0.5f, 7f, 7f).let { it + it.first() }, 0.7f, Ink.Text), Letters(1f, 2f, "${p.number}", 4.5f, Ink.Text))
 }.map { it.moved(p.x.toFloat(), p.y.toFloat()) }
 
 /** From above, its front up. */

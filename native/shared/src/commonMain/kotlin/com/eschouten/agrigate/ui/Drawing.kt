@@ -10,7 +10,7 @@ data class Dot(val x: Float, val y: Float)
 sealed interface Shape
 
 /** Through [dots], in order. [dotted]: that long, with as much in between. */
-data class Line(val dots: List<Dot>, val width: Float, val ink: Ink, val dotted: Float = 0f, val round: Boolean = false) : Shape
+data class Stripe(val dots: List<Dot>, val width: Float, val ink: Ink, val dotted: Float = 0f, val round: Boolean = false) : Shape
 
 data class Filled(val dots: List<Dot>, val ink: Ink) : Shape
 

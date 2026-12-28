@@ -12,7 +12,7 @@ enum class Tone { Ok, Warn, Idle, Error, Brand, Neutral }
 
 /** An icon: Material's in Compose, an SF Symbol in SwiftUI. */
 enum class Glyph {
-  App, Check, Stop, Science, BluetoothOff, BluetoothSearching, Bluetooth, Lock, Pending, Visibility, Error,
+  Check, Stop, Science, BluetoothOff, BluetoothSearching, Bluetooth, Lock, Pending, Visibility, Error,
   Schedule, Shield, Touch, Robot, Add, Widgets, Translate, Logbook, Restart, Badge, Delete, Dialpad,
   Map, Phone, Computer, Server, Play, Refresh, Forward, Backward, Settings, Search, Animal, Milk, Gate, Alarm, Close, Share,
 }
@@ -41,7 +41,11 @@ data class Page(
   val buttons: List<Action> = emptyList(),
   /** Pulled down. */
   val refresh: Refresh? = null,
+  val scroll: Scroll? = null,
 )
+
+/** To the block [to], counted from 0, as a tap asked for that: again with every other [id]. */
+data class Scroll(val to: Int, val id: Int)
 
 data class Refresh(val busy: Boolean, val start: () -> Unit)
 

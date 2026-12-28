@@ -55,6 +55,7 @@ struct Settings {
   Json stored;                       // and what it had read then (Source::store)
   std::string language;              // of what is said to people: "en" or "nl"
   size_t keepLog = 500;              // entries of its log
+  bool device = false;               // the host is a small device: little memory, and an API that others ask
 };
 
 /** Something a consumer asks of one machine: what follows its id in the API's path. The source answers

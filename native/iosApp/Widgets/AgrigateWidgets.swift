@@ -12,15 +12,6 @@ private let widgetBg = Color(light: 0xFFFFFF, dark: 0x1E1C1C)
 private let tileBg = Color(light: 0xF6F4F3, dark: 0x2C2928)
 private let playBg = Color(light: 0xFFE5E7, dark: 0x3A2326)
 
-/// The app's mark, small: red rounded square with a white play triangle.
-private struct Mark: View {
-  var body: some View {
-    RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Brand.red)
-      .frame(width: 18, height: 18)
-      .overlay(Image(systemName: "play.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(.white).offset(x: 0.5))
-  }
-}
-
 /// The schedule switch, small: green with the knob right when on.
 private struct ScheduleSwitch: View {
   let on: Bool
@@ -93,7 +84,7 @@ struct BarView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 7) {
-        Mark()
+        AppLogo(size: 18)
         Text(entry.bar.title).font(.system(size: 14, weight: .bold)).lineLimit(1)
         Spacer(minLength: 8)
         // the schedule known: a chip with a switch, a tap switches it to the other state

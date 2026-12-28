@@ -15,9 +15,9 @@ struct Latest {
  *  for it (network::Alone). */
 Latest latest();
 
-enum class Installed { Yes, No, Forged, Stopped };
-/** Yes: it runs after a restart. [quietly]: any button stops it. */
-Installed install(const Manifest& release, bool quietly);
+enum class Failed { Broken, Forged, Stopped };
+/** Restarts with it, so it only comes back when that failed. [quietly]: any button stops it. */
+Failed install(const Manifest& release, bool quietly);
 
 /** Installs a newer version by itself: looked for once a day, and after a start. Never while somebody is at the
  *  buttons or the robot is owed something; a press stops it, and true says so. */

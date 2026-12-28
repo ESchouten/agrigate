@@ -20,7 +20,7 @@ struct DrawingView: View {
       for shape in d.shapes {
         if let f = shape as? Shared.Filled {
           ctx.fill(path(f.dots, close: true), with: .color(color(f.ink)))
-        } else if let l = shape as? Shared.Line {
+        } else if let l = shape as? Shared.Stripe {
           let dash = CGFloat(l.dotted) * s
           let style = StrokeStyle(lineWidth: CGFloat(l.width) * s, lineCap: l.round ? .round : .butt, lineJoin: l.round ? .round : .miter, dash: dash > 0 ? [dash, dash] : [])
           ctx.stroke(path(l.dots, close: false), with: .color(color(l.ink)), style: style)
