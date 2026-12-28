@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -30,29 +31,35 @@ def library_path() -> Path:
 
 
 _lib = None
+_loading = threading.Lock()
 
 
 def lib():
     global _lib
-    if _lib is None:
-        L = ctypes.CDLL(str(library_path()))
-        farm, text, i32, i64 = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32, ctypes.c_int64
-
-        def declare(names: str, *args, gives=None):
-            for name in names.split():
-                getattr(L, name).argtypes, getattr(L, name).restype = args, gives
-
-        # a text it gives is the caller's to free, so it comes as a pointer
-        declare("agrigate_open", text, ctypes.POINTER(farm), gives=farm)
-        declare("agrigate_stop agrigate_close agrigate_free", farm)
-        declare("agrigate_call", farm, text, text, text, ctypes.POINTER(i32), gives=farm)
-        declare("agrigate_next", farm, i32, i64, i32, gives=farm)
-        declare("agrigate_answer", farm, i32, i64, i32, i32, text, i32)
-        declare("agrigate_opened", farm, i32, i64)
-        declare("agrigate_received", farm, i32, i64, text, i32)
-        declare("agrigate_closed", farm, i32, i64, text)
-        _lib = L
+    with _loading:   # threads may be the first together, and it is built only once
+        if _lib is None:
+            _lib = load()
     return _lib
+
+
+def load():
+    L = ctypes.CDLL(str(library_path()))
+    farm, text, i32, i64 = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32, ctypes.c_int64
+
+    def declare(names: str, *args, gives=None):
+        for name in names.split():
+            getattr(L, name).argtypes, getattr(L, name).restype = args, gives
+
+    # a text it gives is the caller's to free, so it comes as a pointer
+    declare("agrigate_open", text, ctypes.POINTER(farm), gives=farm)
+    declare("agrigate_stop agrigate_close agrigate_free", farm)
+    declare("agrigate_call", farm, text, text, text, ctypes.POINTER(i32), gives=farm)
+    declare("agrigate_next", farm, i32, i64, i32, gives=farm)
+    declare("agrigate_answer", farm, i32, i64, i32, i32, text, i32)
+    declare("agrigate_opened", farm, i32, i64)
+    declare("agrigate_received", farm, i32, i64, text, i32)
+    declare("agrigate_closed", farm, i32, i64, text)
+    return L
 
 
 def taken(pointer) -> str | None:
