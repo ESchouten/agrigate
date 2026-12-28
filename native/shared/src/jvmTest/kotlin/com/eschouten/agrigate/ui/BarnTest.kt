@@ -123,6 +123,6 @@ class BarnTest {
   @Test fun aRouteWithoutLength() {
     val barn = Barn(listOf(OwnRoute(1, listOf(water.copy(back = null), corner(90.0), straight(0.0), charger))))
     val drawing = barn.drawing(barn.ways.single(), barn.ways.single().stretches[2].at(0.5), 3)
-    assertTrue(drawing.width.isFinite() && drawing.shapes.filterIsInstance<Line>().flatMap { it.dots }.all { it.x.isFinite() && it.y.isFinite() })
+    assertTrue(drawing.width.isFinite() && drawing.shapes.filterIsInstance<Stripe>().flatMap { it.dots }.all { it.x.isFinite() && it.y.isFinite() })
   }
 }

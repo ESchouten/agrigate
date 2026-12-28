@@ -25,7 +25,7 @@ import com.eschouten.agrigate.ui.Drawing
 import com.eschouten.agrigate.ui.Filled
 import com.eschouten.agrigate.ui.Ink
 import com.eschouten.agrigate.ui.Letters
-import com.eschouten.agrigate.ui.Line
+import com.eschouten.agrigate.ui.Stripe
 
 /** As wide as there is place for. [says]: for who cannot see it. */
 @Composable
@@ -41,7 +41,7 @@ fun DrawingView(d: Drawing, says: String, modifier: Modifier = Modifier) {
     d.background?.let { drawRect(colors.getValue(it)) }
     for (shape in d.shapes) when (shape) {
       is Filled -> drawPath(path(shape.dots, close = true), colors.getValue(shape.ink))
-      is Line -> drawPath(
+      is Stripe -> drawPath(
         path(shape.dots, close = false), colors.getValue(shape.ink),
         style = Stroke(
           shape.width * s, cap = if (shape.round) StrokeCap.Round else StrokeCap.Butt, join = if (shape.round) StrokeJoin.Round else StrokeJoin.Miter,

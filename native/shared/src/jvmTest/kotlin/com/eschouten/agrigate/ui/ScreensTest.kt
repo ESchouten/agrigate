@@ -219,7 +219,7 @@ class ScreensTest {
     val driving = page("map") { note("map-status")?.text?.startsWith("Route 1, step 4 of 10") == true }
     assertEquals("Route 1, step 4 of 10: follows the wall on the left, 8.0 m", driving.note("map-status")!!.text)
     val shapes = driving.blocks.filterIsInstance<Drawn>().single().drawing.shapes
-    assertTrue(shapes.any { it is Line && it.ink == Ink.Done } && shapes.any { it is Filled && it.ink == Ink.Robot })
+    assertTrue(shapes.any { it is Stripe && it.ink == Ink.Done } && shapes.any { it is Filled && it.ink == Ink.Robot })
   }
 
   @Test fun drivingByHand() = start("setup=done") {

@@ -155,11 +155,11 @@ internal fun Barn.drawing(way: Way, here: Spot?, step: Int?): Drawing {
     return at.map { (dx, dy) -> dot(x + (dx * cos(t) - dy * sin(t)) * size, y + (dx * sin(t) + dy * cos(t)) * size) }
   }
   val shapes = mutableListOf<Shape>()
-  for (w in drawn) shapes += Line(dots(w.spots), 0.9f, Ink.Floor, round = true)
-  shapes += Line(dots(way.spots), 0.9f, Ink.Route, round = true)
+  for (w in drawn) shapes += Stripe(dots(w.spots), 0.9f, Ink.Floor, round = true)
+  shapes += Stripe(dots(way.spots), 0.9f, Ink.Route, round = true)
   if (step != null && here != null) {
     val before = way.stretches.take(step - 1).flatMap { it.spots } + listOfNotNull(way.stretches.getOrNull(step - 1)?.spots?.first(), here)
-    shapes += Line(dots(before), 0.35f, Ink.Done, round = true)
+    shapes += Stripe(dots(before), 0.35f, Ink.Done, round = true)
   }
   var run = 0.0
   var next = 3.0
@@ -167,12 +167,12 @@ internal fun Barn.drawing(way: Way, here: Spot?, step: Int?): Drawing {
     val d = hypot(b.x - a.x, b.y - a.y)
     while (d > 0.01 && next <= run + d) {
       val k = (next - run) / d
-      shapes += Line(turned(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, atan2(b.x - a.x, a.y - b.y) * 180 / PI, scale, -0.26 to 0.2, 0.0 to -0.2, 0.26 to 0.2), (0.12 * scale).toFloat(), Ink.Label)
+      shapes += Stripe(turned(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, atan2(b.x - a.x, a.y - b.y) * 180 / PI, scale, -0.26 to 0.2, 0.0 to -0.2, 0.26 to 0.2), (0.12 * scale).toFloat(), Ink.Label)
       next += 6 * scale
     }
     run += d
   }
-  for (w in walls) shapes += Line(if (w.up) listOf(dot(w.at, w.from), dot(w.at, w.to)) else listOf(dot(w.from, w.at), dot(w.to, w.at)), (0.22 * scale).toFloat(), Ink.Wall)
+  for (w in walls) shapes += Stripe(if (w.up) listOf(dot(w.at, w.from), dot(w.at, w.to)) else listOf(dot(w.from, w.at), dot(w.to, w.at)), (0.22 * scale).toFloat(), Ink.Wall)
   fun sign(x: Double, y: Double, ink: Ink, vararg icon: Pair<Double, Double>) {
     shapes += Filled(turned(x, y, 0.0, scale, -0.55 to -0.8, 0.55 to -0.8, 0.8 to -0.55, 0.8 to 0.55, 0.55 to 0.8, -0.55 to 0.8, -0.8 to 0.55, -0.8 to -0.55), ink)
     shapes += Filled(turned(x, y, 0.0, scale, *icon), Ink.Text)
