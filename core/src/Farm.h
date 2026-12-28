@@ -43,6 +43,8 @@ class Farm {
   /** The same for who cannot wait here: [then] gets the answer, now, or later on a host's thread (in next()). */
   void ask(const std::string& method, const std::string& target, const std::string& body, std::function<void(const Answer&)> then);
   ~Farm();
+  /** What a request says after its "?": {"wait": "30"} */
+  static std::map<std::string, std::string> query(const std::string& target);
 
  private:
   /** One machine, with what each source has of it: its state, the animal it has, or both. */
@@ -115,7 +117,7 @@ class Farm {
   Question setUp(Source& s, const Json& body);
   /** [what] of a machine: a command, or (GET) something it shows only while it is asked for. [waitMs] -1:
    *  as long as it takes. */
-  Question command(const std::string& machine, const std::string& method, const std::string& what, const std::string& body, const std::string& tag, int64_t waitMs);
+  Question command(const std::string& machine, const std::string& method, const std::string& what, const Json& body, const std::string& tag, int64_t waitMs);
   Question shown(const std::shared_ptr<Command>& c) const;
   /** Something changed that a question may wait for. */
   void tell();

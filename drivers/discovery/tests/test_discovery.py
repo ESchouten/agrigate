@@ -6,8 +6,9 @@ from pathlib import Path
 
 os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-from farm_test import Farm, FarmError, drivers, run, until
+from farm_test import Bench, Farm, FarmError, drivers, ms, run, until
 from agrigate import farm as its_farm, links
+from agrigate.core import lib
 from fake_robot import FakeRobot
 
 KNOWN = {"lasting": {"images": b"DIS0018T4".hex()}}   # its pictures: the first connection is short
@@ -549,6 +550,90 @@ def test_what_is_not_followed():
     with by_itself(pin="0000", mode="driving") as (farm, later):   # again and again would lock it
         later(121, 0)
         later(780, 1)
+
+
+class Day:
+    """A robot with a clock, and an Agrigate next to it that reads it by itself: its hours pass in seconds."""
+
+    def __init__(self, *path, at=1_798_000_000, source={}, **settings):
+        self.at, self.off, self.away = at, 0, False   # off: so far is Agrigate's clock from the right time
+        self.robot = FakeRobot(lambda data: self.line and self.farm.received(self.now(), data), clock=lambda: self.at, path=path)
+        self.begin, self.settings, self.source, self.line = at - self.robot.now(), settings, {"driver": "discovery", "password": "4321", "name": "Barn", "memory": KNOWN, **source}, False
+        self.start()
+
+    def start(self):
+        """Its program starts, again."""
+        self.farm, self.line, self.told = Bench(self.source, refreshSeconds=300, **self.settings), False, []
+
+    def now(self):
+        return round((self.at + self.off) * 1000)
+
+    def until(self, hour, minute):
+        while self.robot.now() < hour * 3600 + minute * 60:
+            for task in self.farm.tasks(self.now()):
+                what = task.pop("do")
+                if what == "open" and self.away:
+                    self.farm.closed(self.now(), "no connection")
+                elif what == "open":
+                    self.line = True
+                    lib().agrigate_opened(self.farm.farm, 0, self.now())
+                elif what == "close":
+                    self.line = False
+                elif what == "send":
+                    self.robot.write(bytes.fromhex(task["hex"]))
+                elif what == "run":
+                    self.told.append(task["run"])
+                else:   # to keep, or to store
+                    self.source.update(task)
+            time.sleep(0.01 if self.line else 0)
+            self.at += 0.01 if self.line else 10
+
+    def runs(self, period=""):
+        return self.farm.get("/api/machines/Barn/runs" + period)["runs"]
+
+    def log(self, runs):
+        """[runs] against what it drove: (the number, how far off its begin and its duration are, in seconds, how far they may be)."""
+        drove = {d.number: d for d in self.robot.driven}
+        for r in runs:
+            d, begin, end = drove[r["number"]], ms(r["begin"]) / 1000 - self.begin, r["end"] and ms(r["end"]) / 1000 - self.begin
+            assert r["route"] == str(d.route)
+            yield r["number"], round(begin - d.begin), end and round(end - begin - (d.end - d.begin)), r["margin"]
+
+
+def test_the_log_of_its_runs():
+    day = Day([20, 40, 1, True, True], [22, 0, 2, True, True], [23, 15, 1, True, True])   # of 20, 12 and 20 minutes
+    day.until(20, 50)
+    assert day.runs() == []   # it is not over yet
+    day.until(21, 20)
+    day.robot.answer = "ja"
+    day.robot.drive(4, day.robot.now())   # started at the robot itself, and over before the next look: only its number tells
+    day.until(21, 59)
+    day.away = True
+    day.until(22, 13)
+    day.away = False
+    day.until(23, 20)
+    day.farm.stop()   # and it is started again
+    day.start()
+    day.until(23, 45)
+    (one, begin, off, margin), (two, late, wrong, unsure), (three, again, short, little) = day.log(day.runs())
+    assert (one, two, three) == (11, 13, 14) and abs(begin) <= 2 and abs(late) <= 2, (begin, late)
+    assert abs(off) <= margin <= 70 and abs(short) <= little <= 70, (off, margin, short, little)   # a look every two minutes
+    assert abs(wrong) <= 120 and unsure > 600, (wrong, unsure)   # it was out of reach all the time: nobody saw it drive
+    first, last = day.runs()[0], day.runs()[-1]
+    assert day.runs("?from=" + last["begin"]) == [last] and day.runs(f"?from={first['begin']}&to={last['begin']}") == day.runs()[:-1]
+    assert day.source["stored"]["runs"] == day.runs()
+
+
+def test_a_log_without_the_time():
+    """The buttons do not know the time after a power cut, until they are on a wifi: then it is known when the runs were."""
+    day = Day([20, 40, 1, True, True], [22, 0, 2, True, True], device=True, source={"id": "robot"})
+    day.off = 5000 - day.at
+    day.until(22, 5)
+    assert day.told == []
+    day.off = 0   # while it drives, and ten seconds go by
+    day.until(22, 30)
+    (one, begin, off, margin), (two, late, wrong, unsure) = day.log(day.told)
+    assert (one, two) == (11, 12) and max(map(abs, (begin, late))) <= 12 and abs(off) <= margin <= 70 and abs(wrong) <= unsure <= 70, (begin, off, margin, late, wrong, unsure)
 
 
 if __name__ == "__main__":

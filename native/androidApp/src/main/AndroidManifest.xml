@@ -47,6 +47,14 @@
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_tile_info" />
     </receiver>
     <receiver android:name=".WidgetTapReceiver" android:exported="false" />
+    <!-- a file that goes to another app -->
+    <provider
+        android:name="androidx.core.content.FileProvider"
+        android:authorities="${applicationId}.shared"
+        android:exported="false"
+        android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared" />
+    </provider>
     <activity
         android:name=".WidgetConfigureActivity"
         android:exported="true"

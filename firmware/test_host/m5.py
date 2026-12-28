@@ -147,3 +147,9 @@ class M5:
         assert self.it.wait(5) == 43
         time.sleep(1)   # a restart takes a while
         self.on()
+
+    def cut(self):
+        """The power, for a moment: only what is in the flash is left."""
+        self.it.kill()
+        self.it.wait()
+        self.on()

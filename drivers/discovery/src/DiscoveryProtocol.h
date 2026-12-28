@@ -151,6 +151,7 @@ struct Status {
   int schedule = -1;              // 1 on, 0 off, -1 unknown
   std::string clock, nextRun, route, action;
   int step = -1;                  // of the route that runs
+  int number = -1;                // of the run, or of the last one
   int batteryMv = -1;
   bool busy = true;               // it is not on its home screen or in the route menu
   bool driving = false;           // a route runs, on its own screen or, one of its schedule, on the home screen
