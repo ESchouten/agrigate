@@ -41,6 +41,8 @@ FONTS = {
     "ui_font_small": (600, 13, ALL, False),
 }
 
+MARKS = {"ui_cow": 26, "ui_cow_large": 132}   # px, with the room the tile has around it
+
 
 def from_lvgl(*path):
     """A file of the LVGL version the firmware uses."""
@@ -84,13 +86,14 @@ def icons():
 
 
 def mark():
-    """src/ui/ui_cow.c: the app's mark, how much of each pixel it covers."""
-    with tempfile.TemporaryDirectory() as folder:
-        png = os.path.join(folder, "ui_cow.png")
-        svg = os.path.join(ROOT, "native", "iosApp", "App", "Assets.xcassets", "Cow.imageset", "cow.svg")
-        subprocess.check_call([os.path.join(NM, ".bin", "resvg-js-cli"), "--fit-width", "132", svg, png])
-        subprocess.check_call([sys.executable, from_lvgl("LVGLImage.py"), "--ofmt", "C", "--cf", "A8", "-o", OUT, png])
-    print("wrote ui_cow")
+    """The app's mark, in both sizes: how much of each pixel it covers."""
+    svg = os.path.join(ROOT, "native", "iosApp", "App", "Assets.xcassets", "Cow.imageset", "cow.svg")
+    for name, px in MARKS.items():
+        with tempfile.TemporaryDirectory() as folder:
+            png = os.path.join(folder, name + ".png")
+            subprocess.check_call([os.path.join(NM, ".bin", "resvg-js-cli"), "--fit-width", str(px), svg, png])
+            subprocess.check_call([sys.executable, from_lvgl("LVGLImage.py"), "--ofmt", "C", "--cf", "A8", "-o", OUT, png])
+        print("wrote", name)
 
 
 if __name__ == "__main__":

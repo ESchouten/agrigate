@@ -31,6 +31,7 @@ LV_FONT_DECLARE(ui_font_big)
 LV_FONT_DECLARE(ui_font_huge)
 LV_FONT_DECLARE(ui_font_small)
 LV_IMAGE_DECLARE(ui_cow);
+LV_IMAGE_DECLARE(ui_cow_large);
 }
 
 namespace ui {
@@ -99,8 +100,10 @@ void share(int done, int total);
 const int kBarY = 138;
 /** A white label with a dot in [c] before its words; it ends at [right]. */
 void pill(const std::string& s, int right, int y, Color c);
-/** The app's mark, white, in the middle of the screen's width; [y]: the top of its horns. */
-void cow(int y);
+/** The app's mark on its tile, as in the app: red on white where the head is red, else white on red. */
+void mark(int x, int y);
+/** The same, large and without the tile, in the middle of the screen's width. */
+void largeMark(int y);
 
 // ---- shapes
 lv_obj_t* box(int x, int y, int w, int h, int r, Color fill);   // rounded
