@@ -22,7 +22,7 @@ class BarnTest {
   @Test fun anAlleyHasOneWallOnEachSide() {
     val barn = Barn(demo)
     val outer = barn.walls.filter { it.up && it.side == 1 && abs(it.at) < 1 }
-    assertEquals(1, outer.map { it.at }.distinct().size)   // three routes follow it, and one keeps 1.2 m from it
+    assertEquals(1, outer.map { it.at }.distinct().size)   // three routes follow it, and one keeps 1.65 m from it
     assertEquals(-HALF, outer.first().at, 0.001)
     val end = barn.walls.filter { !it.up && it.at < -30 }
     assertEquals(1, end.map { it.at }.distinct().size)
@@ -76,6 +76,27 @@ class BarnTest {
     val way = Barn(listOf(OwnRoute(4, listOf(follow("right", 8.0), charger)))).ways.single()
     assertEquals(Lies.Back, way.lies)
     assertEquals(8.0, way.spots.first().y, 0.01)
+  }
+
+  /** Without water it began at the charger as well when it comes back to just before that: the charger is where it
+   *  begins, and its last step drives the rest by itself. */
+  @Test fun theLastStepDrivesToTheCharger() {
+    val way = Barn(listOf(OwnRoute(1, listOf(follow("left", 20.0), corner(180.0), straight(22.5), corner(180.0), charger)))).ways.single()
+    assertEquals(Lies.Short, way.lies)
+    assertEquals(listOf(0.0, 0.0, -20.0), listOf(way.spots.first().x, way.spots.first().y, way.stretches[0].spots.last().y))
+    assertEquals(2.5, way.stretches.last().length, 0.1)
+    assertEquals(0.0, way.spots.last().y, 0.01)
+  }
+
+  /** What another route met soon after the charger is surer than what this one met at its end: both stay two walls. */
+  @Test fun twoRoutesAndTheWallBehindTheCubicles() {
+    fun front(meters: Double) = straight(meters).copy(untilBump = true)
+    val one = listOf(front(3.0), corner(-90.0), follow("right", 6.0), corner(90.0), front(1.5), corner(180.0), follow("right", 14.0),
+      corner(180.0), straight(12.0), corner(90.0), straight(6.0), corner(90.0), straight(5.0), corner(180.0), charger)
+    val two = listOf(front(3.6), corner(90.0), follow("left", 6.0), corner(180.0), straight(6.0), corner(-90.0), straight(5.6), corner(180.0), charger)
+    val across = Barn(listOf(OwnRoute(1, one), OwnRoute(2, two))).walls.filter { !it.up && it.side == 1 }.map { it.at }.distinct().sorted()
+    assertEquals(2, across.size, "$across")
+    assertTrue(across[1] - across[0] in 0.9..1.6, "$across")
   }
 
   @Test fun aRouteFromNowhereMakesNoWalls() {

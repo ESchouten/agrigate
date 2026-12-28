@@ -12,6 +12,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.sign
 import kotlin.math.sin
@@ -31,6 +32,7 @@ internal data class Spot(var x: Double, var y: Double, val heading: Double) {
 
 /** A step as it lies in the barn. [wall]: so far to the right of the robot's middle there is one, below 0 to the left. */
 internal class Stretch(val step: RouteStep, val spots: List<Spot>, val wall: Double?) {
+  val told = spots.last().copy()               // where it ends by the steps alone
   var against: Pair<Boolean, Double>? = null   // it lies against a wall that runs up or not, there
   val length get() = spots.length()
   /** Where the robot is at [part], 0..1, of it. */
@@ -47,8 +49,8 @@ internal class Stretch(val step: RouteStep, val spots: List<Spot>, val wall: Dou
   }
 }
 
-/** Where a route lies: from the charger and back, from it, up to it, or not known. */
-internal enum class Lies { Around, From, Back, Unknown }
+/** Where a route lies: from the charger and back, the same but for the last bit ([Short]), from it, up to it, or not known. */
+internal enum class Lies { Around, Short, From, Back, Unknown }
 
 internal class Way(val number: Int, val stretches: List<Stretch>, val lies: Lies) {
   val known get() = lies != Lies.Unknown && stretches.isNotEmpty()
@@ -99,10 +101,19 @@ internal class Barn(routes: List<OwnRoute>) {
     val steps = route.steps
     val starts = steps.first().kind == "water"   // that is at the charger
     val ends = steps.last().kind == "charger"
-    val lies = if (starts && ends) Lies.Around else if (starts) Lies.From else if (ends) Lies.Back else Lies.Unknown
-    var all = walk(if (lies == Lies.Around) guess(steps) else steps, 0.0)
+    var all = walk(if (starts && ends) guess(steps) else steps, 0.0)
+    val last = all.last().spots.last()
+    val lies = when {
+      starts && ends -> Lies.Around
+      starts -> Lies.From
+      // without water it began at the charger when it comes back to just before that, facing the same way
+      ends && abs(last.x) < 2 && last.y in -1.0..5.0 && cos(last.heading * PI / 180) > 0.7 -> Lies.Short
+      ends -> Lies.Back
+      else -> Lies.Unknown
+    }
     when (lies) {
       Lies.Around -> close(all)
+      Lies.Short -> last.run { x = 0.0; y = 0.0 }   // the last step drives on to the charger, it does not tell how far
       Lies.Back -> {   // laid back from its end, where it faces up
         all = walk(steps, -quarters(all.last().spots.last().heading) * 90.0)
         val (x, y) = all.last().spots.last().let { it.x to it.y }
@@ -145,7 +156,7 @@ internal class Barn(routes: List<OwnRoute>) {
         else if (!walled) heading += step.gyro ?: 0.0   // since the last corner: after a wall that is the turn the wall already gave
         spots += Spot(x, y, heading)
         step.distance?.takeIf { it != 0.0 }?.let(::go)
-        if (along && step.side != null) wall = (HALF + if (step.kind == "alongWall") step.wall ?: 0.0 else 0.0) * if (step.side == "right") 1 else -1
+        if (along && step.side != null) wall = max(HALF, step.wall ?: 0.0) * if (step.side == "right") 1 else -1   // that is from its middle
         step.back?.takeIf { it != 0.0 }?.let { go(-it) }
       }
       walled = along
@@ -245,11 +256,13 @@ internal class Barn(routes: List<OwnRoute>) {
 
   // ---- the walls
 
-  /** A wall as one step of a [way] met it, so far along that ([run]). [touch]: it was against it; [home]: right up to the charger. */
+  /** A wall as one step of a [way] met it, so far along that ([run]) and that far from the charger ([away]). [told]:
+   *  where it is by the steps alone; [touch]: it was against it. */
   private class Met(
-    val way: Way, val run: Double, val up: Boolean, val side: Int, val at: Double, val from: Double, val to: Double, val touch: Boolean, val by: Stretch?,
-    val home: Boolean = false,
+    val way: Way, val run: Double, val away: Double, val up: Boolean, val side: Int, val at: Double, val told: Double, val from: Double, val to: Double, val touch: Boolean, val by: Stretch?,
   ) {
+    /** What it drove along tells it best (0.1 m), and what it met soon after the charger: it goes off by 1 % of its way. */
+    val sure = 1 / ((if (touch && by != null) 0.01 else 0.09) + (away / 100).pow(2))
     val bump get() = by == null
     val length get() = to - from
   }
@@ -266,8 +279,10 @@ internal class Barn(routes: List<OwnRoute>) {
     val seen = mutableListOf<Met>()
     for (way in ways.filter { it.known }) {
       var run = 0.0
-      for ((i, s) in way.stretches.withIndex()) {
+      for (s in way.stretches) {
+        val before = run
         run += s.length
+        fun away(since: Double) = when (way.lies) { Lies.Around -> min(since, way.length - run); Lies.Back -> way.length - run; else -> since }
         val b = s.spots.last()
         val q = quarters(b.heading)
         val up = abs(q) % 2 == 0
@@ -276,12 +291,11 @@ internal class Barn(routes: List<OwnRoute>) {
           val off = (if (up) cos(q * PI / 2) else sin(q * PI / 2)) * s.wall
           val from = min(a.along(up), b.along(up))
           val to = max(a.along(up), b.along(up))
-          val home = way.stretches.getOrNull(i + 1)?.step?.kind == "charger"
-          if (to - from > 0.2) seen += Met(way, run, up, if (off > 0) -1 else 1, (a.across(up) + b.across(up)) / 2 + off, from, to, s.step.kind == "followWall", s, home)
+          if (to - from > 0.2) seen += Met(way, run, away(before), up, if (off > 0) -1 else 1, (a.across(up) + b.across(up)) / 2 + off, s.told.across(up) + off, from, to, s.step.kind == "followWall", s)
         }
         if (s.step.untilBump) {   // straight in front of it
           val ahead = if (up) -cos(q * PI / 2) else sin(q * PI / 2)
-          seen += Met(way, run, !up, if (ahead > 0) -1 else 1, b.across(!up) + ahead * HALF, b.along(!up) - HALF, b.along(!up) + HALF, touch = true, by = null)
+          seen += Met(way, run, away(run), !up, if (ahead > 0) -1 else 1, b.across(!up) + ahead * HALF, s.told.across(!up) + ahead * HALF, b.along(!up) - HALF, b.along(!up) + HALF, touch = true, by = null)
         }
       }
     }
@@ -291,7 +305,7 @@ internal class Barn(routes: List<OwnRoute>) {
   /** One route was against both, soon after each other, in places too far apart for one wall: as the front of the
    *  cubicles and the wall behind them. */
   private fun differ(p: Line, q: Line) = p.parts.any { a ->
-    a.touch && q.parts.any { b -> b.touch && a.way == b.way && abs(a.at - b.at) > 1 + 0.01 * abs(a.run - b.run) }
+    a.touch && q.parts.any { b -> b.touch && a.way == b.way && abs(a.told - b.told) > 1 + 0.01 * abs(a.run - b.run) }
   }
 
   private fun join(walls: MutableList<Line>, same: (Line, Line) -> Boolean, make: (Line, Line) -> Pair<Int, Double>) {
@@ -319,19 +333,11 @@ internal class Barn(routes: List<OwnRoute>) {
       join(walls, { p, q -> p.side == q.side && abs(p.at - q.at) < near && apart(p, q) < 10 && !differ(p, q) }) { p, q -> p.side to mean(p, q) }
     walls.removeAll { w -> w.length < 3 && w.parts.none { it.bump } }   // a short touch says too little
     for (w in walls) {
-      // its wheel against it counts first; of those the outer ones, as the robot cannot be past the wall
-      val touch = w.parts.filter { it.touch }
-      val use = (if (touch.sumOf { it.length } >= 3) touch else w.parts).sortedBy { it.at * w.side }
-      var left = use.sumOf { it.length } * 0.2
-      for (p in use) {
-        w.at = p.at
-        left -= p.length
-        if (left <= 0) break
-      }
-      touch.firstOrNull { it.home }?.let { w.at = -it.side * HALF }   // there the map begins
+      w.at = w.parts.sumOf { it.at * it.sure } / w.parts.sumOf { it.sure }
       if (!w.up && w.side == -far && end != null && abs(w.at - end) < 2.5 && walls.none { abs(it.at - end) < abs(w.at - end) && differ(it, w) }) w.at = end
     }
     join(walls, { p, q -> p.side == q.side && abs(p.at - q.at) < ALLEY && apart(p, q) < 0 && !differ(p, q) }) { p, q -> p.side to if (p.length >= q.length) p.at else q.at }
+    for (w in walls) w.parts.filter { it.touch }.minByOrNull { it.away }?.takeIf { it.away < 1 }?.let { w.at = it.at }   // at the charger: there the map begins
     // a thin wall between two alleys, seen from both sides
     join(walls, { p, q -> p.side + q.side == 0 && p.side != 0 && apart(p, q) <= 0 && (if (p.side > 0) p.at - q.at else q.at - p.at).let { it > -HALF && it < 1 } }) { p, q -> 0 to mean(p, q) }
     for (w in walls) {
@@ -356,14 +362,16 @@ internal class Barn(routes: List<OwnRoute>) {
   /** Where the routes drive through the line of a wall. */
   private fun through(w: Line): List<Double> = buildList {
     for (way in ways.filter { it.known }) {
-      var last: Spot? = null
+      var last = way.spots.first()
+      var side = sign(last.across(w.up) - w.at).takeIf { way.lies != Lies.Back }   // at the charger: that is sure
+      var at = 0.0   // where it last came to the other side
       for (s in way.stretches) for (p in s.spots) {
-        val d = p.across(w.up) - w.at
-        if (abs(d) < 2 * HALF && w.parts.none { it.by == s }) continue   // too near to tell on which side it is, unless it follows this one
-        last?.let { l ->
-          if (sign(l.across(w.up) - w.at) != sign(d)) add(l.along(w.up) + (p.along(w.up) - l.along(w.up)) * (w.at - l.across(w.up)) / (p.across(w.up) - l.across(w.up)))
-        }
+        val (a, b) = last.across(w.up) - w.at to p.across(w.up) - w.at
+        if (sign(a) != sign(b)) at = last.along(w.up) + (p.along(w.up) - last.along(w.up)) * a / (a - b)
         last = p
+        if (abs(b) < 2 * HALF && w.parts.none { it.by == s }) continue   // too near to tell on which side it is, unless it follows this one
+        if (side != null && side != sign(b)) add(at)
+        side = sign(b)
       }
     }
   }.sorted()

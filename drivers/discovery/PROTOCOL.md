@@ -256,7 +256,7 @@ what they are, as the names of the rows differ by language:
 | Step | Values, from the top |
 |---|---|
 | `_DST`, `_END`, `_EIND`, a word first | along a wall: its side (`Links`, `Rechts`), how far it drives (m) |
-| those with `_L_` in the name | along a wall at a distance: how far from it (`Ultra`, mm), how far it drives |
+| those with `_L_` in the name | along a wall at a distance: how far from it (`Ultra`, mm, by the routes of a real robot from its middle), how far it drives |
 | those, otherwise | straight on: how far (`e`: not known), and sometimes the correction (`Gyro.S`, degrees) |
 | no such code, a word first | takes in water: the side, how far it drives, how far back (`Back`, m) |
 | no such code, three numbers | a corner: its angle (degrees), how far back, its radius (`Straal`, mm) |
