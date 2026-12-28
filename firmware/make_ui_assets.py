@@ -1,9 +1,10 @@
-"""Makes the fonts of the buttons' screens, as C files for LVGL.
+"""Makes the fonts of the buttons' screens and the app's mark on them, as C files for LVGL.
 
 The output (src/ui/*.c) is committed, so a build needs none of this. Run it again only to
-change a font, a size or an icon:
+change a font, a size, an icon or the mark:
 
-    npm install lv_font_conv@1.5.3 @fontsource/inter@5.1.1      # once, in any folder
+    npm install lv_font_conv@1.5.3 @fontsource/inter@5.1.1 @resvg/resvg-js-cli@2.6.2-beta.1      # once, in any folder
+    pip install pypng lz4
     NODE_MODULES=<that folder>/node_modules python3 firmware/make_ui_assets.py
 
 Fonts: Inter (SIL Open Font License 1.1, rsms/inter), ASCII, the accented letters of western
@@ -14,8 +15,10 @@ import glob
 import os
 import subprocess
 import sys
+import tempfile
 
 FW = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(FW)
 OUT = os.path.join(FW, "src", "ui")
 NM = os.environ.get("NODE_MODULES", "node_modules")
 INTER = os.path.join(NM, "@fontsource", "inter", "files", "inter-latin-{}-normal.woff")
@@ -39,14 +42,12 @@ FONTS = {
 }
 
 
-def awesome():
-    """FontAwesome as shipped with the LVGL version the firmware uses."""
-    hits = glob.glob(os.path.join(FW, ".pio", "libdeps", "*", "lvgl", "scripts", "built_in_font",
-                                  "FontAwesome5-Solid+Brands+Regular.woff"))
-    hits += glob.glob(os.path.join(os.path.dirname(FW), "build", "lvgl-*", "scripts", "built_in_font",
-                                   "FontAwesome5-Solid+Brands+Regular.woff"))
+def from_lvgl(*path):
+    """A file of the LVGL version the firmware uses."""
+    hits = glob.glob(os.path.join(FW, ".pio", "libdeps", "*", "lvgl", "scripts", *path))
+    hits += glob.glob(os.path.join(ROOT, "build", "lvgl-*", "scripts", *path))
     if not hits:
-        sys.exit("FontAwesome not found: build the firmware once (pio run) so LVGL is fetched")
+        sys.exit(path[-1] + " not found: build the firmware once (pio run) so LVGL is fetched")
     return hits[0]
 
 
@@ -56,7 +57,7 @@ def fonts():
         cmd = [conv, "--bpp", "4", "--size", str(px), "--no-compress", "--format", "lvgl",
                "--font", INTER.format(weight), "-r", characters]
         if symbols:
-            cmd += ["--font", awesome(), "-r", SYMBOLS]
+            cmd += ["--font", from_lvgl("built_in_font", "FontAwesome5-Solid+Brands+Regular.woff"), "-r", SYMBOLS]
         path = os.path.join(OUT, name + ".c")
         cmd += ["--lv-include", "lvgl.h", "--lv-font-name", name, "-o", path]
         subprocess.check_call(cmd)
@@ -82,7 +83,18 @@ def icons():
     print("wrote Icons.h")
 
 
+def mark():
+    """src/ui/ui_cow.c: the app's mark, how much of each pixel it covers."""
+    with tempfile.TemporaryDirectory() as folder:
+        png = os.path.join(folder, "ui_cow.png")
+        svg = os.path.join(ROOT, "native", "iosApp", "App", "Assets.xcassets", "Cow.imageset", "cow.svg")
+        subprocess.check_call([os.path.join(NM, ".bin", "resvg-js-cli"), "--fit-width", "132", svg, png])
+        subprocess.check_call([sys.executable, from_lvgl("LVGLImage.py"), "--ofmt", "C", "--cf", "A8", "-o", OUT, png])
+    print("wrote ui_cow")
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     fonts()
     icons()
+    mark()

@@ -41,7 +41,8 @@ static void anyKey(Look look, const std::string& label, int y = kTap) { key(0, 2
 
 void start(const std::string& version) {
   Screen s("start", kH);
-  centred(kName, kW / 2, (kH - fontH(kBig)) / 2, kBig, kTitleOn);
+  cow(36);
+  centred(kName, kW / 2, 142, kBig, kTitleOn);
   centred(version, kW / 2, 212, kSmall, kLessOn);
 }
 
