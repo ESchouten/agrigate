@@ -96,6 +96,7 @@ void Robot::idle(uint32_t ms) {
 void Robot::settle(const Pred& expected) {
   const uint32_t start = t_.now();
   uint32_t since = start, v = screen.version();
+  const uint32_t quiet = editing_ ? 300 : 400;   // a value on the page of a step blinks every 400 ms; the parts of a page are never more than 245 ms apart (real robot)
   while (t_.now() - start < 4000 && t_.linkUp()) {
     if (!patient_ && expected && expected(screen) && screen.drawn()) return;
     keepAlive();
@@ -103,7 +104,7 @@ void Robot::settle(const Pred& expected) {
     if (screen.version() != v) {
       v = screen.version();
       since = t_.now();
-    } else if (t_.now() - since >= 400) {
+    } else if (t_.now() - since >= quiet) {
       return;
     }
   }

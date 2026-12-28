@@ -222,10 +222,10 @@ Actienr:     1              Ja    Pauze    Nee
 pages, so in every language of the robot:
 
 ```
-Routes            Route wijzigen     Route wijzigen    ROUTE:  1            ULTRA_L_DST 2
- Nieuwe route      Route wijzigen       Route   1       1  WATERVULLEN      Rit   :  12.0
- ...               Reset wijzigen       Route   2       2  ULTRA_L_DST      Ultra :  1000
- Route wijzigen                                         3  HOEK
+Routes            Route wijzigen     Route wijzigen    ROUTE:      1        WANDVOLG_DST    1     HOEK            3
+ Nieuwe route      Route wijzigen       Route   1       1 WANDVOLG_DST      Zijde :  Links         Hoek  :    90.0 <
+ ...               Reset wijzigen       Route   2       2 RECHTUIT_END      Rit   :  12.50 <       Back  :   0.25
+ Route wijzigen                         Route   3       3 HOEK                                     Straal:     200
 ```
 
 1. Home screen, no run within 6 minutes and not driving, otherwise `busy`. Schedule OFF, then Esc → main menu → its
@@ -247,23 +247,26 @@ Before each key the page has to be the one that is expected, otherwise it stops 
 | the steps | a title that ends in the number of the route, rows that begin with that of the step |
 | a step | another title, that ends in the number of the step |
 
-What a step is, follows from its rows (`label : value`) and from the codes in its name:
+The list of routes goes round: Up on the first is the last. After Esc a step is the first row of the list of steps. On the
+page of a step the value beside `<` blinks, every 400 ms.
 
-| Row | Is |
+What a step is, follows from the codes in its name and from whether its first value is a word. The place of the others tells
+what they are, as the names of the rows differ by language:
+
+| Step | Values, from the top |
 |---|---|
-| `L` or `R` | the side of the wall (`Zijde`); `ULTRA_L_DST` has it in its name |
-| `Ultra`, `Gyro.S`, `Back`/`BckDst` | how far from the wall (mm), the correction (degrees), how far back (m) |
-| one other number | how far it drives (`Rit`, in m; `e` = not known) |
-| two other numbers, without a side or a code in the name | a corner: its angle (`Hoek`, degrees) and radius (`Straal`, mm) |
-| any other after those, or a value that is not a number | not known: it is passed over, and the step tells what is left |
+| `_DST`, `_END`, `_EIND`, a word first | along a wall: its side (`Links`, `Rechts`), how far it drives (m) |
+| those with `_L_` in the name | along a wall at a distance: how far from it (`Ultra`, mm), how far it drives |
+| those, otherwise | straight on: how far (`e`: not known), and sometimes the correction (`Gyro.S`, degrees) |
+| no such code, a word first | takes in water: the side, how far it drives, how far back (`Back`, m) |
+| no such code, three numbers | a corner: its angle (degrees), how far back, its radius (`Straal`, mm) |
 
-`_DST` drives so far and `_END` or `_EIND` until it bumps into something: along a wall at a distance (with `Ultra`), against
-it (with a side), or straight on. A step without such a code that has a side or goes back takes in water.
+`_DST` drives so far, `_END` or `_EIND` until it bumps into something. The side is known by the first letter of its word, that
+differs between left and right in every language that the robot was seen to have.
 
-**Taken to be so, not seen:** the editor was only seen in Dutch. The codes and the words `Ultra`, `Gyro.S` and `Back` are not
-Dutch there either, so they are taken to be the same in every language. Where they are not, a step is `other`.
+**Taken to be so, not seen:** the editor was only seen in Dutch, so the codes are taken to be the same in every language: where
+they are not, a step is `other` or a corner. The page of a step that takes in water was not seen on a real robot.
 
 `Actienr` is the number of the step in this list, on the driving screen and on the home screen.
 
-To check at the robot, first with one short route (`{"routes": [4]}`): that every page is the one that is expected, that
-the schedule is back afterwards and after a cancel, and the numbers of the pictures of the corners.
+To check at the robot: the editor in another language, a step that takes in water, and the numbers of the pictures of the corners.

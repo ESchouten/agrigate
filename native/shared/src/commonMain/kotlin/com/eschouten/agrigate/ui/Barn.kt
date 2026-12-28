@@ -127,6 +127,7 @@ internal class Barn(routes: List<OwnRoute>) {
         spots += Spot(x, y, heading)
       }
       var wall: Double? = null
+      val along = step.kind == "followWall" || step.kind == "alongWall"
       if (step.kind == "corner") {
         step.back?.takeIf { it != 0.0 }?.let { go(-it) }
         val turn = (step.angle ?: 0.0) / TURNS
@@ -140,15 +141,14 @@ internal class Barn(routes: List<OwnRoute>) {
           spots += Spot(x, y, heading)
         }
       } else {
-        val along = step.kind == "followWall" || step.kind == "alongWall"
         if (along) heading = quarters(heading) * 90.0
         else if (!walled) heading += step.gyro ?: 0.0   // since the last corner: after a wall that is the turn the wall already gave
         spots += Spot(x, y, heading)
         step.distance?.takeIf { it != 0.0 }?.let(::go)
-        if (along) wall = (HALF + if (step.kind == "alongWall") step.wall ?: 0.0 else 0.0) * if (step.side == "right") 1 else -1
+        if (along && step.side != null) wall = (HALF + if (step.kind == "alongWall") step.wall ?: 0.0 else 0.0) * if (step.side == "right") 1 else -1
         step.back?.takeIf { it != 0.0 }?.let { go(-it) }
       }
-      walled = wall != null
+      walled = along
       Stretch(step, spots, wall)
     }
   }

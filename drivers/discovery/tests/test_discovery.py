@@ -380,7 +380,7 @@ def test_its_own_routes():
         two = first["routes"][0]["steps"]
         assert [s["kind"] for s in two] == ["water", "alongWall", "corner", "straight", "corner", "charger"], two
         assert two[1] == {"type": "ULTRA_L_DST", "kind": "alongWall", "side": "left", "distance": 12.0, "untilBump": False, "angle": None, "radius": None, "wall": 1.0, "gyro": None, "back": None}
-        assert two[2]["angle"] == 180 and two[3]["distance"] is None and two[0]["back"] == 0.5   # "Rit : e": it does not tell
+        assert two[2]["angle"] == 180 and two[2]["back"] == 0 and two[3]["distance"] is None and two[0]["back"] == 0.5   # "Rit : e": it does not tell
         until(lambda: not connected())
         assert Air.robot.mode == "home" and Air.robot.schedule and pressed() == [], pressed()   # nothing was changed
         assert refused(farm.call, "POST", "/api/machines/Barn/routes/steps/read", {"routes": [0]}) == "badRequest"
@@ -398,12 +398,12 @@ def test_its_own_routes():
 
 def test_its_own_routes_in_every_language():
     water, wall = dict(kind="water", side="left", distance=0.0, back=0.5), dict(kind="followWall", side="left", distance=20.0)
-    corner, straight, charger = dict(kind="corner", angle=90.0, radius=0.0), dict(kind="straight", distance=3.0, gyro=0.0), dict(kind="charger")
+    corner, straight, charger = dict(kind="corner", angle=90.0, radius=0.0, back=0.0), dict(kind="straight", distance=3.0, gyro=0.0), dict(kind="charger")
     one = [water, wall, corner, straight, corner, {**wall, "untilBump": True}, corner, straight, corner, charger]
-    two = [water, dict(kind="alongWall", side="left", distance=12.0, wall=1.0), {**corner, "angle": 180.0}, dict(kind="straight", gyro=0.0), {**corner, "angle": 180.0}, charger]
+    two = [water, dict(kind="alongWall", side="left", distance=12.0, wall=1.0), {**corner, "angle": 180.0}, dict(kind="straight"), {**corner, "angle": 180.0}, charger]
     none = dict(side=None, distance=None, untilBump=False, angle=None, radius=None, wall=None, gyro=None, back=None)
-    for lang, route, steps in ("en", 2, two), ("xx", 1, one):
-        with barn(lang=lang, schedule=True) as farm:
+    for lang, route, steps in ("en", 2, two), ("xx", 1, [{**step, "side": None} for step in one]):   # nobody knows left from right in xx
+        with barn(lang=lang, schedule=True, slow=lang == "en") as farm:
             farm.call("POST", "/api/machines/Barn/routes/steps/read?wait=0", {"routes": [route]})
             until(lambda: farm.machine("Barn")["lastCommand"], 58)
             assert farm.machine("Barn")["lastCommand"]["done"] == "read", farm.machine("Barn")["lastCommand"]
@@ -414,23 +414,22 @@ def test_its_own_routes_in_every_language():
             assert Air.robot.mode == "home" and Air.robot.schedule and Air.robot.pages.entered == []
 
 
-def test_its_own_routes_with_rows_that_are_not_known():
-    with barn(schedule=True) as farm:   # what is known of a step is told, and the rest of the route is read
-        more = dict(speed="180", mode="auto")
-        Air.robot.pages.steps = {1: [("WATERVULLEN", dict(side="L", run="0.0", reverse="0.5", **more)), ("RECHTUIT_DST", dict(run="3.0", gyro="--", **more)),
-                                     ("HOEK", dict(turn="90.0", curve="0", **more)), ("SPIRAAL", more), ("LADER_DRIVE", {})]}
+def test_the_sides_of_its_own_routes():
+    with barn(schedule=True) as farm:
+        left, right = ("Links", "Left", "Gauche", "Sinistra", "Izquierda"), ("Rechts", "Right", "Droite", "Destra", "Derecha")
+        Air.robot.pages.steps = {1: [("WANDVOLG_DST", dict(side=side, run="15.25")) for side in left + right] + [("WACHTTIJD", dict(run="5")), ("LADER_DRIVE", {})]}
         farm.call("POST", "/api/machines/Barn/routes/steps/read?wait=0", {"routes": [1]})
         until(lambda: farm.machine("Barn")["lastCommand"], 58)
         assert farm.machine("Barn")["lastCommand"]["done"] == "read", farm.machine("Barn")["lastCommand"]
         route, = farm.call("GET", "/api/machines/Barn/routes/steps")["routes"]
-        assert [(s["kind"], s["distance"], s["angle"], s["gyro"], s["back"]) for s in route["steps"]] == [
-            ("water", 0, None, None, 0.5), ("straight", 3, None, None, None), ("corner", None, 90, None, None), ("other", None, None, None, None), ("charger", None, None, None, None)], route
+        assert [(s["kind"], s["side"], s["distance"]) for s in route["steps"]] == [
+            *[("followWall", "left", 15.25)] * 5, *[("followWall", "right", 15.25)] * 5, ("other", None, None), ("charger", None, None)], route
 
 
 def test_its_own_routes_are_not_read():
     with barn(next_run="20:24:00") as farm:
         assert refused(farm.command, "Barn", "routes/steps/read") == "busy" and Air.robot.pressed == []
-    with barn(next_run="20:27:27", schedule=True) as farm:   # a run begins soon once the first of them was read: the rest is for later
+    with barn(next_run="20:27:23", schedule=True) as farm:   # a run begins soon once the first of them was read: the rest is for later
         assert refused(farm.command, "Barn", "routes/steps/read", {"routes": [4, 1]}) == "busy"
         assert [r["number"] for r in farm.call("GET", "/api/machines/Barn/routes/steps")["routes"]] == [4] and Air.robot.mode == "home" and Air.robot.schedule
     with barn(schedule=True) as farm:   # a menu that is not as it should be: whatever that row is, nothing is done there

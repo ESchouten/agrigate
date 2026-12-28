@@ -1,8 +1,9 @@
 """The simulated robot's menu Routes: a new route, the time path, and every other page that a recording of the
-maker's own app on a real robot shows. Texts and places are those of the recording (Dutch; English and "xx", nonsense, are made up).
+maker's own app on a real robot shows, and the pages to change a route, as the log of another real robot tells them. Texts and
+places are those (Dutch; English and "xx", nonsense, are made up).
 
-Not from a real robot, as a recording does not tell: the numbers of the pictures of the corners (CORNERS), and the layout of
-the pages to change a route.
+Not from a real robot, as a recording does not tell: the numbers of the pictures of the corners (CORNERS), and the page of a
+step that takes in water.
 """
 import codecs
 
@@ -16,7 +17,7 @@ ANGLES = [[None, 90, None], [5, 25, None], [45, 60, None], [90, 90, None]]
 
 TEXTS = {
     "nl": dict(routes="Routes", items=["Nieuwe route", "Wissen route", "Tijdspad", "Blokkade route", "Route analyse", "Snelheid route", "Snelheid actie",
-                                       "Beepfrequ route", "Route kopiëren", "Route wijzigen", "Wiel correctie", "Backup route", "Sproeier route"],
+                                       "Beepfrequ route", "Route kopieëren", "Route wijzigen", "Wiel correctie", "Backup route", "Sproeier route"],
                new="Nieuwe route", number="Routenummer:", first="Zet Discovery\reerst in lader!", charger="LADER", notice="MELDING", alarm="ALARM",
                bumps="LET OP: Botspunten!\rProgrammeer zoveel\rmogelijk botspunten.\rPR-toets==langzaam\rDiscovery stopt zelf!", what=["Nieuwe acties", "Bestaande route"],
                choose="Actie keuze", actions=["Watervullen", "Wandvolgen L", "Wandvolgen R", "Rechtuit", "Hoek R -->", "Hoek L <--", "Ultrasoon L", "Lader", "Wachttijd"],
@@ -24,7 +25,8 @@ TEXTS = {
                stopped="Status:\rRitDst :", hand="Hand stop", cancel="ANNUL", keep="Nieuwe route\ropslaan?", yes="Ja", no="Nee", delete="Delete route",
                path="TIJD ROUTE WATER", on="AAN", off="UIT", saving="OPSLAAN....", same="Er zijn de-\rzelfde\rtijdstippen!", day="Het tijdpad bevat\r 19 % rijtijd.\r {} Routes per dag",
                block="Blokkade route", spray="Sproei route", wheel="Wiel correctie", all="Alle afstanden +/- %", correction="correctie:  0.0 %",
-               change="Route wijzigen", reset="Reset wijzigen", route="Route", units="Afstanden in meters,\rhoeken in graden.", side="Zijde", run="Rit", turn="Hoek", curve="Straal"),
+               change="Route wijzigen", reset="Reset wijzigen", route="Route", units="Let op eenheden:\rAfstanden --> meters\rUltraafst.--> mm\rGyro/hoek --> graden\rStraal    --> mm",
+               side="Zijde", left="Links", right="Rechts", run="Rit", turn="Hoek", curve="Straal"),
     "en": dict(routes="Routes", items=["New route", "Delete route", "Timepath", "Block route", "Route analysis", "Speed route", "Speed action",
                                        "Beep freq route", "Copy route", "Modify route", "Wheel correction", "Backup route", "Spray route"],
                new="New route", number="Routenumber:", first="Put Discovery\rin charger first!", charger="CHARGER", notice="MESSAGE", alarm="ALARM",
@@ -34,13 +36,11 @@ TEXTS = {
                stopped="Status:\rRunDst :", hand="Hand stop", cancel="CANCEL", keep="Save new\rroute?", yes="Yes", no="No", delete="Delete route",
                path="TIME ROUTE WATER", on="ON", off="OFF", saving="SAVING....", same="There are\requal times!", day="The timepath has\r 19 % driving.\r {} Routes a day",
                block="Block route", spray="Spray route", wheel="Wheel correction", all="All distances +/- %", correction="correction: 0.0 %",
-               change="Modify route", reset="Modify reset", route="Route", units="Distances in metres,\rangles in degrees.", side="Side", run="Run", turn="Angle", curve="Radius"),
+               change="Modify route", reset="Modify reset", route="Route", units="Note the units:\rDistances --> metres\rUltradist.--> mm\rGyro/angle--> degrees\rRadius    --> mm",
+               side="Side", left="Left", right="Right", run="Run", turn="Angle", curve="Radius"),
 }
-# (made up: rows that a robot may have and we do not know)
-for t, more in ("nl", ("Snelh", "Stand")), ("en", ("Speed", "Mode")):
-    TEXTS[t] |= dict(zip(("speed", "mode"), more, strict=True))
 TEXTS["xx"] = {k: [codecs.encode(i, "rot13") for i in v] if isinstance(v, list) else codecs.encode(v, "rot13") for k, v in TEXTS["nl"].items()}
-# What its Dutch does not translate either: taken to be the same in every language. So are the codes behind the name of a step (_DST).
+# What its Dutch does not translate either. So are the codes behind the name of a step (_DST), taken to be the same in every language.
 SAME = dict(wall="Ultra", gyro="Gyro.S", reverse="Back")
 CALLED = {"WATERVULLEN": "FILL_WATER", "WANDVOLG": "WALLFLW", "HOEK": "CORNER", "RECHTUIT": "STRAIGHT", "LADER": "CHARGER"}
 
@@ -52,13 +52,13 @@ def called(step, lang):
 
 
 # What route 1 and 2 are made of, as the route editor tells it: a barn that is made up, two alleys of 20 m.
+WATER = ("WATERVULLEN", dict(side="left", run="0.00", reverse="0.50"))
+RIGHT, ROUND = (("HOEK", dict(turn=angle, reverse="0.00", curve="0")) for angle in ("90.0", "180.0"))
+ACROSS = ("RECHTUIT_DST", dict(run="3.00", gyro="0.0"))
 STEPS = {
-    1: [("WATERVULLEN", dict(side="L", run="0.0", reverse="0.5")), ("WANDVOLG_DST", dict(side="L", run="20.0")), ("HOEK", dict(turn="90.0", curve="0")),
-        ("RECHTUIT_DST", dict(run="3.0", gyro="0.0")), ("HOEK", dict(turn="90.0", curve="0")), ("WANDVOLG_END", dict(side="L", run="20.0")),
-        ("HOEK", dict(turn="90.0", curve="0")), ("RECHTUIT_DST", dict(run="3.0", gyro="0.0")), ("HOEK", dict(turn="90.0", curve="0")), ("LADER_DRIVE", {})],
-    2: [("WATERVULLEN", dict(side="L", run="0.0", reverse="0.5")), ("ULTRA_L_DST", dict(run="12.0", wall="1000")), ("HOEK", dict(turn="180.0", curve="0")),
-        ("RECHTUIT_DST", dict(run="e", gyro="0.0")), ("HOEK", dict(turn="180.0", curve="0")), ("LADER_DRIVE", {})],
-    4: [("WANDVOLG_DST", dict(side="R", run="8.0")), ("LADER_DRIVE", {})],
+    1: [WATER, ("WANDVOLG_DST", dict(side="left", run="20.00")), RIGHT, ACROSS, RIGHT, ("WANDVOLG_END", dict(side="left", run="20.00")), RIGHT, ACROSS, RIGHT, ("LADER_DRIVE", {})],
+    2: [WATER, ("ULTRA_L_DST", dict(wall="1000", run="12.00")), ROUND, ("RECHTUIT_DST", dict(run="e")), ROUND, ("LADER_DRIVE", {})],
+    4: [("WANDVOLG_DST", dict(side="right", run="8.00")), ("LADER_DRIVE", {})],
 }
 
 
@@ -72,6 +72,7 @@ class Pages:
         self.new = []             # the actions of the route that is being made: name, angle or None
         self.saved = {}           # the routes that were made here
         self.steps = {route: [(called(name, lang), values) for name, values in steps] for route, steps in STEPS.items()}
+        self.lit = False          # the value that blinks
         self.entered = []         # keys that change a route: Enter within a step, a soft key on the pages to change one
         self.routes()
 
@@ -97,7 +98,7 @@ class Pages:
         if self.at == "changelist":
             return t["change"], 14, 15, [f"   {t['route']}  {n:2}" for n in sorted(self.steps)]
         if self.at == "steps":
-            return f"{t['route'].upper()}: {self.route:2}", 14, 17, [f" {i + 1:<3}{name}" for i, (name, _) in enumerate(self.steps[self.route])]
+            return None, 10, 18, [f" {i + 1:2} {name}" for i, (name, _) in enumerate(self.steps[self.route])]
         return None
 
     def shown(self):
@@ -105,26 +106,30 @@ class Pages:
         return 4 if self.at == "steps" else 5
 
     def list(self, rows, x, width):
-        f, n = [], self.shown()
+        f, n, y = [], self.shown(), 15 if self.at == "steps" else 18
         for i, row in enumerate(rows[self.top:self.top + n]):
-            f += self.text(18 + 8 * i, x, f"{row:<{width}}")
+            f += self.text(y + 8 * i, x, f"{row:<{width}}")
             if self.top + i == self.sel:
-                f += [self.can([3, 37, 18 + 8 * i, x, 8, 6 * width])]
+                f += [self.can([3, 37, y + 8 * i, x, 8, 6 * width])]
         if self.top:
-            f += [self.can([3, 32, 18, x + 6 * (width - 1), int(self.sel == self.top), 30])]
+            f += [self.can([3, 32, y, x + 6 * (width - 1), int(self.sel == self.top), 30])]
         if self.top + n < len(rows):
-            f += [self.can([3, 32, 10 + 8 * n, x + 6 * (width - 1), int(self.sel == self.top + n - 1), 31])]
+            f += [self.can([3, 32, y + 8 * n - 8, x + 6 * (width - 1), int(self.sel == self.top + n - 1), 31])]
         return f
 
     def move(self, key, n):
-        self.sel = min(n - 1, self.sel + 1) if key == "down" else max(0, self.sel - 1)
+        to = self.sel + (1 if key == "down" else -1)
+        self.sel = to % n if self.at == "changelist" else min(n - 1, max(0, to))   # that one goes round
         self.top = min(self.sel, max(self.top, self.sel - self.shown() + 1))
 
     # ---- what it shows
+    def frame(self):
+        return [self.can([3, 33, 0, 0, 12, 127]), self.can([3, 33, 0, 0, 63, 127])]
+
     def title(self, text, inverse=False):
         x = max(2, 64 - 3 * len(text))
         bar = [self.can([3, 37, 1, 1, 11, 126])] if inverse else []
-        return [self.can([3, 33, 0, 0, 12, 127]), self.can([3, 33, 0, 0, 63, 127])] + bar + self.text(3, x, text, int(inverse))
+        return self.frame() + bar + self.text(3, x, text, int(inverse))
 
     def soft(self, *names):
         f = []
@@ -137,15 +142,15 @@ class Pages:
         t, text, can = self.t, self.text, self.can
         if rows := self.rows():
             title, x, width, all_rows = rows
-            f = self.title(title) + self.list(all_rows, x, width)
-            return f + (self.soft("", "EXIT", "") if self.at == "what" else self.soft("Del", "New", ">") if self.at == "steps" else [])
+            f = self.title(title) if title else self.frame() + text(3, 32, f"{t['route'].upper()}:") + text(3, 84, f"{self.route:2}")
+            return f + self.list(all_rows, x, width) + (self.soft("", "EXIT", "") if self.at == "what" else self.soft("Del", "New", "") if self.at == "steps" else [])
         if self.at == "new":
             return self.title(t["new"]) + text(18, 4, t["number"]) + text(18, 94, "14") + [can([3, 33, 28, 0, 0, 127])] + text(34, 4, t["first"]) + self.soft("START", "", t["charger"])
         if self.at in ("bumps", "same", "day", "units"):
             return self.title(t["alarm" if self.at == "same" else "notice"]) + text(14, 1, t[self.at].format(sum(row[4] for row in self.path)))
         if self.at == "corners":
             side = "R" if self.sel == 4 else "L"
-            f = [can([3, 33, 0, 0, 12, 127]), can([3, 33, 0, 0, 63, 127])] + text(3, 4, f"{self.page + 1}-4") + [can([3, 37, 1, 1, 11, 26])] + text(3, 40, t["corner"] + (" -->" if side == "R" else " <--"))
+            f = self.frame() + text(3, 4, f"{self.page + 1}-4") + [can([3, 37, 1, 1, 11, 26])] + text(3, 40, t["corner"] + (" -->" if side == "R" else " <--"))
             for col, x in enumerate((1, 43, 86)):
                 f += [can([3, 36, 13, x, CORNERS[side][self.page][col]])]
                 if angle := ANGLES[self.page][col]:
@@ -164,10 +169,25 @@ class Pages:
         if self.at == "wheel":
             return self.title(t["wheel"]) + text(14, 3, t["all"]) + [can([3, 33, 26, 10, 6, 104]), can([3, 37, 26, 60, 6, 5])] + text(40, 3, t["correction"]) + self.soft("-", "", "+")
         name, values = self.steps[self.route][self.step]
-        f = self.title(f"{name} {self.step + 1}")
-        for i, (what, value) in enumerate(values.items()):
-            f += text(14 + 8 * i, 4, f"{t[what]:<7}:") + text(14 + 8 * i, 70, f"{value:>6}")
-        return f
+        f = self.frame() + text(3, 4, name) + text(3, 106, f"{self.step + 1:2}")
+        for i, what in enumerate(values):
+            f += text(14 + 8 * i, 4, f"{t[what]:<6}:") + self.value(i)
+        return f + (text(14 + 8 * self.changeable(), 118, "<") if values else []) + self.soft("", "", "<")
+
+    def changeable(self):
+        """The row of that step that Enter changes: not the side."""
+        return int("side" in self.steps[self.route][self.step][1])
+
+    def value(self, row, inverse=0):
+        value = list(self.steps[self.route][self.step][1].values())[row]
+        value = self.t.get(value, value)
+        decimals = len(value.partition(".")[2])
+        return self.text(14 + 8 * row, 72 if value.isalpha() and len(value) > 1 else 102 - 2 * decimals - 6 * len(value), value, inverse)
+
+    def blink(self):
+        """On the page of a step the value that can be changed does, all the time."""
+        self.lit = not self.lit
+        return self.value(self.changeable(), int(self.lit)) if self.at == "step" and self.steps[self.route][self.step][1] else []
 
     def doing(self):
         """An action of the new route, before it is driven and while it is."""
@@ -266,8 +286,8 @@ class Pages:
             elif key.startswith("soft"):
                 self.entered.append(key)
         elif self.at == "step":
-            if key == "back":
-                self.at = "steps"
+            if key == "back":     # it is the first row now, unless the list ends before that
+                self.at, self.top = "steps", max(0, min(self.sel, len(self.steps[self.route]) - 3))
             else:
                 self.entered.append(key)
         elif self.at == "new":

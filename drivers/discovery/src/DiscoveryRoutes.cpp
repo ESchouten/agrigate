@@ -64,46 +64,56 @@ bool isNotice(const Screen& s) {
   return !title(s).empty() && numbered(title(s)).nr < 0 && !body(s).empty() && s.highlightedRow() < 0 && !s.isHome() && !s.isDriving() && !s.isQuestion() && !s.isStopQuestion();
 }
 
-/** What the page of a step tells. False when one of its values is not a number, as "Rit : e": the rest is told all the
- *  same. The words of a robot differ by language; the codes in the name of a step (_DST: so far, _END: until it bumps,
- *  _L_) and Ultra, Gyro and Back are not translated in Dutch either, so they are taken to be the same in all. */
+/** What the page of a step tells: rows with a name and a value, of which the place tells what they are, as the names
+ *  differ by language. False when one of them is missing: it may still be on its way. */
 bool parse(const Screen& s, RouteStep& step) {
   step = {RouteStep::Kind::Other, step.type};
-  const auto coded = [name = "_" + step.type + "_"](const char* code) { return name.find("_" + std::string(code) + "_") != std::string::npos; };
-  step.untilBump = coded("END") || coded("EIND");
-  step.side = coded("L") ? 'L' : coded("R") ? 'R' : 0;   // "ULTRA_L_DST" has no row for it
-  std::vector<std::optional<double>> own;   // in words of the language: the distance, or the angle and the radius of a corner, before any other
-  bool all = true;
+  std::vector<std::string> values;
   for (const std::string& row : body(s)) {
     const size_t colon = row.find(':');
     if (colon == std::string::npos) continue;
-    const auto is = [&row](const char* label) { return row.compare(0, strlen(label), label) == 0; };
-    std::string value = clean(row.substr(colon + 1));
-    value = value.substr(0, value.find_first_of(" <"));
-    if (value.empty()) continue;
-    if (value == "L" || value == "R") {
-      step.side = value[0];
-      continue;
-    }
+    const std::string value = clean(row.substr(colon + 1));
+    values.push_back(value.substr(0, value.find(' ')));   // not the "<" beside the one that can be changed
+  }
+  // The side comes first, as a word: that begins with one of these letters in the robot's languages that were seen
+  // (Links, Left, Gauche, Sinistra, Izquierda; Rechts, Right, Droite, Destra, Derecha).
+  const std::string first = values.empty() ? "" : values.front();
+  const bool sided = first == "L" || first == "R" || (first.size() > 1 && isalpha((unsigned char)first[0]));
+  if (sided) {
+    step.side = strchr("LGSI", first[0]) ? 'L' : strchr("RD", first[0]) ? 'R' : 0;
+    values.erase(values.begin());
+  }
+  const auto number = [&values](size_t i) -> std::optional<double> {
     char* end = nullptr;
-    std::optional<double> number = std::strtod(value.c_str(), &end);
-    if (*end) number.reset();
-    all = all && number;
-    if (std::optional<double>* const into = is("Ultra") ? &step.wall : is("Gyro") ? &step.gyro : is("Back") || is("Bck") ? &step.back : nullptr) *into = number;
-    else own.push_back(number);
+    const double n = i < values.size() ? std::strtod(values[i].c_str(), &end) : 0;
+    return end && end != values[i].c_str() && !*end ? std::optional<double>(n) : std::nullopt;
+  };
+  // the codes in its name are the same in all of them
+  const auto coded = [name = "_" + step.type + "_"](const char* code) { return name.find("_" + std::string(code) + "_") != std::string::npos; };
+  step.untilBump = coded("END") || coded("EIND");
+  size_t rows = 1;
+  if (!step.untilBump && !coded("DST")) {
+    rows = sided ? 2 : 3;
+    if (values.size() < rows) return false;
+    step.kind = sided ? RouteStep::Kind::Water : RouteStep::Kind::Corner;
+    (sided ? step.distance : step.angle) = number(0);
+    step.back = number(1);
+    if (!sided) step.radius = number(2);
+  } else if (sided) {
+    step.kind = RouteStep::Kind::FollowWall;
+    step.distance = number(0);
+  } else if (coded("L") || coded("R")) {   // "ULTRA_L_DST"
+    rows = 2;
+    step.kind = RouteStep::Kind::AlongWall;
+    step.side = coded("L") ? 'L' : 'R';
+    step.wall = number(0);
+    step.distance = number(1);
+  } else {
+    step.kind = RouteStep::Kind::Straight;
+    step.distance = number(0);
+    step.gyro = number(1);   // not always there
   }
-  const bool drives = step.untilBump || coded("DST");
-  if (!drives && !step.side && own.size() >= 2 && own[0] && own[1]) {
-    step.angle = own[0];
-    step.radius = own[1];
-    step.kind = RouteStep::Kind::Corner;
-  } else if (drives) {
-    step.kind = step.wall ? RouteStep::Kind::AlongWall : step.side ? RouteStep::Kind::FollowWall : RouteStep::Kind::Straight;
-  } else if (step.side || step.back) {
-    step.kind = RouteStep::Kind::Water;
-  }
-  if (!own.empty() && step.kind != RouteStep::Kind::Other && step.kind != RouteStep::Kind::Corner) step.distance = own[0];
-  return all;
+  return values.size() >= rows && std::none_of(values.begin(), values.begin() + (long)rows, [](const std::string& v) { return v.empty(); });
 }
 
 }  // namespace
@@ -170,11 +180,9 @@ Result Robot::toRouteList() {
   return tapOnce(Key::Enter, [](const Screen& s) { return listedRoute(s) >= 0; }, 8000) ? Result::Ok : lost();
 }
 
-/** To the next route in that list; false at its end. */
+/** To another route in that list, that goes round; false when it stays where it is. */
 bool Robot::nextRoute(bool down) {
-  const int at = listedRoute(screen);
-  return tap(down ? Key::Down : Key::Up, [at](const Screen& s) { return listedRoute(s) >= 0 && listedRoute(s) != at; }, 1500) &&
-         (down ? listedRoute(screen) > at : listedRoute(screen) < at);   // not round to the other end
+  return tap(down ? Key::Down : Key::Up, [at = listedRoute(screen)](const Screen& s) { return listedRoute(s) >= 0 && listedRoute(s) != at; }, 1500);
 }
 
 Result Robot::listRoutes(std::vector<int>& all) {
@@ -182,10 +190,9 @@ Result Robot::listRoutes(std::vector<int>& all) {
   const Result r = toRouteList();
   if (r != Result::Ok) return r;
   onStep(Step::Menu);
-  for (int i = 0; i < kMaxRoutes && !cancelNow() && nextRoute(false); i++) {}
-  if (listedRoute(screen) < 0) return fail(Result::Unexpected, "De lijst met routes kon niet gelezen worden.", "The list of routes could not be read.");
   do all.push_back(listedRoute(screen));
-  while ((int)all.size() < kMaxRoutes && !cancelNow() && nextRoute(true));
+  while ((int)all.size() < kMaxRoutes && !cancelNow() && nextRoute(true) && listedRoute(screen) != all.front());
+  std::sort(all.begin(), all.end());
   return t_.linkUp() ? Result::Ok : fail(Result::Unexpected, "", "");
 }
 
@@ -198,10 +205,12 @@ Result Robot::readRoute(int route, std::vector<RouteStep>& steps, bool& there, c
   };
   const Result r = toRouteList();
   if (r != Result::Ok) return r;
-  for (int i = 0; i < kMaxRoutes && listedRoute(screen) != route; i++) {
-    const bool down = listedRoute(screen) < route;
+  while (listedRoute(screen) != route) {
     if (cancelNow()) return Result::Cancelled;
-    if (!nextRoute(down) || (down ? listedRoute(screen) > route : listedRoute(screen) < route)) return t_.linkUp() ? Result::Ok : fail(Result::Unexpected, "", "");
+    const int was = listedRoute(screen);
+    const bool down = was < route;
+    const auto between = [&](int at) { return down ? was < at && at <= route : route <= at && at < was; };
+    if (!nextRoute(down) || !between(listedRoute(screen))) return t_.linkUp() ? Result::Ok : fail(Result::Unexpected, "", "");
   }
   // it says first in which units it tells it all
   if (!tapOnce(Key::Enter, isNotice, 8000)) return unread("de route ging niet open.", "it did not open.");
