@@ -23,6 +23,7 @@ import com.eschouten.agrigate.api.FarmError
 import com.eschouten.agrigate.api.Insemination
 import com.eschouten.agrigate.api.KnownBy
 import com.eschouten.agrigate.api.LogLine
+import com.eschouten.agrigate.api.LoggedRun
 import com.eschouten.agrigate.api.Machine
 import com.eschouten.agrigate.api.MachineKind
 import com.eschouten.agrigate.api.MachineState
@@ -37,6 +38,7 @@ import com.eschouten.agrigate.api.Route
 import com.eschouten.agrigate.api.RouteStep
 import com.eschouten.agrigate.api.RouteSteps
 import com.eschouten.agrigate.api.Running
+import com.eschouten.agrigate.api.Runs
 import com.eschouten.agrigate.api.Source
 import com.eschouten.agrigate.api.SourceLog
 import com.eschouten.agrigate.api.Sources
@@ -53,6 +55,7 @@ import io.ktor.http.Url
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -194,6 +197,8 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
             ok(news(tag, wait, { c.robot().panel() }) { it.tag })
           } else if (what == "routes/steps" && method == "GET") {
             ok(news(tag, wait, { c.robot().steps() }) { it.tag })
+          } else if (what == "runs" && method == "GET") {
+            ok(Runs(demoRuns().filter { it.begin >= url.parameters["from"].orEmpty() && it.begin < (url.parameters["to"] ?: "9") }))
           } else if (method != "POST") {
             throw FarmError("notFound", "nothing at $method $path")
           } else {
@@ -259,6 +264,21 @@ private fun demoMilking(source: String, herd: List<Animal>): List<Machine> {
   )
 }
 
+/** Of the last six weeks: nine a day, of which one now and then was out of reach, or was not seen at all. */
+private fun demoRuns(): List<LoggedRun> {
+  val hours = listOf(4, 6, 8, 10, 12, 14, 16, 18, 20)   // UTC
+  val today = Instant.parse(ago(0.days).take(10) + "T00:00:00Z")
+  return (42 downTo 0).flatMap { day ->
+    hours.mapIndexedNotNull { i, hour ->
+      val n = (42 - day) * hours.size + i
+      val minutes = if (i % 3 == 2) 13 else 21 + n % 3
+      val begin = today - day.days + hour.hours
+      LoggedRun(begin.toString(), (begin + minutes.minutes).toString(), if (n % 23 == 5) minutes * 60 else 60, if (i % 3 == 2) "2" else "1", 100 + n)
+        .takeIf { (i != 4 || day % 7 != 3) && begin + minutes.minutes < Clock.System.now() }
+    }
+  }
+}
+
 /** A manure robot: its panel, as copied from a real one, and what the API has it do. */
 class DemoRobot(words: Map<String, String> = emptyMap()) {
   /** As it was the last time somebody was connected to it. */
@@ -294,7 +314,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
       state = when (s.screen) { "" -> MachineState.Unknown; "driving" -> MachineState.Working; "abort" -> MachineState.Assistance; else -> MachineState.Idle },
       stateRaw = OWN[0].steps[step() - 1].type.takeIf { s.screen == "driving" }, language = language.takeIf { s.at != null },
       asks = "finishRoute".takeIf { s.screen == "abort" }, batteryVolt = 13.5.takeIf { s.at != null },
-      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual", "steps"), running = running.value, lastCommand = last, sources = listOf(KnownBy(c.id, c.machine.removePrefix("${c.id}."))),
+      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual", "steps", "runs"), running = running.value, lastCommand = last, sources = listOf(KnownBy(c.id, c.machine.removePrefix("${c.id}."))),
       driving = Driving(
         s.schedule, "21:00".takeIf { s.at != null }, route = "1".takeIf { s.screen == "driving" }, step = step().takeIf { s.screen == "driving" }, stepTakes = (24 * pause / 1000.0).takeIf { s.screen == "driving" },
         routes = ROUTES.zip(RUNS) { id, runs -> Route(id, names[id]?.ifEmpty { null }, if (s.runs) runs.filter(Char::isDigit).toList().joinToString(" ") else null) },

@@ -21,6 +21,7 @@ GEA's.
 - GEA's selection gate and DairyPlan are on the computer itself, so they are only there to connect on Windows, in
   one step: the gate recognises a responder number, and DairyPlan knows which cow that is. Windows only allows it
   for an administrator: the app then restarts and Windows asks for your permission, once.
+- With a manure robot in reach of its Bluetooth it keeps [the log of the robot's runs](app.md), for more than a year.
 - What a connection told and what went wrong with it is in its **Log**: **Settings**, then the connection. What the app
   itself did is in `agrigate.log` in the folder `.config\agrigate` of your own (`C:\Users\<you>`).
 

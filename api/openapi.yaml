@@ -179,6 +179,32 @@ paths:
         "400": { $ref: "#/components/responses/Refused" }
         "404": { $ref: "#/components/responses/Refused" }
         "502": { $ref: "#/components/responses/Refused" }
+  /api/machines/{machine}/runs:
+    parameters: [{ $ref: "#/components/parameters/Machine" }]
+    get:
+      summary: The runs it drove
+      operationId: runs
+      description: |
+        Of a machine that `can` do `runs`: when each began, how long it took and which route it was, the oldest first. One
+        that it drives now is not among them yet. They are kept for more than a year, by whoever is connected to the
+        machine: only what that Agrigate saw is there, so it has to be on, and in reach.
+
+        Which ones were not seen shows in their `number`: when it goes from 28 to 31, two runs in between are not here.
+      parameters:
+        - { name: from, in: query, description: "Only those that began then or later: `2026-12-01T00:00:00Z`", schema: { type: string } }
+        - { name: to, in: query, description: "And before then", schema: { type: string } }
+      responses:
+        "200":
+          description: The runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runs]
+                properties: { runs: { type: array, items: { $ref: "#/components/schemas/Run" } } }
+        "400": { $ref: "#/components/responses/Refused" }
+        "404": { $ref: "#/components/responses/Refused" }
+        "502": { $ref: "#/components/responses/Refused" }
   /api/machines/{machine}/routes/steps/read:
     parameters: [{ $ref: "#/components/parameters/Machine" }]
     post:
@@ -674,9 +700,9 @@ components:
           type: array
           description: |
             What it can be told to do; empty: it can only be read. `start`: its routes' `start`, `check` and
-            `button`; `routes`: `routes/read`; `steps`: `routes/steps` and `routes/steps/read`; `names`: a route's `name`; the others by their own path. A machine that can `refresh` is only
+            `button`; `routes`: `routes/read`; `steps`: `routes/steps` and `routes/steps/read`; `runs`: its log of them; `names`: a route's `name`; the others by their own path. A machine that can `refresh` is only
             spoken to when there is something to say (over Bluetooth): it is as it was `updated`.
-          items: { type: string, enum: [refresh, start, stop, schedule, answer, routes, steps, names, panel, manual] }
+          items: { type: string, enum: [refresh, start, stop, schedule, answer, routes, steps, runs, names, panel, manual] }
         running:
           description: The command it carries out now
           oneOf:
@@ -735,6 +761,16 @@ components:
               id: { type: string }
               name: { $ref: "#/components/schemas/Text", description: "What the farm calls it (`POST .../routes/A/name`)" }
               runs: { $ref: "#/components/schemas/Text", description: "What it consists of on the machine (`1 2 3`), once that was read" }
+
+    Run:
+      type: object
+      required: [begin, end, margin, route, number]
+      properties:
+        begin: { type: string, format: date-time, description: "Of a run of its schedule: when that was to begin; else about when, or when it was first seen to drive" }
+        end: { $ref: "#/components/schemas/Time", description: "About when, as the machine is looked at every two minutes; `null`: it is not known, as nobody looked for a long time" }
+        margin: { type: [integer, "null"], minimum: 0, description: "How many seconds it may have been shorter or longer; `null`: it is not known. When that is all the time it took, the machine was out of reach during the whole run, and its number told of it" }
+        route: { $ref: "#/components/schemas/Text", description: "By the machine's own number" }
+        number: { type: integer, description: "The machine's own, one more for every run. It may begin again" }
 
     RouteSteps:
       type: object

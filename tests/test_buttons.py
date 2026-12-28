@@ -2,6 +2,7 @@
 (firmware/test_host/m5.py). A finger on the buttons, an eye on the screen, and an app on its wifi.
 Run: python3 tests/test_buttons.py [part of a test's name] [--pictures FOLDER]"""
 import argparse, concurrent.futures, contextlib, http.server, json, os, sys, tempfile, threading, time, traceback, urllib.error, urllib.request
+from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, *p) for p in (("firmware", "test_host"), ("api",), ("python",))]
@@ -440,6 +441,32 @@ def test_the_routes_for_its_map():
         until(lambda: api(m, "GET", at)[1]["lastCommand"]["error"] == "unexpected", 60)
         m.shows("Het lezen is gestopt")
         assert m.barn.robot.mode == "home" and m.barn.robot.schedule
+
+
+def test_the_log_of_its_runs():
+    """The buttons keep it in their flash, a line for each run, and an app that reaches the robot through them shows it."""
+    with on_wifi(barn=Barn(clock=time.time, step_s=2.5)) as m:
+        ready(m)
+        until(lambda: api(m, "GET", "/api")[0] == 200)
+        through = {"driver": "agrigate", "address": f"127.0.0.1:{m.port}", "password": "4321"}
+        with Farm([through]) as app:
+            def runs(period=""):
+                return app.call("GET", "/api/machines/Barn/runs" + period)["runs"]
+
+            assert "runs" in app.machine("Barn")["can"] and runs() == []
+            app.start("Barn", "B")
+            until(lambda: m.barn.robot.mode == "home", 30)
+            assert runs() == []   # nobody looked since
+            app.command("Barn", "refresh")
+            (run,) = until(runs)
+            (drove,) = m.barn.robot.driven
+            took = [datetime.fromisoformat(run[at]).timestamp() for at in ("begin", "end")]
+            assert run["route"] == str(drove.route) and run["number"] == 11 and abs(took[1] - took[0] - (drove.end - drove.begin)) <= run["margin"] + 2, (run, drove)
+            assert runs(f"?from={run['begin']}") == [run] and runs(f"?from={run['end']}") == runs(f"?to={run['begin']}") == []
+            assert api(m, "GET", "/api/machines/robot-1a2b/runs?from=today")[0] == 400
+        m.cut()
+        until(lambda: api(m, "GET", "/api")[0] == 200)
+        assert api(m, "GET", "/api/machines/robot-1a2b/runs?from=2026-12-01T00:00:00Z")[1]["runs"] == [run]
 
 
 def test_their_log_in_an_app():

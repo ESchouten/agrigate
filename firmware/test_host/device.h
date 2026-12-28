@@ -110,6 +110,28 @@ class Preferences {
   void putBool(const char* key, bool value) { putString(key, value ? "1" : "0"); }
 };
 
+/** A file in $M5_STATE. */
+class File {
+ public:
+  File() = default;
+  explicit File(FILE* f) : f_(f, [](FILE* f) { if (f) fclose(f); }) {}
+  void setBufferSize(size_t) {}
+  size_t print(const char* s) { return f_ && fputs(s, f_.get()) >= 0 ? strlen(s) : 0; }
+  bool available() { const int c = fgetc(f_.get()); return ungetc(c, f_.get()) != EOF; }
+  size_t readBytesUntil(char end, char* b, size_t size);
+
+ private:
+  std::shared_ptr<FILE> f_;
+};
+struct Files_ {
+  bool begin(bool) { return true; }
+  void end() {}
+  bool exists(const char* path);
+  bool remove(const char* path);
+  File open(const char* path, const char* mode);
+};
+extern Files_ LittleFS;
+
 // ---- wifi: networks in reach are in $M5_WIFI, as "name:password name:password"
 enum { WIFI_STA, WIFI_OFF, WL_CONNECTED = 3, WIFI_AUTH_OPEN = 0, ESP_MAC_WIFI_STA = 0 };
 enum arduino_event_id_t { ARDUINO_EVENT_WPS_ER_SUCCESS, ARDUINO_EVENT_WPS_ER_FAILED, ARDUINO_EVENT_WPS_ER_TIMEOUT, ARDUINO_EVENT_WPS_ER_PIN };

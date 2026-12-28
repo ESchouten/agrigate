@@ -3,6 +3,7 @@ package com.eschouten.agrigate.ui
 
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import com.eschouten.agrigate.texts.tr
 import kotlin.math.abs
@@ -31,6 +32,14 @@ object Fmt {
 
   /** 3240 -> "3,2 s" (NL) / "3.2 s" (EN). */
   fun seconds(ms: Long) = "${number(ms / 1000.0, decimal = true)} s"
+
+  fun dateOf(at: Long): LocalDate = local(at).date
+
+  /** When [day] begins. */
+  fun startOf(day: LocalDate): Long = day.atStartOfDayIn(zone).toEpochMilliseconds()
+
+  /** "Dec 2026" */
+  fun month(day: LocalDate) = "${tr.months[day.month.ordinal]} ${day.year}".replaceFirstChar { it.uppercase() }
 
   fun hhmm(at: Long): String {
     val t = local(at)

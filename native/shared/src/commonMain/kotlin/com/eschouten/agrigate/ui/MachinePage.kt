@@ -133,6 +133,7 @@ internal fun Shell.machinePage(s: FarmState, u: Ui, m: Machine, now: Long, first
       Row("by-hand", tr.byHand, tr.byHandSubtitle, glyph = Glyph.Touch, testId = "screen-by-hand") { open(u, Screen.OfPanel(ref, byHand = true)) }.takeIf { m.can("manual") },
       Row("panel", tr.panelTitle, tr.panelSubtitle, glyph = Glyph.Dialpad, testId = "screen-panel") { open(u, Screen.OfPanel(ref)) }.takeIf { m.can("panel") },
       Row("map", tr.map, tr.mapSubtitle, glyph = Glyph.Map, testId = "screen-map") { open(u, Screen.OfMap(ref)) }.takeIf { m.can("steps") },
+      Row("runs", tr.runs, tr.runsSubtitle, glyph = Glyph.Logbook, testId = "screen-runs") { open(u, Screen.OfRuns(ref)) }.takeIf { m.can("runs") },
     )
     if (own.isNotEmpty()) add(Rows(tr.ofRobot, own, cards = true))
     if (first) widgetTip(s)?.let { add(it) }

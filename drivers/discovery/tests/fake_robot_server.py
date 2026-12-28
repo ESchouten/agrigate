@@ -10,6 +10,7 @@ import json
 import os
 import struct
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fake_robot import FakeRobot  # noqa: E402
@@ -29,7 +30,7 @@ def main():
         out.write(struct.pack("<H", len(data)) + data)
         out.flush()
 
-    robot = FakeRobot(send, schedule=a.schedule == "on", mode=a.mode, version=bytes.fromhex(a.version), lang=a.lang, step_s=a.step_seconds)
+    robot = FakeRobot(send, schedule=a.schedule == "on", mode=a.mode, version=bytes.fromhex(a.version), lang=a.lang, step_s=a.step_seconds, clock=time.time if a.step_seconds else None)
     inp = sys.stdin.buffer
     while True:
         hdr = inp.read(2)

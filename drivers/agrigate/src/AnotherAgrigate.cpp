@@ -207,8 +207,12 @@ class AnotherAgrigate : public HttpSource {
 
   void pass(const std::shared_ptr<Command>& c, int timeoutMs) {
     std::string path = "/api/machines/" + escape(c->machine) + "/" + escape(c->what, "/");
-    if (c->method == "GET") path += "?wait=" + std::to_string(c->waitMs / 1000) + "&tag=" + escape(c->tag);
-    aside(request(c->method, path, c->body.isNull() ? "" : c->body.dump(), timeoutMs), [this, c](int status, const std::string& body) {
+    const bool get = c->method == "GET";
+    if (get) {
+      path += "?wait=" + std::to_string(c->waitMs / 1000) + "&tag=" + escape(c->tag);
+      for (const auto& [key, value] : c->body.members()) path += "&" + key + "=" + escape(value.str());
+    }
+    aside(request(c->method, path, get || c->body.isNull() ? "" : c->body.dump(), timeoutMs), [this, c](int status, const std::string& body) {
       if (!keys_.empty() && keys_.front() == c) {
         keys_.pop_front();
         if (!keys_.empty()) pass(keys_.front(), kAnswerMs);

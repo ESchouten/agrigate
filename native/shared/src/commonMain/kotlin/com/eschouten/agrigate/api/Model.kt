@@ -84,6 +84,10 @@ data class Driving(
 /** [runs]: what it consists of on the machine ("1 2 3"), once that was read. */
 @Serializable data class Route(val id: String = "", val name: String? = null, val runs: String? = null)
 
+/** A run that is over, of the machine's own [route]: how many seconds it may have been shorter or longer is its [margin]. */
+@Serializable data class LoggedRun(val begin: String = "", val end: String? = null, val margin: Int? = null, val route: String? = null, val number: Int = 0)
+@Serializable data class Runs(val runs: List<LoggedRun> = emptyList())
+
 /** The machine's own routes, by their numbers. */
 @Serializable data class RouteSteps(val routes: List<OwnRoute> = emptyList(), val tag: String = "")
 @Serializable data class OwnRoute(val number: Int = 0, val steps: List<RouteStep> = emptyList())

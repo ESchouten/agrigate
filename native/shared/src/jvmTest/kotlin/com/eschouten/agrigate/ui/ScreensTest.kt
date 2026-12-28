@@ -27,9 +27,13 @@ import kotlinx.coroutines.withTimeout
 class ScreensTest {
   private lateinit var shell: Shell
   private val shared = mutableListOf<String>()
+  private val sharing = object : Sharing {
+    override fun text(text: String) { shared += text }
+    override fun file(name: String, text: String) { shared += "$name\n$text" }
+  }
 
   private fun start(words: String, platform: Platform = Platform.Android, test: suspend () -> Unit) = runBlocking {
-    shell = Shell(AppStart.app(DeviceHost(platform), MemoryStore(), "ui=en delay=5 scan=5 $words"), { shared += it })
+    shell = Shell(AppStart.app(DeviceHost(platform), MemoryStore(), "ui=en delay=5 scan=5 $words"), sharing)
     shell.front(true).join()
     test()
   }
@@ -397,6 +401,32 @@ class ScreensTest {
     assertTrue(text[2].endsWith(" robot: routes/A/button") && text.last { it.isNotEmpty() }.endsWith(" robot: refresh: read") && text.size == 13)
     shell.back()
     page("connection")
+  }
+
+  /** How often and how long the robot drove, a month at a time. */
+  @Test fun theLogOfItsRuns() = start("setup=done") {
+    page("home") { has("screen-runs") }.row("screen-runs").press()
+    val month = page("runs") { has("row-count") && has("row-a-day") }
+    val days = month.rows.filter { it.testId.startsWith("row-day-") }
+    assertEquals(days.sumOf { it.value.substringBefore(' ').toInt() }, month.row("row-count").value.toInt())
+    month.row("row-month").press()
+    val months = dialog<Choices>().choices
+    assertEquals(13 to 0, months.size to months.indexOfFirst { it.selected })
+    months[0].tap()   // the same again
+    assertEquals(month.row("row-count"), page("runs").row("row-count"))
+    months[1].tap()   // of these the demo has every day but the first ones
+    val before = page("runs") { has("row-count") && row("row-month").value == months[1].label }
+    val day = before.rows.first { it.testId.startsWith("row-day-") && "Route 1: " in it.subtitle }
+    assertTrue("9" in before.row("row-a-day").value)
+    before.press("runs-share")
+    val file = shared.single().lines()
+    assertEquals("Runs ${day.testId.substring(8, 15)}.csv", file[0])
+    assertEquals("Date;Route 1;Route 2;Not seen;Runs;Time [min]", file[1])
+    assertEquals(day.testId.substring(8), file[file.size - 2].substringBefore(';'))
+    day.press()
+    assertTrue(page("run-day") { rows.isNotEmpty() }.rows.all { it.testId.startsWith("row-run-") || it.testId.startsWith("row-missed-") })
+    shell.back()
+    assertEquals(months[1].label, page("runs").row("row-month").value)
   }
 
   /** The web page has only its computer's farm, and that computer's access code. */

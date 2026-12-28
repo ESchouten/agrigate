@@ -228,6 +228,33 @@ class Tr(val code: String) {
     "De robot is bezig of staat niet op het beginscherm. Er is niets ingedrukt.",
     "The robot is busy or not on its home screen. Nothing was pressed.",
   )
+  // ---- the log of a robot's runs ------------------------------------------------------
+  val runs: String get() = t("Rittenlogboek", "Log of runs")
+  val runsSubtitle: String get() = t("Hoe vaak en hoe lang hij reed, per dag en per maand", "How often it drove and how long, by day and month")
+  val month: String get() = t("Maand", "Month")
+  val runsDriven: String get() = t("Ritten", "Runs")
+  val runsADay: String get() = t("Per dag", "A day")
+  val timeDriven: String get() = t("Gereden", "Driven")
+  fun nRuns(n: Int): String = t(if (n == 1) "1 rit" else "$n ritten", if (n == 1) "1 run" else "$n runs")
+  fun runsNotSeen(n: Int): String = t("$n niet gezien", "$n not seen")
+  fun fromTo(least: Int, most: Int): String = if (least == most) "$least" else t("$least tot $most", "$least to $most")
+  val noRuns: String get() = t("Geen ritten in deze maand", "No runs in this month")
+  fun runsKept(app: String): String = t(
+    "$app schrijft elke rit op die het ziet. Daarvoor moet iets bij de robot in de buurt aan blijven: de knoppen in de stal of een computer die altijd aan staat. Een telefoon ziet alleen de ritten terwijl de app open is. Ritten die niet gezien zijn, blijken uit het ritnummer van de robot.",
+    "$app writes down every run it sees. For that something near the robot has to stay on: the buttons in the barn, or a computer that is always on. A phone only sees the runs while the app is open. Runs that were not seen show in the robot's own numbers for them.",
+  )
+  fun hoursMinutes(h: Int, min: Int): String = if (h == 0) "$min min" else t("$h u $min min", "$h h $min min")
+  fun about(what: String): String = t("ca. $what", "about $what")
+  fun runNumber(n: Int): String = t("rit $n", "run $n")
+  val runOutOfReach: String get() = t("buiten bereik gereden", "driven out of reach")
+  val runEndNotSeen: String get() = t("einde niet gezien", "its end was not seen")
+  val runBeginNotSeen: String get() = t("begin niet gezien", "its begin was not seen")
+  val shareRuns: String get() = t("Maandoverzicht delen", "Share the month")
+  val saveRuns: String get() = t("Maandoverzicht opslaan", "Save the month")
+  /** The columns of the file: a [route] of the robot, or all of them. */
+  val csvDate: String get() = t("Datum", "Date")
+  val csvNotSeen: String get() = t("Niet gezien", "Not seen")
+  val csvMinutes: String get() = t("Duur [min]", "Time [min]")
   // ---- the map ----------------------------------------------------------------------
   val map: String get() = t("Plattegrond", "Barn map")
   val mapSubtitle: String get() = t("De routes van de robot, en waar hij nu rijdt", "The robot's routes, and where it is now")

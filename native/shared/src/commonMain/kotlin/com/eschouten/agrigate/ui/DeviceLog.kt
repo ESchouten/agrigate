@@ -65,9 +65,9 @@ internal fun Shell.listen(source: String): Job = scope.launch {
 internal fun Shell.devicePage(u: Ui, of: Screen.OfDevice, now: Long): Page {
   val log = u.device?.takeIf { it.source == of.source } ?: Listening(of.source)
   val copies = platform != Platform.Android
-  val share = shareText?.let { give ->
+  val share = sharing?.let { give ->
     Action(if (copies) tr.copy else tr.share, "device-share", enabled = log.device != null, glyph = Glyph.Share) {
-      give(log.text(of.name))
+      give.text(log.text(of.name))
       if (copies) say(tr.copied)
     }
   }

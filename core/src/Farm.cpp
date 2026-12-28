@@ -7,6 +7,7 @@
 
 #include "Bytes.h"
 #include "Moment.h"
+#include "RunLog.h"
 
 namespace agrigate {
 namespace {
@@ -525,14 +526,20 @@ void Farm::ask(const std::string& method, const std::string& target, const std::
   if (a) then(*a);
 }
 
+std::map<std::string, std::string> Farm::query(const std::string& target) {
+  std::map<std::string, std::string> all;
+  const size_t mark = target.find('?');
+  if (mark == std::string::npos) return all;
+  for (const std::string& pair : split(target.substr(mark + 1), '&')) {
+    const size_t is = pair.find('=');
+    all[unescape(pair.substr(0, is))] = is == std::string::npos ? "" : unescape(pair.substr(is + 1));
+  }
+  return all;
+}
+
 Farm::Question Farm::question(const std::string& method, const std::string& target, const std::string& body) {
   const size_t mark = target.find('?');
-  std::map<std::string, std::string> query;
-  if (mark != std::string::npos)
-    for (const std::string& pair : split(target.substr(mark + 1), '&')) {
-      const size_t is = pair.find('=');
-      query[unescape(pair.substr(0, is))] = is == std::string::npos ? "" : unescape(pair.substr(is + 1));
-    }
+  std::map<std::string, std::string> query = Farm::query(target);
   std::vector<std::string> path = split(target.substr(0, mark), '/');   // "", "api", what, key, then
   for (std::string& p : path) p = unescape(p);
   if (path.size() > 1 && path.back().empty()) path.pop_back();
@@ -550,7 +557,11 @@ Farm::Question Farm::question(const std::string& method, const std::string& targ
     return Question{[this, key](bool late) { return late || settled() ? std::optional<Answer>(read("sources", key)) : std::nullopt; }, in(waitMs)};
   };
 
-  if (what == "machines" && !then.empty() && (get || post)) return command(key, method, then, body, tag, query.count("wait") ? waitMs : -1);
+  if (what == "machines" && !then.empty() && (get || post)) {
+    const std::optional<Json> period = RunLog::period(query);
+    if (!period) return at(refuse(400, "badRequest", "'from' and 'to' have to be times: 2026-12-01T00:00:00Z"));
+    return command(key, method, then, get ? *period : Json::parse(body), tag, query.count("wait") ? waitMs : -1);
+  }
   if (get && then.empty()) {
     if (what.empty())
       return changed(waitMs, tag, [this] {
@@ -618,7 +629,7 @@ Farm::Question Farm::shown(const std::shared_ptr<Command>& c) const {
   }, in(c->waitMs + kSlackMs)};
 }
 
-Farm::Question Farm::command(const std::string& machine, const std::string& method, const std::string& what, const std::string& body, const std::string& tag, int64_t waitMs) {
+Farm::Question Farm::command(const std::string& machine, const std::string& method, const std::string& what, const Json& body, const std::string& tag, int64_t waitMs) {
   if (stopping_) return at(refuse(503, "closed", "the farm is closed"));
   const std::vector<View> machines = view();
   const View* v = named(machines, machine);
@@ -631,7 +642,7 @@ Farm::Question Farm::command(const std::string& machine, const std::string& meth
   c->machine = part->machine->id;
   c->method = method;
   c->what = what;
-  c->body = Json::parse(body);
+  c->body = body;
   c->tag = tag;
   c->waitMs = waitMs >= 0 ? waitMs : get ? 0 : kCommandMs;
   const std::string id = v->id;
