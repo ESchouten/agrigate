@@ -62,7 +62,7 @@ targets:
     platform: iOS
     templates: [SharedModule]
     deploymentTarget: "17.0"
-    sources: [Widgets, Intents, App/Theme.swift]   # the app's colours and route badge
+    sources: [Widgets, Intents, App/Theme.swift, App/Assets.xcassets]   # the app's colours, mark and route badge
     info:
       path: Widgets/Info.plist
       properties:

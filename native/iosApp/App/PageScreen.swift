@@ -87,7 +87,7 @@ private struct Top: ViewModifier {
         }
         ToolbarItemGroup(placement: .navigationBarTrailing) {
           ForEach(p.tools, id: \.testId) { a in
-            Button(action: a.tap) { (a.glyph ?? .app).image.foregroundStyle(red ? Color.white : C.primary) }
+            Button(action: a.tap) { a.glyph?.image.foregroundStyle(red ? Color.white : C.primary) }
               .disabled(!a.enabled).accessibilityLabel(a.label).testId(a.testId)
           }
         }
