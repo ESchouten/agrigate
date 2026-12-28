@@ -130,6 +130,7 @@ internal class Barn(routes: List<OwnRoute>) {
     var y = 0.0
     var heading = from
     var walled = false   // the step before ran along a wall
+    var followed: Double? = null   // that it was against
     return steps.map { step ->
       val spots = mutableListOf(Spot(x, y, heading))
       fun go(meters: Double) {
@@ -156,10 +157,14 @@ internal class Barn(routes: List<OwnRoute>) {
         else if (!walled) heading += step.gyro ?: 0.0   // since the last corner: after a wall that is the turn the wall already gave
         spots += Spot(x, y, heading)
         step.distance?.takeIf { it != 0.0 }?.let(::go)
-        if (along && step.side != null) wall = max(HALF, step.wall ?: 0.0) * if (step.side == "right") 1 else -1   // that is from its middle
+        if (step.kind == "charger") {   // it drives on along the wall that it followed up to there
+          spots += Spot(x, y, heading)
+          wall = followed
+        } else if (along && step.side != null) wall = max(HALF, step.wall ?: 0.0) * if (step.side == "right") 1 else -1   // that is from its middle
         step.back?.takeIf { it != 0.0 }?.let { go(-it) }
       }
       walled = along
+      followed = wall.takeIf { step.kind == "followWall" }
       Stretch(step, spots, wall)
     }
   }
@@ -291,7 +296,7 @@ internal class Barn(routes: List<OwnRoute>) {
           val off = (if (up) cos(q * PI / 2) else sin(q * PI / 2)) * s.wall
           val from = min(a.along(up), b.along(up))
           val to = max(a.along(up), b.along(up))
-          if (to - from > 0.2) seen += Met(way, run, away(before), up, if (off > 0) -1 else 1, (a.across(up) + b.across(up)) / 2 + off, s.told.across(up) + off, from, to, s.step.kind == "followWall", s)
+          if (to - from > 0.2) seen += Met(way, run, away(before), up, if (off > 0) -1 else 1, (a.across(up) + b.across(up)) / 2 + off, s.told.across(up) + off, from, to, s.step.kind != "alongWall", s)
         }
         if (s.step.untilBump) {   // straight in front of it
           val ahead = if (up) -cos(q * PI / 2) else sin(q * PI / 2)
@@ -331,7 +336,7 @@ internal class Barn(routes: List<OwnRoute>) {
     val walls = met().map { Line(it.up, it.side, it.at, listOf(it)) }.toMutableList()
     for (near in listOf(ALLEY / 3, ALLEY))   // what is surely one first
       join(walls, { p, q -> p.side == q.side && abs(p.at - q.at) < near && apart(p, q) < 10 && !differ(p, q) }) { p, q -> p.side to mean(p, q) }
-    walls.removeAll { w -> w.length < 3 && w.parts.none { it.bump } }   // a short touch says too little
+    walls.removeAll { w -> w.length < 3 && w.parts.none { it.bump } && w.parts.filter { it.touch }.sumOf { it.length } < 1 }   // that says too little
     for (w in walls) {
       w.at = w.parts.sumOf { it.at * it.sure } / w.parts.sumOf { it.sure }
       if (!w.up && w.side == -far && end != null && abs(w.at - end) < 2.5 && walls.none { abs(it.at - end) < abs(w.at - end) && differ(it, w) }) w.at = end
@@ -352,7 +357,7 @@ internal class Barn(routes: List<OwnRoute>) {
         } else w.pieces += Piece(p.from, p.to, p.bump, along)
       }
       // hardly followed, and others drive straight through it: a gate, or a small error
-      w.pieces.removeAll { p -> p.along < 3 && w.open.any { it > p.from - 0.3 && it < p.to + 0.3 } }
+      w.pieces.removeAll { p -> p.along < 3 && w.open.any { it > p.from + PASSAGE && it < p.to - PASSAGE } }
     }
     closeAlleys(walls)
     for (w in walls) for (p in w.parts) if (p.touch) p.by?.against = w.up to w.at + p.side * HALF
@@ -402,7 +407,7 @@ internal class Barn(routes: List<OwnRoute>) {
 
   /** What there is to draw of them: open where a route drives through. */
   private fun pieces(walls: List<Line>): List<Wall> {
-    val out = mutableListOf<Wall>()
+    val out = mutableListOf<Shown>()
     for (w in walls) {
       val whole = mutableListOf<Piece>()
       for (p in w.pieces.sortedBy { it.from }) {
@@ -416,12 +421,21 @@ internal class Barn(routes: List<OwnRoute>) {
         var from = p.from
         for (open in w.open.filter { it > p.from - PASSAGE && it < p.to + PASSAGE } + Double.POSITIVE_INFINITY) {
           val to = min(p.to, open - PASSAGE)
-          if (to - from >= if (p.bump) 0.8 else 1.5) out += Wall(w.up, w.side, w.at, from, to)
+          if (to - from >= 0.8) out += Shown(w, from, to)
           from = max(from, open + PASSAGE)
         }
       }
     }
-    return out
+    for (p in out.filter { it.line.up }) for (q in out.filter { !it.line.up }) if (p.reaches(q.line.at) && q.reaches(p.line.at)) {   // a corner
+      p.reach(q.line.at)
+      q.reach(p.line.at)
+    }
+    return out.map { Wall(it.line.up, it.line.side, it.line.at, it.from, it.to) }
+  }
+  private class Shown(val line: Line, var from: Double, var to: Double) {
+    /** It is there, or so near to it that the robot does not fit through, and none goes through. */
+    fun reaches(at: Double) = at in from - 2 * HALF..to + 2 * HALF && (at in from..to || line.open.none { it > min(at, to) - HALF / 2 && it < max(at, from) + HALF / 2 })
+    fun reach(at: Double) { from = min(from, at); to = max(to, at) }
   }
 
   /** What follows a wall lies against it as it is drawn. The rest moves along: the difference goes into the free

@@ -88,6 +88,14 @@ class BarnTest {
     assertEquals(0.0, way.spots.last().y, 0.01)
   }
 
+  /** Around a block of cubicles, 2.4 by 14 m: also its short sides, and where it drives along it to the charger. */
+  @Test fun aBlockHasFourSides() {
+    fun along(meters: Double) = listOf(straight(0.45), follow("left", meters), straight(0.45), corner(-90.0))
+    val route = listOf(follow("left", 0.5), straight(0.9), corner(-90.0)) + along(2.4) + along(14.0) + along(2.4) + listOf(straight(0.45), follow("left", 10.0), charger)
+    val sides = Barn(listOf(OwnRoute(1, route))).walls.map { w -> "${w.up} " + listOf(w.at, w.from, w.to).joinToString(" ") { "${round(it).toInt()}" } }
+    assertEquals(setOf("true 0 -1 13", "true -3 -1 13", "false -1 -3 0", "false 13 -3 0"), sides.toSet(), "$sides")
+  }
+
   /** What another route met soon after the charger is surer than what this one met at its end: both stay two walls. */
   @Test fun twoRoutesAndTheWallBehindTheCubicles() {
     fun front(meters: Double) = straight(meters).copy(untilBump = true)
