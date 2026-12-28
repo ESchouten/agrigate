@@ -245,8 +245,11 @@ internal class Barn(routes: List<OwnRoute>) {
 
   // ---- the walls
 
-  /** A wall as one step met it. [touch]: its wheel was against it; [home]: right up to the charger. */
-  private class Met(val up: Boolean, val side: Int, val at: Double, val from: Double, val to: Double, val touch: Boolean, val by: Stretch?, val home: Boolean = false) {
+  /** A wall as one step of a [way] met it, so far along that ([run]). [touch]: it was against it; [home]: right up to the charger. */
+  private class Met(
+    val way: Way, val run: Double, val up: Boolean, val side: Int, val at: Double, val from: Double, val to: Double, val touch: Boolean, val by: Stretch?,
+    val home: Boolean = false,
+  ) {
     val bump get() = by == null
     val length get() = to - from
   }
@@ -261,26 +264,34 @@ internal class Barn(routes: List<OwnRoute>) {
 
   private fun met(): List<Met> {
     val seen = mutableListOf<Met>()
-    for (way in ways.filter { it.known }) for ((i, s) in way.stretches.withIndex()) {
-      if (s.wall == null) continue
-      val a = s.spots[1]
-      val b = s.spots.last()
-      val q = quarters(b.heading)
-      val up = abs(q) % 2 == 0
-      val off = (if (up) cos(q * PI / 2) else sin(q * PI / 2)) * s.wall
-      val from = min(a.along(up), b.along(up))
-      val to = max(a.along(up), b.along(up))
-      if (to - from > 0.2) seen += Met(up, if (off > 0) -1 else 1, (a.across(up) + b.across(up)) / 2 + off, from, to, s.step.kind == "followWall", s, way.stretches.getOrNull(i + 1)?.step?.kind == "charger")
-    }
-    for (s in ways.filter { it.known }.flatMap { it.stretches }) {   // straight in front of it
-      if (!s.step.untilBump) continue
-      val b = s.spots.last()
-      val q = quarters(b.heading)
-      val up = abs(q) % 2 == 1
-      val ahead = if (up) sin(q * PI / 2) else -cos(q * PI / 2)
-      seen += Met(up, if (ahead > 0) -1 else 1, b.across(up) + ahead * HALF, b.along(up) - HALF, b.along(up) + HALF, touch = true, by = null)
+    for (way in ways.filter { it.known }) {
+      var run = 0.0
+      for ((i, s) in way.stretches.withIndex()) {
+        run += s.length
+        val b = s.spots.last()
+        val q = quarters(b.heading)
+        val up = abs(q) % 2 == 0
+        if (s.wall != null) {
+          val a = s.spots[1]
+          val off = (if (up) cos(q * PI / 2) else sin(q * PI / 2)) * s.wall
+          val from = min(a.along(up), b.along(up))
+          val to = max(a.along(up), b.along(up))
+          val home = way.stretches.getOrNull(i + 1)?.step?.kind == "charger"
+          if (to - from > 0.2) seen += Met(way, run, up, if (off > 0) -1 else 1, (a.across(up) + b.across(up)) / 2 + off, from, to, s.step.kind == "followWall", s, home)
+        }
+        if (s.step.untilBump) {   // straight in front of it
+          val ahead = if (up) -cos(q * PI / 2) else sin(q * PI / 2)
+          seen += Met(way, run, !up, if (ahead > 0) -1 else 1, b.across(!up) + ahead * HALF, b.along(!up) - HALF, b.along(!up) + HALF, touch = true, by = null)
+        }
+      }
     }
     return seen.sortedByDescending { it.length }
+  }
+
+  /** One route was against both, soon after each other, in places too far apart for one wall: as the front of the
+   *  cubicles and the wall behind them. */
+  private fun differ(p: Line, q: Line) = p.parts.any { a ->
+    a.touch && q.parts.any { b -> b.touch && a.way == b.way && abs(a.at - b.at) > 1 + 0.01 * abs(a.run - b.run) }
   }
 
   private fun join(walls: MutableList<Line>, same: (Line, Line) -> Boolean, make: (Line, Line) -> Pair<Int, Double>) {
@@ -304,7 +315,8 @@ internal class Barn(routes: List<OwnRoute>) {
     fun apart(p: Line, q: Line) = max(p.from, q.from) - min(p.to, q.to)   // below 0: next to each other
     fun mean(p: Line, q: Line) = (p.at * p.length + q.at * q.length) / (p.length + q.length)
     val walls = met().map { Line(it.up, it.side, it.at, listOf(it)) }.toMutableList()
-    join(walls, { p, q -> p.side == q.side && abs(p.at - q.at) < ALLEY && apart(p, q) < 10 }) { p, q -> p.side to mean(p, q) }
+    for (near in listOf(ALLEY / 3, ALLEY))   // what is surely one first
+      join(walls, { p, q -> p.side == q.side && abs(p.at - q.at) < near && apart(p, q) < 10 && !differ(p, q) }) { p, q -> p.side to mean(p, q) }
     walls.removeAll { w -> w.length < 3 && w.parts.none { it.bump } }   // a short touch says too little
     for (w in walls) {
       // its wheel against it counts first; of those the outer ones, as the robot cannot be past the wall
@@ -317,9 +329,9 @@ internal class Barn(routes: List<OwnRoute>) {
         if (left <= 0) break
       }
       touch.firstOrNull { it.home }?.let { w.at = -it.side * HALF }   // there the map begins
-      if (!w.up && w.side == -far && end != null && abs(w.at - end) < 2.5) w.at = end
+      if (!w.up && w.side == -far && end != null && abs(w.at - end) < 2.5 && walls.none { abs(it.at - end) < abs(w.at - end) && differ(it, w) }) w.at = end
     }
-    join(walls, { p, q -> p.side == q.side && abs(p.at - q.at) < ALLEY && apart(p, q) < 0 }) { p, q -> p.side to if (p.length >= q.length) p.at else q.at }
+    join(walls, { p, q -> p.side == q.side && abs(p.at - q.at) < ALLEY && apart(p, q) < 0 && !differ(p, q) }) { p, q -> p.side to if (p.length >= q.length) p.at else q.at }
     // a thin wall between two alleys, seen from both sides
     join(walls, { p, q -> p.side + q.side == 0 && p.side != 0 && apart(p, q) <= 0 && (if (p.side > 0) p.at - q.at else q.at - p.at).let { it > -HALF && it < 1 } }) { p, q -> 0 to mean(p, q) }
     for (w in walls) {
@@ -345,9 +357,9 @@ internal class Barn(routes: List<OwnRoute>) {
   private fun through(w: Line): List<Double> = buildList {
     for (way in ways.filter { it.known }) {
       var last: Spot? = null
-      for (p in way.spots) {
+      for (s in way.stretches) for (p in s.spots) {
         val d = p.across(w.up) - w.at
-        if (abs(d) < 2 * HALF) continue
+        if (abs(d) < 2 * HALF && w.parts.none { it.by == s }) continue   // too near to tell on which side it is, unless it follows this one
         last?.let { l ->
           if (sign(l.across(w.up) - w.at) != sign(d)) add(l.along(w.up) + (p.along(w.up) - l.along(w.up)) * (w.at - l.across(w.up)) / (p.across(w.up) - l.across(w.up)))
         }

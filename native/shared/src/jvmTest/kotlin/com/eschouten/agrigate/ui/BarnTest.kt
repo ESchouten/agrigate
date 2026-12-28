@@ -5,6 +5,7 @@ import com.eschouten.agrigate.api.OwnRoute
 import com.eschouten.agrigate.api.RouteStep
 import com.eschouten.agrigate.host.DemoRobot
 import kotlin.math.abs
+import kotlin.math.round
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -33,6 +34,22 @@ class BarnTest {
     val between = barn.walls.filter { it.up && it.at in 2.0..4.0 }
     assertTrue(between.isNotEmpty())
     for (w in between) assertTrue(barn.way(3)!!.stretches[3].at(0.5).y !in w.from..w.to, "$w")   // route 3 drives through there
+  }
+
+  /** It follows the front of the cubicles, and bumps into the wall 1.3 m behind it where there are none. */
+  @Test fun theWallBehindTheCubicles() {
+    val route = listOf(water, follow("left", 10.5), corner(90.0), follow("left", 5.0), straight(1.5), corner(-90.0), straight(1.3).copy(untilBump = true), corner(180.0), straight(11.3), corner(90.0), straight(6.5), corner(90.0), charger)
+    val across = Barn(listOf(OwnRoute(1, route))).walls.filter { !it.up }.sortedBy { it.at }
+    assertEquals(listOf(-11.3 - HALF, -10.0 - HALF), across.map { round(it.at * 100) / 100 })
+    assertTrue(across.first().from > 5 && across.last().to < 6.5, "$across")
+  }
+
+  /** It comes through the wall that it follows from there. */
+  @Test fun aPassageBesideWhichItGoesOn() {
+    val along = OwnRoute(1, listOf(water, corner(180.0), follow("right", 20.0), corner(180.0), follow("left", 20.0), charger))
+    val through = OwnRoute(2, listOf(straight(5.0), corner(-90.0), follow("left", 10.0), charger))
+    val wall = Barn(listOf(along, through)).walls.filter { it.up && abs(it.at + HALF) < 0.1 }
+    assertEquals(listOf(true, false, true), listOf(5.0, 10.0, 15.0).map { y -> wall.any { y in it.from..it.to } }, "$wall")
   }
 
   @Test fun noRouteDrivesInAWall() {
