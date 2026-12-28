@@ -69,6 +69,9 @@
  *       store what was read, in the place of the last one, in a file of its own: it is as large as the herd.
  *       Give it back as its "stored" in the settings: the animals are then there at once, before the
  *       source is asked. Without it they come when it answers.
+ *   {"do":"run","run":{..}}
+ *       only for a "device": add this run to the log of its machine's runs, from which the program itself answers
+ *       GET /api/machines/{machine}/runs. (Else they are among what is stored.)
  *   {"do":"end"}                                  agrigate_stop was called: the loop is over
  */
 #ifndef AGRIGATE_H
@@ -90,8 +93,8 @@ typedef struct agrigate_farm agrigate_farm;
 
 /* settings, JSON:
  *   {"name": the farm's, "version": the program's (both for GET /api, may be left out),
- *    "device": true when the program answers GET /api/device itself: the log of a small device,
- *        that has no room to keep a machine's own routes (GET .../routes/steps gives them once),
+ *    "device": true when the program is a small device, that answers GET /api/device (its log) and
+ *        .../runs itself, and has no room to keep a machine's own routes (GET .../routes/steps gives them once),
  *    "language": of what is said to people, "en" (the default) or "nl",
  *    "refreshSeconds": how often a source is asked again for what it does not tell by itself
  *        (default 300, at least 30; which animal is where: every 5 s; a robot over Bluetooth: at most

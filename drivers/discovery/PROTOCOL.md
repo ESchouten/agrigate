@@ -101,6 +101,16 @@ its charger, pointing at it. `manual/charger`: manual driving (above), then **En
 To check at the robot: that Enter on the manual screen opens it, what Esc does there, whether
 Start must be held or a tap starts the approach, and what the screen shows while it drives.
 
+### Its runs
+With a clock (`FakeRobot(clock=)`) the simulated robot drives the runs of its time path, step by step, and keeps what it
+drove. How the driver follows them: `test_a_run_is_followed`. To check at the robot: whether the run no. goes up by one with
+every run, also one that was started at the robot itself, and what the route and the step show during the later parts of a
+combined route.
+
+The log of its runs (`core/src/RunLog.h`) leans on that: on the home screen the run no. (y 46) is that of the last run or the
+one that is driven, and the route (y 22) that of the next one, or during a run the one that is driven. So it knows of a run
+that was out of reach all the time by its number, and takes the route and the time from what the home screen said was next.
+
 ## 2. Transport
 
 * BLE, Nordic UART Service `6e400001-b5a3-f393-e0a9-e50e24dcca9e`; write to RX `…0002…` (write

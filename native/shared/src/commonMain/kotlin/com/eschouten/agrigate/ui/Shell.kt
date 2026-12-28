@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.LocalDate
 
 /** Everything there is to draw: a [page], or one of the screens with a drawing of its own. */
 data class Display(
@@ -50,6 +51,9 @@ internal sealed interface Screen {
   /** [byHand]: with only the keys to drive it, called what they do there. */
   data class OfPanel(val ref: String, val byHand: Boolean = false) : Screen
   data class OfRoutes(val ref: String) : Screen
+  /** What it drove, by day. */
+  data class OfRuns(val ref: String) : Screen
+  data class OfRunDay(val ref: String, val day: LocalDate) : Screen
   /** Of the barn, with where the robot is. */
   data class OfMap(val ref: String) : Screen
   data object Animals : Screen
@@ -74,6 +78,7 @@ internal data class Ui(
   val connect: Connecting? = null,
   val panel: PanelState? = null,
   val map: MapState? = null,
+  val runs: RunsState? = null,
   val log: Following? = null,
   val device: Listening? = null,
   val served: Served = Served(),
@@ -88,9 +93,17 @@ data class Linked(val machines: Int? = null, val error: String? = null)
 
 fun interface Cancellable { fun cancel() }
 
-/** [allowBluetooth]: asks the person for what this device wants to be asked for. [shareText]: hands it to another
- *  app, or copies it (all but Android); null: it can do neither. */
-class Shell(val app: FarmApp, internal val shareText: ((String) -> Unit)? = null, internal val allowBluetooth: suspend () -> Unit = {}) {
+/** How something leaves the app. */
+interface Sharing {
+  /** To another app; copied where that is not usual (all but Android). */
+  fun text(text: String)
+
+  /** As a file [name]: to another app, or into a folder of a computer. */
+  fun file(name: String, text: String)
+}
+
+/** [allowBluetooth]: asks the person for what this device wants to be asked for. [sharing]: null when it cannot. */
+class Shell(val app: FarmApp, internal val sharing: Sharing? = null, internal val allowBluetooth: suspend () -> Unit = {}) {
   internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediateOrDefault())
   internal val ui = MutableStateFlow(Ui())
   internal val platform get() = app.host.platform
@@ -119,6 +132,8 @@ class Shell(val app: FarmApp, internal val shareText: ((String) -> Unit)? = null
       is Screen.OfPanel -> v.copy(panel = panelView(s, u, screen))
       is Screen.OfRoutes -> s.machine(screen.ref)?.let { v.copy(page = routesPage(s, it)) }
       is Screen.OfMap -> s.machine(screen.ref)?.let { v.copy(page = mapPage(s, u, it, screen.ref, now)) }
+      is Screen.OfRuns -> v.copy(page = runsPage(u, screen.ref, now))
+      is Screen.OfRunDay -> v.copy(page = runDayPage(u, screen, now))
       Screen.Animals -> v.copy(page = animalsPage(s, u))
       is Screen.OfAnimal -> s.animals.firstOrNull { it.key == screen.key }?.let { v.copy(page = animalPage(s, u, it, now)) }
       Screen.Settings -> v.copy(page = settingsPage(s, u, now))
@@ -142,12 +157,13 @@ class Shell(val app: FarmApp, internal val shareText: ((String) -> Unit)? = null
     if (Screen.Connect in left) ui.value.connect?.work?.cancel()
     val log = screens.filterIsInstance<Screen.OfLog>().lastOrNull()?.source
     val map = screens.filterIsInstance<Screen.OfMap>().lastOrNull()?.ref
+    val runs = screens.filterIsInstance<Screen.OfRuns>().lastOrNull()?.ref
     val device = screens.filterIsInstance<Screen.OfDevice>().lastOrNull()?.source
     ui.update { u ->
       u.copy(
         screens = screens, connect = u.connect.takeIf { Screen.Connect in screens }, search = if (Screen.Animals in left) "" else u.search,
         log = u.log?.takeIf { it.source == log } ?: log?.let(::Following), device = u.device?.takeIf { it.source == device } ?: device?.let(::Listening),
-        map = u.map?.takeIf { it.ref == map } ?: map?.let(::MapState),
+        map = u.map?.takeIf { it.ref == map } ?: map?.let(::MapState), runs = u.runs?.takeIf { it.ref == runs } ?: runs?.let { RunsState(it, monthOf(now())) },
       )
     }
     followLog()
@@ -155,15 +171,16 @@ class Shell(val app: FarmApp, internal val shareText: ((String) -> Unit)? = null
 
   private var following: Pair<Screen, Job>? = null
 
-  /** The log or the map that is open; none while the app is not in front. */
+  /** The log, the map or the runs that are open; none while the app is not in front. */
   private fun followLog(front: Boolean = true) {
-    val screen = ui.value.screens.lastOrNull { it is Screen.OfLog || it is Screen.OfDevice || it is Screen.OfMap }.takeIf { front }
+    val screen = ui.value.screens.lastOrNull { it is Screen.OfLog || it is Screen.OfDevice || it is Screen.OfMap || it is Screen.OfRuns }.takeIf { front }
     if (following?.first == screen) return
     following?.second?.cancel()
     following = when (screen) {
       is Screen.OfLog -> screen to follow(screen.source)
       is Screen.OfDevice -> screen to listen(screen.source)
       is Screen.OfMap -> screen to followMap(screen.ref)
+      is Screen.OfRuns -> screen to followRuns(screen.ref)
       else -> null
     }
   }

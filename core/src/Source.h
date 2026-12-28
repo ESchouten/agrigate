@@ -63,7 +63,7 @@ struct Settings {
 struct Command {
   std::string machine;   // its id at its source
   std::string method, what;   // "POST", "routes/A/start"; "GET", "panel"
-  Json body;             // of a POST that says more: {"name": "Feed alley"}
+  Json body;             // of a POST that says more: {"name": "Feed alley"}; of a GET the period it is about (RunLog)
   std::string tag;       // of a GET: the answer that is known already (tagged()): another one, or
   int64_t waitMs = 0;    // the same after this long; of a POST: how long the consumer waits for it
   int status = 0;        // of the answer; 0: it is under way
@@ -174,6 +174,8 @@ class Source {
   void keepLogin(std::string login) { login_ = std::move(login); }
   /** Has the host store what was read, to be there at once the next time (Settings::stored). */
   void store(Json read) { stored_ = std::move(read); }
+  /** On a small device: has the host add [runs] to the log that it answers GET .../runs from. */
+  void keepRuns(std::vector<Json> runs) { runs_.insert(runs_.end(), runs.begin(), runs.end()); }
   /** Something of what it reads that is good to know when it does not show what it should: for its log. */
   void note(const std::string& text) { log.note(now, text); news = true; }
   /** What it knows now of its machines, all of them; what changed is an event. */
@@ -269,6 +271,7 @@ class Source {
   int asideId_ = 0;
   Json kept_, stored_;     // for the host to keep, not yet with it
   std::optional<std::string> login_;
+  std::vector<Json> runs_;
   std::vector<Json> out_;   // to send, or to close
   bool opening_ = false, open_ = false, stopping_ = false;
   int64_t lineAt_ = 0, openedAt_ = 0, received_ = 0, heard_ = 0;

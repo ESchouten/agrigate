@@ -175,6 +175,11 @@ std::string Source::next(int64_t at) {
   if (login_) return Json::object({{"do", "login"}, {"login", *std::exchange(login_, std::nullopt)}}).dump();
   if (!stored_.isNull()) return Json::object({{"do", "store"}, {"stored", std::exchange(stored_, Json())}}).dump();
   if (!kept_.isNull()) return Json::object({{"do", "keep"}, {"memory", std::exchange(kept_, Json())}}).dump();
+  if (!runs_.empty()) {
+    const std::string task = Json::object({{"do", "run"}, {"run", std::move(runs_.front())}}).dump();
+    runs_.erase(runs_.begin());
+    return task;
+  }
   if (!out_.empty()) {
     const std::string task = out_.front().dump();
     out_.erase(out_.begin());

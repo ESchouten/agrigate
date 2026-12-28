@@ -37,6 +37,17 @@ Hold the right button for the settings: another robot, another PIN, the wifi (ch
 password with the buttons, or take WPS at the end of the list), linking the app, the language, and the version
 with its update.
 
+## The runs it drove
+
+The buttons write down every run of the robot, also one of its schedule: when it began, how long it took and which
+route it was. They keep two years of them, also without power. [The app](app.md) shows them by day and by month once
+it is [linked to the buttons](#with-wifi), under **Log of runs**, and makes a file of a month.
+
+- A run that is over before they look again, such as a short one that was started at the robot itself, is not in it.
+  How many are missing shows, as the robot numbers its runs.
+- They take the date from the wifi. After a power cut they write on once they have it again; without any wifi there is
+  no log.
+
 ## With wifi
 
 It works without. With it the buttons

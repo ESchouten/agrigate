@@ -468,11 +468,12 @@ Status parseStatus(const Screen& s) {
     return !v.empty() && v.size() <= 6 && std::all_of(v.begin(), v.end(), [](unsigned char c) { return std::isdigit(c); }) ? std::stoi(v) : -1;
   };
   // by position, whatever its labels say
-  if (s.isHome()) {   // the last row but one is the number of the run
+  if (s.isHome()) {
     st.nextRun = s.valueAt(14);
     st.route = s.valueAt(22);
     st.action = s.valueAt(30);
     st.step = number(s.valueAt(38));
+    st.number = number(s.valueAt(46));
     st.batteryMv = number(s.valueAt(54));
     st.driving = st.schedule == 1 && st.step >= 0;   // a run of its schedule: the home screen stays, with the step it is at
   } else if (st.driving) {
@@ -483,6 +484,7 @@ Status parseStatus(const Screen& s) {
     st.route = values[0];
     st.action = values[2];
     st.step = number(values[3]);
+    st.number = number(values[1]);
   }
   return st;
 }

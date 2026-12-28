@@ -14,6 +14,7 @@
 #include "Json.h"
 #include "Log.h"
 #include "Moment.h"
+#include "Runs.h"
 #include "Texts.h"
 #include "WifiLink.h"
 
@@ -155,6 +156,8 @@ static void carry(void*) {
       line = false;
     } else if (what == "keep") {
       keep(task["memory"]);
+    } else if (what == "run") {
+      runs::add(task["run"]);
     } else if (what == "end") {
       break;
     }

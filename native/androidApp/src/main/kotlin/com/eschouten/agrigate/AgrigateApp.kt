@@ -3,13 +3,17 @@
 package com.eschouten.agrigate
 
 import android.app.Application
+import android.content.ClipData
 import android.content.Intent
+import androidx.core.content.FileProvider
 import com.eschouten.agrigate.app.AndroidPlatform
 import com.eschouten.agrigate.app.AppStart
 import com.eschouten.agrigate.app.PrefsStore
 import com.eschouten.agrigate.host.DeviceHost
 import com.eschouten.agrigate.host.Platform
+import com.eschouten.agrigate.ui.Sharing
 import com.eschouten.agrigate.ui.Shell
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 
 class AgrigateApp : Application() {
@@ -28,13 +32,21 @@ class AgrigateApp : Application() {
   fun shell(demo: String? = null): Shell = shell ?: run {
     val app = AppStart.app(DeviceHost(Platform.Android), PrefsStore(this), demo)
     if (demo == null) app.redraw = { WidgetViews.refreshAll(this) }
-    Shell(app, ::share, ::allowBluetooth).also { shell = it }
+    Shell(app, sharing, ::allowBluetooth).also { shell = it }
   }
 
-  /** To a message, a mail, or whatever takes text. */
-  private fun share(text: String) = startActivity(
-    Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-  )
+  /** To a message, a mail, or whatever else takes it. */
+  private val sharing = object : Sharing {
+    override fun text(text: String) = send(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text))
+
+    override fun file(name: String, text: String) {
+      val file = File(cacheDir, "shared/$name").apply { parentFile!!.mkdirs(); writeText(text) }
+      val uri = FileProvider.getUriForFile(this@AgrigateApp, "$packageName.shared", file)
+      send(Intent(Intent.ACTION_SEND).setType("text/csv").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(name, uri) })
+    }
+
+    private fun send(what: Intent) = startActivity(Intent.createChooser(what, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+  }
 
   private suspend fun allowBluetooth() {
     val asked = CompletableDeferred<Unit>().also { bluetoothAsked = it }
