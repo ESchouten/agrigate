@@ -357,6 +357,11 @@ class ScreensTest {
     assertTrue(log.rows.any { it.subtitle.startsWith("Read 20 animals") })
     log.type("field-search", "10.4 no answer")
     assertEquals("Not connected", page("source-log") { rows.size == 1 }.rows.single().title)
+    page("source-log").tools.single().tap()   // all of it, not only what was found
+    val text = shared.single().trim().lines()
+    assertTrue(text[0].startsWith("Agrigate ") && ", T4C, t4c, 20" in text[0], text[0])
+    assertTrue(text.size > log.rows.size && text.any { it.endsWith(" ${now.title} · ${now.subtitle}") } && text.any { " Not connected · " in it && "10.4" in it })
+    assertEquals(text.drop(1).map { it.take(19) }.sorted(), text.drop(1).map { it.take(19) })   // the oldest first
     page("source-log").type("field-search", "nobody")
     page("source-log") { blocks.any { it is Empty && it.testId == "source-log-none" } }.type("field-search", "")
     page("source-log") { rows.size > 5 }.rows.first().press()
