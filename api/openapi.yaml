@@ -717,13 +717,15 @@ components:
 
     Driving:
       type: object
-      required: [schedule, nextRun, nextRunAt, route, step, routes]
+      required: [schedule, nextRun, nextRunAt, route, step, stepSince, stepTakes, routes]
       properties:
         schedule: { $ref: "#/components/schemas/YesNo", description: "Whether it runs its routes by itself, on its own times. Stays `true` while a route runs after which it comes back on" }
         nextRun: { $ref: "#/components/schemas/Text", description: "When, on the machine's own clock (`21:00`); `null` once that has passed, until it is read again" }
         nextRunAt: { $ref: "#/components/schemas/Time", description: "The same as a time, whatever its clock says" }
         route: { $ref: "#/components/schemas/Text", description: "The one that runs now, by the machine's own number" }
         step: { type: [integer, "null"], minimum: 1, description: "The number of the step it is at (`routes/steps`), as far as the machine was looked at: it is while its panel is `open`" }
+        stepSince: { $ref: "#/components/schemas/Time", description: "When it was seen to begin that step; `null` when it was at it already" }
+        stepTakes: { type: [number, "null"], description: "How long it takes for that step, in seconds: by the times it was seen to do it before, else by how far it goes. `null` when neither is known" }
         routes:
           type: array
           items:

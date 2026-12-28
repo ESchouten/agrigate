@@ -70,7 +70,8 @@ internal fun logBlocks(lines: List<Pair<Long, Row>>, now: Long, search: String, 
 internal fun Shell.sourceLogPage(s: FarmState, u: Ui, of: Screen.OfLog, now: Long): Page {
   val log = u.log?.takeIf { it.source == of.source } ?: Following(of.source)
   val herd = s.animals.associateBy { it.key }
-  val rows = log.lines.orEmpty().map { (moment(it.time) ?: now) to lineRow(u, it, herd, of.name) }
+  val lines = log.lines.orEmpty()
+  val rows = lines.mapIndexed { i, it -> (moment(it.time) ?: now) to lineRow(u, it, herd, of.name, lines.awayBefore(i)) }
   return Page("source-log", tr.logbookOf(of.name), buildList {
     log.error?.let { add(Note(Glyph.Error, it, Tone.Error, testId = "source-log-error")) }
     if (log.there.isNotEmpty()) add(Rows(tr.connectionsThere, log.there.map { sourceRow(u, it, of.source) }))
@@ -82,10 +83,18 @@ internal fun Shell.sourceLogPage(s: FarmState, u: Ui, of: Screen.OfLog, now: Lon
   })
 }
 
-private fun Shell.lineRow(u: Ui, l: LogLine, herd: Map<String, Animal>, name: String): Row {
+/** Of the line [i] that says that it answers again: how long it did not, in milliseconds. */
+internal fun List<LogLine>.awayBefore(i: Int): Long? {
+  if (this[i].kind != EventKind.Online) return null
+  val gone = drop(i + 1).filter { it.kind == EventKind.Offline || it.kind == EventKind.Online }.takeWhile { it.kind == EventKind.Offline }.lastOrNull()
+  return moment(gone?.time)?.let { from -> moment(this[i].time)?.minus(from) }?.takeIf { it > 0 }
+}
+
+/** [away]: before it answered again. */
+private fun Shell.lineRow(u: Ui, l: LogLine, herd: Map<String, Animal>, name: String, away: Long? = null): Row {
   fun row(glyph: Glyph, tone: Tone, title: String, vararg more: String?) = Row("line-${l.seq}", title, listOfNotNull(*more).joinToString(" · "), glyph = glyph, tone = tone)
   val row = when (l.kind) {
-    EventKind.Online -> row(Glyph.Check, Tone.Ok, tr.online)
+    EventKind.Online -> row(Glyph.Check, Tone.Ok, tr.online, away?.let { tr.wasAway(if (it < 60_000) Fmt.seconds(it) else Fmt.lasting(0, it)) })
     EventKind.Offline -> if (l.error == "loginRejected") row(Glyph.Lock, Tone.Error, tr.loginRejected, l.message) else row(Glyph.Error, Tone.Error, tr.notConnected, l.message)
     EventKind.Read -> row(Glyph.Refresh, Tone.Neutral, tr.reads(l.what.orEmpty()), l.count?.let { tr.wasRead(it.toInt(), l.what == "animals") } ?: tr.wasRead, l.message)
     EventKind.Failed -> row(Glyph.Error, Tone.Warn, tr.reads(l.what.orEmpty()), tr.notRead, l.message)

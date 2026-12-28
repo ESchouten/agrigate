@@ -248,8 +248,8 @@ class Tr(val code: String) {
   fun mapUnknown(route: Int): String = t("Route $route rijdt. Die staat nog niet op de kaart.", "Route $route is running. It is not on the map yet.")
   fun mapStep(route: Int, step: Int, of: Int, what: String): String = t("Route $route, stap $step van $of: $what", "Route $route, step $step of $of: $what")
   val mapInfo: String get() = t(
-    "Getekend uit de routes van de robot. De stap is echt; waar hij binnen een stap is, is een schatting.",
-    "Drawn from the robot's routes. The step is real; where it is within a step is an estimate.",
+    "Getekend uit de routes van de robot. De stap is echt; waar hij binnen een stap is, volgt uit de tijd die hij er eerder over deed.",
+    "Drawn from the robot's routes. The step is real; where it is within a step goes by the time it took before.",
   )
   val mapFromEnd: String get() = t("Deze route begint niet bij de lader: hij is teruggerekend vanaf het eind.", "This route does not begin at the charger: it was laid back from its end.")
   val mapNowhere: String get() = t("Waar deze route begint en eindigt is niet bekend: hij ligt daarom niet op zijn plaats.", "Where this route begins and ends is not known, so it is not in its place.")
@@ -370,6 +370,7 @@ class Tr(val code: String) {
   val copied: String get() = t("Gekopieerd", "Copied")
   val connectionsThere: String get() = t("Verbindingen daar", "Connections there")
   val online: String get() = t("Verbonden", "Connected")
+  fun wasAway(long: String): String = t("Was $long weg", "Was away for $long")
   val loginRejected: String get() = t("Inloggen geweigerd", "Login rejected")
   val wasRead: String get() = t("Gelezen", "Read")
   fun wasRead(n: Int, animals: Boolean): String = if (animals) t("${herdOf(n)} gelezen", "Read ${herdOf(n)}") else t(if (n == 1) "1 machine gelezen" else "$n machines gelezen", if (n == 1) "Read 1 machine" else "Read $n machines")

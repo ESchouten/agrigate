@@ -129,7 +129,7 @@ What a machine takes is in `can`. One that drives, such as a manure robot, has i
 
 ```json
 {"id": "discovery", "name": "Barn", "kind": "manureRobot", "state": "idle", "online": true, "asks": null, "batteryVolt": 13.5, "...": "",
- "driving": {"schedule": true, "nextRun": "21:00", "nextRunAt": "2026-12-21T20:00:12.000Z", "route": null,
+ "driving": {"schedule": true, "nextRun": "21:00", "nextRunAt": "2026-12-21T20:00:12.000Z", "route": null, "step": null, "stepSince": null, "stepTakes": null,
              "routes": [{"id": "A", "name": "Feed alley", "runs": "1 2 3"}, "..."]},
  "can": ["refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual"], "running": null, "lastCommand": null}
 ```

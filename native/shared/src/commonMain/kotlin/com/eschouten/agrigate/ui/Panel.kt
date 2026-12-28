@@ -166,7 +166,7 @@ internal fun Shell.panelView(s: FarmState, u: Ui, of: Screen.OfPanel): PanelView
   return PanelView(
     if (byHand) tr.byHand else tr.panel, s.machine(ref)?.name.orEmpty(),
     (panel.screen?.takeIf { connected } ?: "\n   ${if (connected) "" else if (connecting) s.machine(ref)?.running?.progress?.let { tr.syncing(it.toInt()) } ?: tr.connectingDots else tr.notConnected}").split('\n'),
-    panel.highlighted?.trim()?.takeIf { connected }.orEmpty(), panel.display?.takeIf { connected }?.let(::drawing), !connected,
+    panel.highlighted?.trim()?.takeIf { connected }.orEmpty(), panel.display?.takeIf { connected }?.let { drawing(it, panel.charger) }, !connected,
     cells(if (byHand && panel.charger == null) panel.copy(manual = panel.manual ?: Panel.Manual()) else panel),
     if (byHand) handKeys(ref, panel) else panel.keys.ifEmpty { KEYS }.map { key -> PanelKey(label(key), "key-${key.lowercase()}", connected) { down -> hold(ref, key, down) } }.chunked(3),
     more = if (byHand && panel.charger == null) Action(tr.toCharger, "panel-charger", primary = false, enabled = panel.manual != null) { tellPanel(ref, "manual/charger") } else null,

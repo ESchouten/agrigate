@@ -457,6 +457,60 @@ def test_the_step_it_is_at():
             assert m["state"] == "working" and m["driving"]["route"] == "1" and m["driving"]["step"] == 3 and m["stateRaw"] == Air.robot.pages.steps[1][2][0], m
 
 
+def test_how_long_a_step_takes():
+    def driving(step):
+        until(lambda: farm.machine("Barn")["driving"]["step"] == step, 20)
+        return farm.machine("Barn")["driving"]
+
+    def look():   # somebody looks at the panel: as long as that is so it is seen where it is
+        while not over.wait(1):
+            panel(farm)
+
+    over = threading.Event()
+    with barn(schedule=False, step_s=1) as farm:
+        farm.command("Barn", "panel/open")
+        threading.Thread(target=look, daemon=True).start()
+        farm.call("POST", "/api/machines/Barn/routes/steps/read?wait=0", {"routes": [1]})
+        until(lambda: farm.machine("Barn")["lastCommand"]["what"] == "routes/steps/read", 58)
+        farm.start("Barn", "A")
+        d = driving(5)
+        assert d["stepTakes"] == 1 + 90 / 20, d   # a corner, by what is known of any robot
+        since = datetime.fromisoformat(d["stepSince"])
+        d = driving(6)
+        assert 0.6 < (datetime.fromisoformat(d["stepSince"]) - since).total_seconds() < 1.6, d
+        until(lambda: farm.machine("Barn")["state"] == "idle", 20)
+        assert farm.machine("Barn")["driving"]["stepSince"] is None and farm.machine("Barn")["driving"]["stepTakes"] is None
+        over.set()
+    memory = links.kept("discovery " + ADDRESS)["memory"]
+    its, = memory["took"]
+    assert its["number"] == 1 and [s["times"] for s in its["steps"]][4:9] == [1] * 5, its   # each that was seen to begin and to end
+    assert all(600 < s["ms"] < 1600 for s in its["steps"][4:9]), its
+    with barn(memory=memory, mode="driving", step=5) as farm:   # the next time it is known, but not how long it is at it already
+        d = farm.command("Barn", "refresh")["driving"]
+        assert 0.6 < d["stepTakes"] < 1.6 and d["stepSince"] is None, d
+    memory["steps"][0]["steps"] = memory["steps"][0]["steps"][:4]
+    with barn(memory=memory, mode="driving", step=5) as farm:   # a step that its route does not have
+        assert farm.command("Barn", "refresh")["driving"]["stepTakes"] is None
+
+
+def test_a_robot_that_was_started_again():
+    def notes(farm):
+        return [e["message"] for e in farm.call("GET", "/api/sources/discovery/log")["entries"] if e["kind"] == "note"]
+
+    seen = {"lasting": KNOWN["lasting"], "seen": {"number": 10}}
+    with barn(memory=seen) as farm:   # it is at 10
+        farm.command("Barn", "refresh")
+        assert notes(farm) == []
+    with barn(memory={**seen, "seen": {"number": 63}}) as farm:
+        farm.command("Barn", "refresh")
+        farm.command("Barn", "refresh")
+        assert len(notes(farm)) == 1 and "started again" in notes(farm)[0], notes(farm)
+    with barn(mode="gyro") as farm:   # it is starting: only Esc, as on any page that is not known
+        farm.command("Barn", "panel/open")
+        assert "Calibrate Gyro" in panel(farm)["screen"] and panel(farm)["display"]["pictures"] == [{"x": 54, "y": 38, "number": 93}]
+        assert farm.machine("Barn")["state"] == "unknown" and set(Air.robot.pressed) <= {"back"}
+
+
 def test_a_run_of_its_schedule():
     with barn(step=4) as farm:   # it stays on its home screen, where the same keys would do something else
         m = farm.command("Barn", "refresh")

@@ -109,7 +109,7 @@ Json bluetooth() {
 class Discovery : public Source {
  public:
   Discovery(const Driver& it, const Settings& s) : Discovery(it, rarely(s), Json::parse(s.memory)) {}
-  Discovery(const Driver& it, const Settings& s, const Json& memory) : Source(it, s), routes_(memory["steps"]) {
+  Discovery(const Driver& it, const Settings& s, const Json& memory) : Source(it, s), routes_(memory["steps"], memory["took"]) {
     rest_ = {kReadMs, kReadMs};
     lineWait_ = {kAgainMs, kAgainMs};
     images_ = unhex(memory["lasting"]["images"].str()).value_or("");
@@ -129,6 +129,7 @@ class Discovery : public Source {
     d.nextRunAt = (int64_t)seen["nextRunAt"].num(0);
     m.batteryVolt = seen["batteryVolt"].number();
     report_.updated = (int64_t)seen["at"].num(0);
+    number_ = (int)seen["number"].num(0);
     for (const char* id : {"A", "B", "C", "D"}) {
       names_[id] = memory["lasting"]["names"][id].str();
       d.routes.push_back({id, nameOf(id), memory["lasting"]["runs"][id].str()});
@@ -662,6 +663,7 @@ class Discovery : public Source {
   void leave() {
     if (phase_ == Phase::Gone) return;
     phase_ = Phase::Gone;
+    routes_.lose();
     robot_->quit();
     remember();
   }
@@ -683,6 +685,13 @@ class Discovery : public Source {
     m.asks = s.stopQuestion ? "finishRoute" : "";
     d.route = s.driving ? s.route.substr(std::min(s.route.find_first_not_of('0'), s.route.size())) : "";   // "01" on its home screen, "1" on the other
     d.step = s.driving ? std::max(s.step, 0) : 0;
+    d.stepSince = 0;
+    d.stepTakes.reset();
+    if (!settings.device) routes_.follow(d, now);   // whoever has room for its routes does it
+    if (s.number >= 0 && s.batteryMv >= 0) {   // that is written last
+      if (s.number < number_) note(tr("De robot is opnieuw opgestart: zijn ritnummer begon opnieuw.", "The robot was started again: the number of its runs began anew."));
+      number_ = s.number;
+    }
     m.state = s.driving ? State::Working : s.stopQuestion ? State::Assistance : s.busy ? State::Unknown : State::Idle;
     report_.updated = now;
     dueAt_ = 0;
@@ -702,8 +711,9 @@ class Discovery : public Source {
     Json memory = Json::object({
         {"lasting", Json::object({{"images", hex(images_)}, {"runs", runs}, {"names", names}})},
         {"owed", owed_ < 0 ? Json() : Json::object({{"schedule", owed_ == 1}, {"at", owedAt_}})},
-        {"seen", Json::object({{"schedule", d.schedule ? Json(*d.schedule) : Json()}, {"nextRun", known(d.nextRun)}, {"nextRunAt", d.nextRunAt}, {"batteryVolt", machines.front().batteryVolt}, {"at", report_.updated}})}});
+        {"seen", Json::object({{"schedule", d.schedule ? Json(*d.schedule) : Json()}, {"nextRun", known(d.nextRun)}, {"nextRunAt", d.nextRunAt}, {"batteryVolt", machines.front().batteryVolt}, {"at", report_.updated}, {"number", number_}})}});
     if (!routes_.all().items().empty()) memory.set("steps", routes_.all());
+    if (Json took = routes_.took(); !took.isNull()) memory.set("took", std::move(took));
     keep(std::move(memory));
   }
 
@@ -804,6 +814,7 @@ class Discovery : public Source {
   // of its own routes; or on a small device the last steps of them, the number of the last one, of the last that was taken, and when one came or went
   OwnRoutes routes_;
   std::deque<ReadStep> passing_;
+  int number_ = 0;             // of its last run
   int64_t last_ = 0, taken_ = 0, passedAt_ = 0;
   bool untaken_ = false;       // reading them was called off as nobody takes them
   // to remember: the version of its pictures, and the schedule that the robot is owed (Robot::owed()) and since when
