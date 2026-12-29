@@ -50,7 +50,7 @@ The driver never sends an LFW message (`0xD156`) itself: what it sends is its re
 nothing else, so it cannot change anything on the robot.
 
 The robot's own computer is not a server meant for other programs, as a farm's management server
-is: this driver is **experimental** until it has run for longer than the check below.
+is.
 
 ## Checked on real robots
 
