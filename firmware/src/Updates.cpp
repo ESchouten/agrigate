@@ -104,9 +104,11 @@ static bool get(WiFiClientSecure& c, std::string url, long& size, long from = 0)
 }
 
 static bool online() {
-  if (network::up()) return true;
   const Config c = config();
-  return network::join(c.wifi, c.wifiPassword);
+  const bool on = network::up() || network::join(c.wifi, c.wifiPassword);
+  if (on) say("update: the wifi comes in at %d dBm", network::signal());
+  else say("update: no wifi");
+  return on;
 }
 
 static bool signedByUs(const Manifest& m) {
@@ -139,7 +141,9 @@ Latest latest() {
   }
   if (!m.complete()) return {};
   if (!isUpdate(m, kBoard, kBuild)) return {Is::Ours, m};
-  return {signedByUs(m) ? Is::Newer : Is::Forged, m};
+  if (signedByUs(m)) return {Is::Newer, m};
+  say("update: %s is not signed by us", m.version.c_str());
+  return {Is::Forged, m};
 }
 
 Failed install(const Manifest& m, bool quietly) {
@@ -183,6 +187,7 @@ Failed install(const Manifest& m, bool quietly) {
   const bool right = agrigate::hex({(const char*)hash, sizeof hash}) == m.sha256;
   if (done != m.size || !right || !Update.end(true)) {
     if (Update.hasError()) say("update: %s", Update.errorString());
+    if (done == m.size && !right) say("update: %s is not the file of %s", m.file.c_str(), m.version.c_str());
     Update.abort();
     return pressed ? Failed::Stopped : done == m.size && !right ? Failed::Forged : Failed::Broken;
   }

@@ -673,6 +673,7 @@ def test_updates():
         files["update.ini"] = RELEASE.replace("version=1.6.245", "version=1.6.246").encode()
         update()
         m.shows("Update niet vertrouwd")
+        assert "update: 1.6.246 is not signed by us" in open(m.log.name).read()
         m.press(LEFT)
         files.update({"update.ini": RELEASE.encode(), NAME: b"x" * SIZE})
         update()
@@ -709,7 +710,9 @@ def test_an_update_on_a_poor_connection():
         m.press(RIGHT)
         m.shows("Update niet vertrouwd")   # all of it came in, in pieces: this is another file
         with open(m.log.name) as log:
-            assert "update: %d of %d bytes" % (SIZE // 3 * 2, SIZE) in log.read()
+            said = log.read()
+        assert "update: %d of %d bytes" % (SIZE // 3 * 2, SIZE) in said and "at -48 dBm" in said
+        assert "update: %s is not the file of 1.6.245" % NAME in said
         m.press(LEFT)
         install()
         del files[NAME]

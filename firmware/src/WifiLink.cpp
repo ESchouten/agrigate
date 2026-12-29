@@ -35,6 +35,7 @@ std::string name() {
 }
 
 bool up() { return WiFi.status() == WL_CONNECTED; }
+int signal() { return WiFi.RSSI(); }
 
 static void serve(bool on) {
   if (on == server::running()) return;

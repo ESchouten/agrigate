@@ -11,6 +11,8 @@ namespace network {
  *  end of its address), so two never swap names after a restart. */
 std::string name();
 bool up();
+/** How strong it comes in, in dBm: -50 is strong, -85 hardly there. */
+int signal();
 
 /** Keeps it connected, and the API on; a few times a second. */
 void tick();

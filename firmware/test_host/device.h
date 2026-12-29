@@ -149,6 +149,7 @@ class Wifi {
   std::string SSID(int i);
   std::string SSID();
   std::string psk();
+  int RSSI() { return -48; }
   int RSSI(int i) { return -48 - 19 * i; }
   int encryptionType(int i);
   void scanDelete() {}
