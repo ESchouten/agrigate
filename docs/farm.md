@@ -147,13 +147,13 @@ WantedBy=multi-user.target
 |---|---|---|
 | [`discovery`](../drivers/discovery/PROTOCOL.md) | A Lely Discovery manure robot, over Bluetooth LE | Its PIN, and a computer near it. Without an `address` it is the nearest one |
 | [`t4c`](../drivers/t4c/API.md) | A Lely T4C server | The farm's licence key as the `password` without a `user`, or a user of the server |
-| [`astronaut`](../drivers/astronaut/API.md) | A Lely Astronaut A4 itself: which cow is in it, as it happens (experimental) | Its address on the robot network |
+| [`astronaut`](../drivers/astronaut/API.md) | A Lely Astronaut A4 itself: which cow is in it, as it happens | Its address on the robot network |
 | [`fullsense`](../drivers/fullsense/API.md) | A Fullwood FULLSENSE server | A user of its own there, made once with `agrigate setup`; an ordinary user of the program has the robots, not the herd |
-| [`delpro`](../drivers/delpro/API.md) | A DeLaval DelPro FarmManager server: its VMS robots, which cow is in them, the herd (experimental) | Its address on the farm network; no login |
-| [`vc3`](../drivers/vc3/API.md) | A GEA selection gate: which cow passes, as it happens (experimental) | DairyPlan C21's own computer, as an administrator; no address |
-| [`dairyplan`](../drivers/dairyplan/API.md) | The herd in GEA DairyPlan C21 (experimental) | DairyPlan's own computer, as an administrator; no address |
-| [`crv`](../drivers/crv/API.md) | The herd at CRV: inseminations, pregnancy, heats, calvings (experimental) | The `user` and `password` of CRV; no address |
-| [`icar`](../drivers/icar/API.md) | Any server with the ICAR ADE standard: the herd, the milking robots' figures (experimental) | Its address, with `/locations/<scheme>/<id>` when it has several farms; a token as the `password`, a `user` with a password, or nothing |
+| [`delpro`](../drivers/delpro/API.md) | A DeLaval DelPro FarmManager server: its VMS robots, which cow is in them, the herd | Its address on the farm network; no login |
+| [`vc3`](../drivers/vc3/API.md) | A GEA selection gate: which cow passes, as it happens | DairyPlan C21's own computer, as an administrator; no address |
+| [`dairyplan`](../drivers/dairyplan/API.md) | The herd in GEA DairyPlan C21 | DairyPlan's own computer, as an administrator; no address |
+| [`crv`](../drivers/crv/API.md) | The herd at CRV: inseminations, pregnancy, heats, calvings | The `user` and `password` of CRV; no address |
+| [`icar`](../drivers/icar/API.md) | Any server with the ICAR ADE standard: the herd, the milking robots' figures | Its address, with `/locations/<scheme>/<id>` when it has several farms; a token as the `password`, a `user` with a password, or nothing |
 | `agrigate` | Everything another Agrigate knows, and its commands: [the app](app.md#from-everywhere-on-the-farm) on a computer, [the buttons](buttons.md) | Its address with the port, and its access code |
 
 What each of them tells is in [the API](api.md#what-each-driver-gives). A new kind is

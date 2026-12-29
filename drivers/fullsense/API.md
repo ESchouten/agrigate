@@ -155,11 +155,10 @@ newest first, with `meta-modified-from` (123 milkings in a day).
 The live messages were listened to on that same server (December 2026), for 15 minutes with two
 milkings and two cows let go without one; played back, the driver gives those two milkings with
 their cows and two `visitEnded` without an animal. How long the server waits for "still here" was
-measured there too.
+measured there too. The driver itself has been tested in practice since.
 
 A real server still has to show:
 
-- the driver itself at work: it has not asked or listened to a server itself yet;
 - the live messages for a user of the type "Programma" (they were heard by one of the type
   "Gebruiker"), and a connection of more than 15 minutes or one whose login runs out (a lost one is
   opened again, and meanwhile the server is asked);

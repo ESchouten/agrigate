@@ -6,7 +6,7 @@ Reads the herd and the milking robots' figures of any server that offers them in
 ([`IcarSource`](../../core/src/IcarSource.h)), which the [`fullsense`](../fullsense/API.md) driver uses too;
 `src/IcarServer.cpp` has what the standard leaves open.
 
-Experimental: checked against a public test server (below), not yet at a farm.
+Checked against a public test server (below), not yet at a farm.
 
 ## The address and the farm
 

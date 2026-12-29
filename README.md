@@ -19,19 +19,16 @@ Every machine and animal of a farm in one place, whatever their make: in one app
 |---|---|---|---|
 | Lely Discovery | Manure robot: control | Bluetooth LE, or classic Bluetooth on older robots (not on iOS) | [`discovery`](drivers/discovery/PROTOCOL.md) |
 | Lely Astronaut | Milking robots, the last cow at each, the herd | The farm's T4C server on the local network | [`t4c`](drivers/t4c/API.md) |
-| Lely Astronaut A4 | Which cow is in the box, as it happens (experimental) | The robot itself on the robot network | [`astronaut`](drivers/astronaut/API.md) |
+| Lely Astronaut A4 | Which cow is in the box, as it happens | The robot itself on the robot network | [`astronaut`](drivers/astronaut/API.md) |
 | Fullwood M²erlin | Milking robots, which cow is in them as it happens, the herd | The farm's FULLSENSE server on the local network | [`fullsense`](drivers/fullsense/API.md) |
-| DeLaval VMS | Milking robots, which cow is in them as it happens, the herd (experimental) | The farm's DelPro FarmManager server on the local network | [`delpro`](drivers/delpro/API.md) |
-| GEA selection gate (Autoselect) | Which cow passes the gate, as it happens (experimental) | Read along on the computer that runs DairyPlan C21 | [`vc3`](drivers/vc3/API.md) |
-| GEA DairyPlan C21 | The herd (experimental) | Its file, on the computer that runs it | [`dairyplan`](drivers/dairyplan/API.md) |
-| CRV (herd book) | The herd: inseminations, pregnancy, heats, calvings (experimental) | CRV's own server, over the internet, with the farm's login | [`crv`](drivers/crv/API.md) |
-| Any with the ICAR ADE standard | The herd, the milking robots' figures (experimental) | Its server, on the local network or the internet | [`icar`](drivers/icar/API.md) |
+| DeLaval VMS | Milking robots, which cow is in them as it happens, the herd | The farm's DelPro FarmManager server on the local network | [`delpro`](drivers/delpro/API.md) |
+| GEA selection gate (Autoselect) | Which cow passes the gate, as it happens | Read along on the computer that runs DairyPlan C21 | [`vc3`](drivers/vc3/API.md) |
+| GEA DairyPlan C21 | The herd | Its file, on the computer that runs it | [`dairyplan`](drivers/dairyplan/API.md) |
+| CRV (herd book) | The herd: inseminations, pregnancy, heats, calvings | CRV's own server, over the internet, with the farm's login | [`crv`](drivers/crv/API.md) |
+| Any with the ICAR ADE standard | The herd, the milking robots' figures | Its server, on the local network or the internet | [`icar`](drivers/icar/API.md) |
 
-Only the manure robot can be told what to do; everything else is read, never changed. The `discovery`,
-`t4c` and `astronaut` drivers were checked on real farms; the FULLSENSE driver on answers saved from a
-real server, the VC3 driver on a capture from a real farm, the DairyPlan driver on a file made up from
-its layout and seen to work on one farm, the ICAR driver on a public test server, the CRV driver
-for one round at a real farm, the DelPro driver in an earlier form at a real farm (see each driver's page).
+Only the manure robot can be told what to do; everything else is read, never changed. What was checked
+of each, and where, is on its driver's page.
 
 Another make is one file: [a new driver](docs/drivers.md).
 
