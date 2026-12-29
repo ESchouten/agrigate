@@ -452,14 +452,17 @@ bool Farm::settled() const {
 
 // ---- the API
 
-Json Farm::about() {
+Json Farm::tags() {
   std::string key = std::to_string(seq_);   // what an animal's record and place follow from: the herd is too long to go through at every call
   for (const auto& s : sources_)
     key += "," + std::to_string(s->report(Animals).updated) + "," + std::to_string(s->readings) + "," + std::to_string(s->report(Machines).updated) + (s->online() ? "+" : "-");
   const auto tag = [this](const char* what) { return Json(read(what, "").body["tag"]); };   // one answer in memory at a time
   if (std::exchange(herdKey_, key) != key) herdTag_ = tag("animals");
-  return tagged(Json::object({{"service", "agrigate"}, {"api", kApi}, {"name", known(name_)}, {"version", known(version_)}, {"device", device_}, {"lastEvent", seq_},
-                              {"tags", Json::object({{"machines", tag("machines")}, {"animals", herdTag_}, {"sources", tag("sources")}})}}));
+  return Json::object({{"machines", tag("machines")}, {"animals", herdTag_}, {"sources", tag("sources")}});
+}
+
+Json Farm::about(Json tags) const {
+  return tagged(Json::object({{"service", "agrigate"}, {"api", kApi}, {"name", known(name_)}, {"version", known(version_)}, {"device", device_}, {"lastEvent", seq_}, {"tags", std::move(tags)}}));
 }
 
 Answer Farm::read(const std::string& what, const std::string& key) const {
@@ -565,9 +568,9 @@ Farm::Question Farm::question(const std::string& method, const std::string& targ
   if (get && then.empty()) {
     if (what.empty())
       return changed(waitMs, tag, [this] {
-        Json a = about();
+        Json a = about(tags());
         a.set("time", timeJson(clockMs()));
-        return Answer{200, a};
+        return Answer{200, std::move(a)};
       });
     if (what == "events" && list)
       return {[this, after = *after](bool late) { return late || seq_ > after ? std::optional<Answer>(events(after)) : std::nullopt; }, in(waitMs)};
@@ -620,10 +623,10 @@ Farm::Question Farm::changed(int64_t waitMs, const std::string& tag, std::functi
   }, in(waitMs)};
 }
 
-/** What a source answers in time by itself. */
+/** What a source answers in time by itself; given once, and not kept: it can be large. */
 Farm::Question Farm::shown(const std::shared_ptr<Command>& c) const {
   return {[this, c](bool late) -> std::optional<Answer> {
-    if (c->status) return Answer{c->status, c->answer};
+    if (c->status) return Answer{c->status, std::move(c->answer)};
     if (!late) return std::nullopt;
     return stopping_ ? refuse(503, "closed", "the farm is closed") : refuse(502, "unreachable", "no answer in time");
   }, in(c->waitMs + kSlackMs)};
@@ -656,7 +659,7 @@ Farm::Question Farm::command(const std::string& machine, const std::string& meth
     Json answer = Json::object({{"done", c->answer["done"]}});
     const std::vector<View> after = view();
     if (const View* now = named(after, id)) answer.set("machine", tagged(machineJson(*now)));
-    return Answer{c->status ? c->status : 202, answer};
+    return Answer{c->status ? c->status : 202, std::move(answer)};
   }, in(c->waitMs)};
 }
 
