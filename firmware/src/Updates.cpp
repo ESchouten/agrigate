@@ -151,7 +151,7 @@ Failed install(const Manifest& m, bool quietly) {
   mbedtls_sha256_context sum;
   mbedtls_sha256_init(&sum);
   mbedtls_sha256_starts(&sum, 0);
-  // the connection of a phone's hotspot falls away now and then: the download goes on from there
+  // on a phone's hotspot the connection falls away or goes silent: the download goes on from there
   for (int tries = 0; done < m.size && tries < kTries && !Update.hasError() && !stopped();) {
     const long from = done;
     WiFiClientSecure c;
@@ -166,9 +166,9 @@ Failed install(const Manifest& m, bool quietly) {
         shown = done / 32768;
         return done < m.size;
       }, 2048);
-    c.stop();
     if (done == m.size) break;
-    say("update: %ld of %ld bytes, wifi %s", done, m.size, network::up() ? "on" : "lost");
+    say("update: %ld of %ld bytes, the wifi is %s, the server %s", done, m.size, network::up() ? "on" : "lost", c.connected() ? "silent" : "gone");
+    sayMemory("broken off");
     tries = done > from ? 0 : tries + 1;
     delay(1000);
   }
