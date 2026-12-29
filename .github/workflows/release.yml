@@ -309,7 +309,7 @@ jobs:
 
           New in 2.1: a map of the barn, drawn from the manure robot's own routes, with where the robot is. The app reads the routes over Bluetooth or through the M5 buttons, and finds those on the phone's own hotspot too. The robot's display looks in the app as it does on the robot. And there is a new logo.
 
-          New after 2.1.316: a log of the manure robot's runs, by day and by month, also to a CSV file; the M5 buttons keep it too. The map knows how long the robot takes for each step. DeLaval DelPro as a source, read only and experimental. The log of a connection can be shared.
+          New after 2.1.316: a log of the manure robot's runs, by day and by month, also to a CSV file; the M5 buttons keep it too. The map knows how long the robot takes for each step. DeLaval DelPro as a source, read only. The log of a connection can be shared.
 
           New after 2.1.326: the M5 buttons finish an update over a poor connection, such as a phone's hotspot. An update is done by the version that is on them, so put this one on over good wifi.
 

@@ -4,8 +4,8 @@ Reads what a DeLaval DelPro FarmManager server knows: its VMS milking robots, wh
 of them, and the herd. Link: `http`, port 28080 of the computer that runs DelPro (`192.168.168.168`,
 say, on the farm network). The driver is `src/Delpro.cpp`.
 
-Experimental: this is the gateway that the robots themselves get the herd from. DeLaval does not
-document it and can change it with any version. The driver was worked out and tried on one farm.
+This is the gateway that the robots themselves get the herd from. DeLaval does not document it and can
+change it with any version.
 
 It only reads: of the gateway's calls it uses `GetData`, and no other.
 
@@ -93,8 +93,7 @@ Not read: the life number (its name in DelPro is not known), earlier inseminatio
 ## Checked on a real farm
 
 December 2026, one farm with one VMS V300: the robot, the herd, and cows that came in, were milked and left.
-The driver was tidied up after that. It asks in the same form, but as it is now it was only tried against a
-simulated gateway.
+The driver was tidied up after that, and has been tested in practice since.
 
 Not checked yet:
 
