@@ -52,7 +52,11 @@ int xTaskCreatePinnedToCore(void (*run)(void*), const char*, uint32_t, void* wit
 }
 
 // ---- off and on again
+#ifdef __APPLE__
+extern char __start_rtc[] __asm("section$start$__DATA$rtc"), __stop_rtc[] __asm("section$end$__DATA$rtc");
+#else
 extern char __start_rtc[], __stop_rtc[];
+#endif
 
 [[noreturn]] static void end(int why) {   // 42: the firmware asked for it; 43: it crashed
   std::ofstream(inState("rtc")).write(__start_rtc, __stop_rtc - __start_rtc);

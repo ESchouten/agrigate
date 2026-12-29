@@ -35,6 +35,9 @@ void configure(const std::function<void(Config&)>& how) {
   Config& c = kept();
   const Config before = c;
   how(c);
+  bool changed = c.classic != before.classic;
+  for (const auto& t : kTexts) changed = changed || c.*t.text != before.*t.text;
+  if (!changed) return;
   Preferences flash;
   flash.begin(discovery::kButtonsStore, false);
   for (const auto& t : kTexts)

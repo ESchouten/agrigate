@@ -240,4 +240,9 @@ bool owes() {
 }
 bool connected() { return line; }
 
+uint32_t revision() {
+  const auto it = now();
+  return it ? it->revision() : 0;
+}
+
 }  // namespace robot

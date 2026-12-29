@@ -110,24 +110,70 @@ struct Json::Parser {
 
 namespace {
 
+/** How many bytes the character at [s][at] takes; 0 when it is not UTF-8. */
+size_t character(const std::string& s, size_t at) {
+  static constexpr unsigned kLeast[] = {0, 0, 0x80, 0x800, 0x10000};
+  const unsigned char first = (unsigned char)s[at];
+  if (first < 0x80) return 1;
+  const size_t n = first >> 5 == 6 ? 2 : first >> 4 == 14 ? 3 : first >> 3 == 30 ? 4 : 0;
+  if (!n || at + n > s.size()) return 0;
+  unsigned c = first & (0x7F >> n);
+  for (size_t i = 1; i < n; i++) {
+    const unsigned char next = (unsigned char)s[at + i];
+    if (next >> 6 != 2) return 0;
+    c = c << 6 | (next & 0x3F);
+  }
+  return c < kLeast[n] || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000) ? 0 : n;
+}
+
+void quoteTo(std::string& o, const std::string& s) {
+  o += '"';
+  for (size_t i = 0, n; i < s.size(); i += std::max<size_t>(n, 1)) {
+    n = character(s, i);
+    const char c = s[i];
+    if (!n) {
+      utf8(o, 0xFFFD);
+    } else if (n > 1) {
+      o.append(s, i, n);
+    } else if (c == '"' || c == '\\') {
+      (o += '\\') += c;
+    } else if (c == '\n' || c == '\r' || c == '\t') {
+      (o += '\\') += c == '\n' ? 'n' : c == '\r' ? 'r' : 't';
+    } else if ((unsigned char)c < 0x20) {
+      char b[8];
+      snprintf(b, sizeof b, "\\u%04x", c);
+      o += b;
+    } else {
+      o += c;
+    }
+  }
+  o += '"';
+}
+
 void write(const Json& j, std::string& o) {
-  const char* between = "";
+  bool first = true;
   if (j.isObject()) {
     o += '{';
     for (const auto& [key, value] : j.members()) {
-      o += std::exchange(between, ",") + quote(key) + ':';
+      if (!std::exchange(first, false)) o += ',';
+      quoteTo(o, key);
+      o += ':';
       write(value, o);
     }
     o += '}';
   } else if (j.isArray()) {
     o += '[';
     for (const Json& item : j.items()) {
-      o += std::exchange(between, ",");
+      if (!std::exchange(first, false)) o += ',';
       write(item, o);
     }
     o += ']';
+  } else if (j.isNull()) {
+    o += "null";
+  } else if (j.isText()) {
+    quoteTo(o, j.str());
   } else {
-    o += j.isNull() ? "null" : j.isText() ? quote(j.str()) : j.str();
+    o += j.str();
   }
 }
 
@@ -205,6 +251,7 @@ Json Json::object(std::initializer_list<Member> members) {
 
 std::string Json::dump() const {
   std::string o;
+  o.reserve(128);
   write(*this, o);
   return o;
 }
@@ -216,48 +263,11 @@ void utf8(std::string& o, unsigned c) {
   else { o += (char)(0xF0 | c >> 18); o += (char)(0x80 | ((c >> 12) & 0x3F)); o += (char)(0x80 | ((c >> 6) & 0x3F)); o += (char)(0x80 | (c & 0x3F)); }
 }
 
-namespace {
-
-/** How many bytes the character at [s][at] takes; 0 when it is not UTF-8. */
-size_t character(const std::string& s, size_t at) {
-  static constexpr unsigned kLeast[] = {0, 0, 0x80, 0x800, 0x10000};
-  const unsigned char first = (unsigned char)s[at];
-  if (first < 0x80) return 1;
-  const size_t n = first >> 5 == 6 ? 2 : first >> 4 == 14 ? 3 : first >> 3 == 30 ? 4 : 0;
-  if (!n || at + n > s.size()) return 0;
-  unsigned c = first & (0x7F >> n);
-  for (size_t i = 1; i < n; i++) {
-    const unsigned char next = (unsigned char)s[at + i];
-    if (next >> 6 != 2) return 0;
-    c = c << 6 | (next & 0x3F);
-  }
-  return c < kLeast[n] || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000) ? 0 : n;
-}
-
-}  // namespace
-
 std::string quote(const std::string& s) {
-  std::string o = "\"";
-  for (size_t i = 0, n; i < s.size(); i += std::max<size_t>(n, 1)) {
-    n = character(s, i);
-    const char c = s[i];
-    if (!n) {
-      utf8(o, 0xFFFD);
-    } else if (n > 1) {
-      o.append(s, i, n);
-    } else if (c == '"' || c == '\\') {
-      (o += '\\') += c;
-    } else if (c == '\n' || c == '\r' || c == '\t') {
-      (o += '\\') += c == '\n' ? 'n' : c == '\r' ? 'r' : 't';
-    } else if ((unsigned char)c < 0x20) {
-      char b[8];
-      snprintf(b, sizeof b, "\\u%04x", c);
-      o += b;
-    } else {
-      o += c;
-    }
-  }
-  return o + '"';
+  std::string o;
+  o.reserve(s.size() + 2);
+  quoteTo(o, s);
+  return o;
 }
 
 namespace {

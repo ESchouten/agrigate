@@ -18,7 +18,11 @@
 uint32_t millis();
 void delay(uint32_t ms);
 void configTime(long offset, int daylight, const char* server1, const char* server2);
+#ifdef __APPLE__
+#define RTC_NOINIT_ATTR __attribute__((section("__DATA,rtc")))   // kept over a restart (device.cpp)
+#else
 #define RTC_NOINIT_ATTR __attribute__((section("rtc")))   // kept over a restart (device.cpp)
+#endif
 
 struct SerialPort {
   void begin(int) {}
@@ -83,18 +87,23 @@ struct Speaker_ {
   struct Config { uint32_t sample_rate = 48000; size_t dma_buf_len = 256, dma_buf_count = 8; };
   Config config() const { return {}; }
   void config(const Config&) {}
-  bool begin() { return true; }
+  bool begin() { return running = true; }
+  void end() { running = false; }
+  bool isRunning() const { return running; }
+  bool isPlaying() const { return false; }
+  volatile bool running = false;
   volatile int tones = 0;
   void tone(int, int) { tones = tones + 1; }
 };
 struct Device {
+  struct Config { bool internal_imu = true, internal_mic = true, internal_rtc = true, internal_spk = true; };
   Screen_ Display;
   Speaker_ Speaker;
   m5::Button_Class buttons[3];
   m5::Button_Class &BtnA = buttons[0], &BtnB = buttons[1], &BtnC = buttons[2];   // as in M5Unified: nowhere until M5 is made
   m5::Button_Class& getButton(size_t i) { return buttons[i]; }
-  int config() { return 0; }
-  void begin(int) {}
+  Config config() { return {}; }
+  void begin(const Config&) {}
   void update();
 };
 extern Device M5;
@@ -124,7 +133,7 @@ class File {
   std::shared_ptr<FILE> f_;
 };
 struct Files_ {
-  bool begin(bool) { return true; }
+  bool begin(bool, const char* = "/littlefs", uint8_t = 10) { return true; }
   void end() {}
   bool exists(const char* path);
   bool remove(const char* path);
@@ -244,7 +253,7 @@ struct httpd_uri_t {
   esp_err_t (*handler)(httpd_req_t*);
 };
 struct httpd_config_t {
-  int stack_size = 4096, task_priority = 5, core_id = 0, server_port = 80, max_open_sockets = 7;
+  int stack_size = 4096, task_priority = 5, core_id = 0, server_port = 80, max_open_sockets = 7, max_uri_handlers = 8, max_resp_headers = 8;
   bool lru_purge_enable = false;
   bool (*uri_match_fn)(const char*, const char*, size_t) = nullptr;
 };

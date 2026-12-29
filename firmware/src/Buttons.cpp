@@ -8,9 +8,12 @@ static constexpr uint8_t kBright = 160, kDim = 20;   // the backlight is far fro
 static uint32_t last = 0;
 static bool dimmed = true;
 
+static uint32_t beepedAt = 0;
+
 void read() {
   M5.update();
   if (pressed()) wake();
+  if (M5.Speaker.isRunning() && !M5.Speaker.isPlaying() && millis() - beepedAt >= 300) M5.Speaker.end();
 }
 
 bool pressed() { return at(0).wasPressed() || at(1).wasPressed() || at(2).wasPressed(); }
@@ -67,6 +70,8 @@ bool inUse() { return millis() - last < 120000; }
 }  // namespace buttons
 
 void beep(Tone t) {
+  if (!M5.Speaker.isRunning()) M5.Speaker.begin();
+  buttons::beepedAt = millis();
   switch (t) {
     case Tone::Heard: return (void)M5.Speaker.tone(1500, 60);
     case Tone::Good: return (void)M5.Speaker.tone(2000, 150);
@@ -76,12 +81,11 @@ void beep(Tone t) {
 }
 
 void beginBeeps() {
-  // M5Unified takes 8.5 KB at the first beep and keeps it, with buffers for music. Beeps up to 2 kHz do with a
-  // quarter of the samples: as many milliseconds, 4 KB less. Taken at the start, "memory" in the log counts it.
+  // M5Unified's speaker task and I2S DMA buffers take ~4.5 KB while running. Keep them sized for short
+  // beeps and start the speaker only when a beep plays; buttons::read() ends it once silent.
   auto sound = M5.Speaker.config();
-  sound.sample_rate = 24000;
-  sound.dma_buf_len = 128;
-  sound.dma_buf_count = 4;
+  sound.sample_rate = 16000;
+  sound.dma_buf_len = 64;
+  sound.dma_buf_count = 3;
   M5.Speaker.config(sound);
-  M5.Speaker.begin();
 }

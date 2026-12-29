@@ -2,6 +2,7 @@
 #include "Ui.h"
 
 #include <M5Unified.h>
+#include <esp_heap_caps.h>
 
 #include <algorithm>
 #include <optional>
@@ -35,6 +36,17 @@ struct Drawn {
 };
 static Drawn building, shown;   // building.screen: null when none is
 static bool armed[3];           // a press is shown only once the button was up
+
+// Shared styles initialized once in begin(): avoids per-object heap-allocated local styles on every widget.
+static lv_style_t styleGround, styleOpaque, styleCard, styleKeyPressed;
+static lv_style_t styleFonts[6];
+static const Font kAllFonts[6] = {kBody, kBold, kTitle, kBig, kHuge, kSmall};
+
+static const lv_style_t* fontStyle(Font f) {
+  for (int i = 0; i < 6; i++)
+    if (kAllFonts[i] == f) return &styleFonts[i];
+  return &styleFonts[0];
+}
 
 static Drawn& now() { return building.screen ? building : shown; }
 static lv_obj_t* parent() { return now().screen ? now().screen : lv_screen_active(); }
@@ -98,8 +110,7 @@ Screen::Screen(const std::string& name, int head, Mood mood) {
   building.mood = mood;
   building.screen = lv_obj_create(nullptr);
   lv_obj_remove_flag(building.screen, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_style_bg_opa(building.screen, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(building.screen, col(kGround), 0);
+  lv_obj_add_style(building.screen, &styleGround, 0);
   if (!head) return;
   lv_obj_t* const o = box(0, 0, kW, head, 0, kHeads[(int)mood].ground);
   if (mood != Mood::Calm) return;
@@ -108,7 +119,7 @@ Screen::Screen(const std::string& name, int head, Mood mood) {
 }
 
 Screen::~Screen() {
-  const bool fade = animate && building.name != shown.name;
+  const bool fade = animate && building.name != shown.name && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= 16 * 1024;
   shown = std::move(building);
   building = Drawn();
   std::fill(std::begin(armed), std::end(armed), false);
@@ -125,8 +136,7 @@ static void noRoom(const std::string& s) { say("no room on the screen for: %s", 
 static lv_obj_t* label(lv_obj_t* on, const std::string& s, Font f, Color c) {
   lv_obj_t* o = lv_label_create(on);
   lv_label_set_text(o, s.c_str());
-  lv_obj_set_style_text_font(o, f, 0);
-  lv_obj_set_style_text_letter_space(o, spacing(f), 0);
+  lv_obj_add_style(o, fontStyle(f), 0);
   lv_obj_set_style_text_color(o, col(c), 0);
   return o;
 }
@@ -175,27 +185,31 @@ int wrap(const std::string& s, int x, int y, int w, Font f, Color c, int maxY) {
 }
 
 // ---- shapes -------------------------------------------------------------------------------
-lv_obj_t* box(int x, int y, int w, int h, int r, Color fill) {
-  Lock l;
+static lv_obj_t* base(int x, int y, int w, int h, int r) {
   lv_obj_t* o = lv_obj_create(parent());
   lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_pos(o, x, y);
   lv_obj_set_size(o, w, h);
-  lv_obj_set_style_radius(o, r, 0);
+  if (r) lv_obj_set_style_radius(o, r, 0);
+  return o;
+}
+
+lv_obj_t* box(int x, int y, int w, int h, int r, Color fill) {
+  Lock l;
+  lv_obj_t* o = base(x, y, w, h, r);
   if (fill == kNone) return o;
+  lv_obj_add_style(o, &styleOpaque, 0);
   lv_obj_set_style_bg_color(o, col(fill), 0);
-  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
   return o;
 }
 
-static lv_obj_t* lined(lv_obj_t* o) {
-  lv_obj_set_style_border_color(o, col(kLine), 0);
-  lv_obj_set_style_border_width(o, 1, 0);
+lv_obj_t* card(int x, int y, int w, int h, int r) {
+  Lock l;
+  lv_obj_t* o = base(x, y, w, h, r);
+  lv_obj_add_style(o, &styleCard, 0);
   return o;
 }
-
-lv_obj_t* card(int x, int y, int w, int h, int r) { return lined(box(x, y, w, h, r, kWhite)); }
 void tile(int x, int y, int w, int h, int r, bool chosen) { chosen ? box(x, y, w, h, r, kRed) : card(x, y, w, h, r); }
 
 // ---- on the head: what goes on ------------------------------------------------------------
@@ -310,10 +324,9 @@ void key(int i, int last, int y, Look look, const std::string& what, Font font, 
   static constexpr int kEdge = 3;
   const int w = kKeyX[last] + kKeyW - kKeyX[i], h = kKeyEnd - y - kEdge;
   box(kKeyX[i], y + kEdge, w, h, kRound, f.edge);
-  lv_obj_t* o = box(kKeyX[i], y, w, h, kRound, f.top);
-  if (f.top == kWhite) lined(o);
+  lv_obj_t* o = f.top == kWhite ? card(kKeyX[i], y, w, h, kRound) : box(kKeyX[i], y, w, h, kRound, f.top);
   lv_obj_set_style_bg_color(o, col(f.edge), LV_STATE_PRESSED);
-  lv_obj_set_style_translate_y(o, 2, LV_STATE_PRESSED);
+  lv_obj_add_style(o, &styleKeyPressed, LV_STATE_PRESSED);
   const int gap = font == kBig ? 4 : font == kTitle ? -5 : 0;   // the smaller ones have some of their own
   int top = (h - fontH(font) - (under.empty() ? 0 : gap + fontH(kSmall))) / 2;
   const auto line = [&](const std::string& s, Font font) {
@@ -367,7 +380,7 @@ static void showPresses() {
 }
 
 // ---- LVGL itself ---------------------------------------------------------------------------
-alignas(4) static uint8_t drawBuf[kW * 8 * 2];   // 8 lines of RGB565 at a time (5 KB: wifi and Bluetooth need the RAM)
+alignas(4) static uint8_t drawBuf[kW * 4 * 2];   // 4 lines of RGB565 at a time (2.5 KB: wifi and Bluetooth need the RAM)
 
 static void flush(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
   D.pushImage(a->x1, a->y1, a->x2 - a->x1 + 1, a->y2 - a->y1 + 1, (const m5gfx::rgb565_t*)px);
@@ -388,6 +401,23 @@ static void task(void*) {
 void begin() {
   mutex = xSemaphoreCreateRecursiveMutex();
   lv_init();
+  lv_style_init(&styleGround);
+  lv_style_set_bg_opa(&styleGround, LV_OPA_COVER);
+  lv_style_set_bg_color(&styleGround, lv_color_hex(kGround));
+  lv_style_init(&styleOpaque);
+  lv_style_set_bg_opa(&styleOpaque, LV_OPA_COVER);
+  lv_style_init(&styleCard);
+  lv_style_set_bg_color(&styleCard, lv_color_hex(kWhite));
+  lv_style_set_bg_opa(&styleCard, LV_OPA_COVER);
+  lv_style_set_border_color(&styleCard, lv_color_hex(kLine));
+  lv_style_set_border_width(&styleCard, 1);
+  lv_style_init(&styleKeyPressed);
+  lv_style_set_translate_y(&styleKeyPressed, 2);
+  for (int i = 0; i < 6; i++) {
+    lv_style_init(&styleFonts[i]);
+    lv_style_set_text_font(&styleFonts[i], kAllFonts[i]);
+    if (spacing(kAllFonts[i])) lv_style_set_text_letter_space(&styleFonts[i], spacing(kAllFonts[i]));
+  }
   lv_tick_set_cb([]() -> uint32_t { return millis(); });
   lv_display_t* d = lv_display_create(kW, kH);
   lv_display_set_flush_cb(d, flush);
@@ -397,7 +427,7 @@ void begin() {
   // On core 0, at a low priority: the robot's own logic (core 1) is never held up by drawing. A key press is
   // "down, 80 ms, up" and the robot's answer has to be read in time; drawn on the same core and before it, a
   // screen stretched both, and the robot no longer followed its keys.
-  xTaskCreatePinnedToCore(task, "lvgl", 5120, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(task, "lvgl", 4096, nullptr, 1, nullptr, 0);
 }
 
 void refresh() {

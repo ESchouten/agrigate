@@ -67,7 +67,11 @@ static void language() {
 }
 
 void setup() {
-  M5.begin(M5.config());
+  auto cfg = M5.config();
+  cfg.internal_imu = false;
+  cfg.internal_mic = false;
+  cfg.internal_rtc = false;
+  M5.begin(cfg);
   beginBeeps();
   ui::begin();
   screens::start(kVersion);
@@ -93,15 +97,25 @@ void setup() {
 
 void loop() {
   static uint32_t since[3] = {0, 0, 0};   // down, on this screen
+  static uint32_t lastRev = ~0u, lastTick = 0;
   buttons::read();
-  if (about == screens::Home::Routes) buttons::dim();
-  network::tick();
-  if (commands::fromOutside()) shown.clear();
-  if (updates::tick()) {   // the press that stopped it counts
-    shown.clear();
-    for (int i = 0; i < 3; i++) since[i] = buttons::at(i).isPressed() ? millis() : 0;
+  const uint32_t now = millis(), rev = robot::revision();
+  const bool due = now - lastTick >= 250;
+  if (due) {
+    lastTick = now;
+    if (about == screens::Home::Routes) buttons::dim();
+    network::tick();
+    if (updates::tick()) {   // the press that stopped it counts
+      shown.clear();
+      for (int i = 0; i < 3; i++) since[i] = buttons::at(i).isPressed() ? millis() : 0;
+    }
   }
-  language();
+  const bool changed = rev != lastRev || shown.empty() || due;
+  if (changed) {
+    lastRev = rev;
+    if (commands::fromOutside()) shown.clear();
+    language();
+  }
   bool down = false;
   for (int i = 0; i < 3; i++) {
     m5::Button_Class& b = buttons::at(i);
@@ -123,7 +137,7 @@ void loop() {
     shown.clear();
     return;
   }
-  if (!down && home())   // what holding does fills up on the one that is there
+  if (!down && changed && home())   // what holding does fills up on the one that is there
     for (uint32_t& s : since) s = 0;
   delay(10);
 }
