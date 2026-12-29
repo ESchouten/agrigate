@@ -27,7 +27,7 @@ static constexpr char kReleases[] = "https://github.com/ESchouten/agrigate/relea
 static constexpr char kManifest[] = "update.ini";   // the one fixed name: that of the firmware's file is in it
 static constexpr char kBoard[] = "m5stack-core";
 static constexpr uint32_t kEveryMs = 24UL * 3600 * 1000, kSilenceMs = 15000;
-static constexpr int kTries = 3;   // to go on with a download, without a byte more of it
+static constexpr int kTries = 3;   // for an answer, or to go on with a download without a byte more of it
 
 static bool quiet = false, pressed = false;   // quiet: any button ends what goes on
 
@@ -84,6 +84,10 @@ static bool get(WiFiClientSecure& c, std::string url, long& size, long from = 0)
     const std::string range = from ? "Range: bytes=" + std::to_string(from) + "-\r\n" : "";
     c.print(("GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nUser-Agent: agrigate\r\n" + range + "Connection: close\r\n\r\n").c_str());
     const int code = statusCode(line(c));
+    if (!code) {
+      say("update: %s does not answer", host.c_str());
+      return false;
+    }
     size = -1;
     for (std::string l = line(c); !l.empty(); l = line(c)) {
       if (headerValue(l, "Location", value)) on = value;
@@ -121,8 +125,9 @@ static bool signedByUs(const Manifest& m) {
 
 Latest latest() {
   const network::Alone alone;
-  std::string text;
-  if (online()) {
+  Manifest m;
+  for (int tries = 0; tries < kTries && !m.complete() && !stopped() && online(); tries++) {
+    std::string text;
     WiFiClientSecure c;
     long size = -1;
     if (get(c, std::string(kReleases) + kManifest, size))
@@ -130,9 +135,8 @@ Latest latest() {
         text.append((const char*)b, n);
         return text.size() < 16384 && (size < 0 || (long)text.size() < size);   // a few hundred bytes per board
       });
-    c.stop();
+    m = parseManifest(text, kBoard);
   }
-  const Manifest m = parseManifest(text, kBoard);
   if (!m.complete()) return {};
   if (!isUpdate(m, kBoard, kBuild)) return {Is::Ours, m};
   return {signedByUs(m) ? Is::Newer : Is::Forged, m};
