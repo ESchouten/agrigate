@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <mutex>
+#include <string_view>
 
 #include "Config.h"
 #include "Log.h"
@@ -20,7 +21,7 @@ constexpr size_t kLine = 256, kBegin = 10;   // {"begin":"2026-12-01T05:00:00.00
 struct Files {
   std::lock_guard<std::mutex> lock;
   Files() : lock(mutex) {
-    if (!LittleFS.begin(true)) say("no room for the runs");
+    if (!LittleFS.begin(true, "/littlefs", 1)) say("no room for the runs");
   }
   ~Files() { LittleFS.end(); }
   static std::mutex mutex;
@@ -59,8 +60,9 @@ void read(const agrigate::Json& period, const std::function<bool(const std::stri
     f.setBufferSize(kLine);
     while (f.available()) {
       char b[kLine];
-      const std::string line(b, f.readBytesUntil('\n', b, sizeof b)), begin = line.substr(std::min(kBegin, line.size()), before.size());
-      if (begin >= from && begin < before && !to(line)) return;
+      const std::string_view line(b, f.readBytesUntil('\n', b, sizeof b));
+      const std::string_view begin = line.substr(std::min(kBegin, line.size()), before.size());
+      if (begin >= from && begin < before && !to(std::string(line))) return;
     }
   }
 }

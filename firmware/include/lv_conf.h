@@ -14,7 +14,21 @@
 #define LV_USE_OS LV_OS_NONE           // the firmware guards LVGL with its own mutex (ui::Lock)
 #define LV_DEF_REFR_PERIOD 16          // ms: smooth enough for the short fades and presses
 #define LV_DPI_DEF 130
-#define LV_DRAW_LAYER_SIMPLE_BUF_SIZE (12 * 1024)   // fades draw through a layer; no PSRAM here
+#define LV_DRAW_LAYER_SIMPLE_BUF_SIZE (4 * 1024)    // fades draw through a layer in strips; no PSRAM here
+#define LV_DRAW_SW_CIRCLE_CACHE_SIZE 0              // do not cache circle masks on the heap
+#define LV_OBJ_STYLE_CACHE 0
+
+// Only color formats actually drawn (RGB565 display/strip, ARGB8888 fade layer, A8 cow marks, I1 QR code)
+#define LV_DRAW_SW_SUPPORT_RGB888 0
+#define LV_DRAW_SW_SUPPORT_XRGB8888 0
+#define LV_DRAW_SW_SUPPORT_L8 0
+#define LV_DRAW_SW_SUPPORT_I2 0
+#define LV_DRAW_SW_SUPPORT_I4 0
+#define LV_DRAW_SW_SUPPORT_I8 0
+#define LV_DRAW_SW_SUPPORT_A1 0
+#define LV_DRAW_SW_SUPPORT_A2 0
+#define LV_DRAW_SW_SUPPORT_A4 0
+#define LV_DRAW_SW_SUPPORT_AL88 0
 
 #define LV_USE_LOG 0
 #define LV_USE_ASSERT_NULL 1

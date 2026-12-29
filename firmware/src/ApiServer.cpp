@@ -6,11 +6,14 @@
 #include <esp_http_server.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 #include "Config.h"
+#include "Json.h"
 #include "Log.h"
 #include "PinGate.h"
 #include "Robot.h"
@@ -20,10 +23,16 @@
 namespace server {
 
 // A request may wait for its answer for a minute, or for as long as a route start takes, and many may do so
-// at once: each is a parked request, not a task. The answers go out on the server's own task, the only one that
-// touches a request, so that a slow phone never holds up the robot.
+// at once: each is a parked request, not a task. Immediate answers bypass parking completely to avoid the
+// async request copy (~1.5 KB). Answers for parked requests go out on the server's own task, the only one
+// that touches a request, so that a slow phone never holds up the robot.
 struct Parked {
-  httpd_req_t* request;   // null once it is over
+  httpd_req_t* request = nullptr;   // null once it is over, or before it is parked
+  bool parked = false;
+  bool ready = false;
+  bool abandoned = false;
+  int status = 200;
+  std::string body;
 };
 using Waiting = std::shared_ptr<Parked>;
 struct Reply {
@@ -58,8 +67,9 @@ static void head(httpd_req_t* r, const char* type) {
 }
 
 static esp_err_t reply(httpd_req_t* r, int status, const std::string& body) {
-  const std::string line = std::to_string(status) + (status < 300 ? " OK" : status == 401 ? " Unauthorized" : " Refused");
-  httpd_resp_set_status(r, line.c_str());
+  char line[24];
+  snprintf(line, sizeof line, "%d %s", status, status < 300 ? "OK" : status == 401 ? "Unauthorized" : "Refused");
+  httpd_resp_set_status(r, line);
   if (status == 401) httpd_resp_set_hdr(r, "WWW-Authenticate", "Bearer");
   head(r, "application/json");
   return httpd_resp_send(r, body.data(), body.size());
@@ -91,7 +101,7 @@ static void work(void*) {
     over(out.to);
   } else if (const Waiting to = listener) {
     lock.unlock();
-    char b[256];
+    char b[192];
     const size_t n = logged::read(heard, b, sizeof b);
     if (n && httpd_resp_send_chunk(to->request, b, n) != ESP_OK) over(to);
   }
@@ -102,7 +112,14 @@ static void work(void*) {
 
 static void send(const Waiting& to, int status, std::string body) {
   std::lock_guard<std::mutex> lock(mutex);
-  if (stopping || !to->request) return;
+  if (stopping || to->abandoned) return;
+  if (!to->parked) {
+    to->status = status;
+    to->body = std::move(body);
+    to->ready = true;
+    return;
+  }
+  if (!to->request) return;
   outbox.push_back({to, status, std::move(body)});
   wake();
 }
@@ -112,14 +129,14 @@ void live() {
   wake();
 }
 
-// ---- of the device itself
+// ---- of the device itself (noinline + heap buffers so handle() never pays their stack on GET /api)
 
-static esp_err_t sendLog(httpd_req_t* r) {
+__attribute__((noinline)) static esp_err_t sendLog(httpd_req_t* r) {
   head(r, "text/plain; charset=utf-8");
-  char b[256];
+  std::string piece(192, '\0');
   uint32_t at = logged::first();
-  while (const size_t n = logged::read(at, b, sizeof b))
-    if (httpd_resp_send_chunk(r, b, n) != ESP_OK) return ESP_FAIL;
+  while (const size_t n = logged::read(at, piece.data(), piece.size()))
+    if (httpd_resp_send_chunk(r, piece.data(), n) != ESP_OK) return ESP_FAIL;
   return httpd_resp_send_chunk(r, nullptr, 0);
 }
 
@@ -132,22 +149,39 @@ static void listen(const Waiting& w) {   // one at a time: a new one takes over
   wake();
 }
 
-/** The lines after [at], as many as one small answer holds, and the last crash. */
-static esp_err_t sendDevice(httpd_req_t* r, uint32_t at) {
-  using agrigate::Json;
-  std::string lines(1024, '\0');
-  lines.resize(logged::readLines(at, lines.data(), lines.size()));
+/** The lines after [at], as many as one small answer holds, and the last crash. Streamed directly in chunks
+ *  without a 1 KB stack buffer or a Json tree, keeping httpd's stack usage small. */
+__attribute__((noinline)) static esp_err_t sendDevice(httpd_req_t* r, uint32_t at) {
+  std::string raw(1024, '\0');
+  raw.resize(logged::readLines(at, raw.data(), raw.size()));
+  head(r, "application/json");
+  std::string part;
+  part.reserve(160);
+  part = R"({"version":)" + agrigate::quote(kVersion) + R"(,"uptimeMs":)" + std::to_string((unsigned long)millis()) + R"(,"log":")";
+  if (httpd_resp_send_chunk(r, part.data(), part.size()) != ESP_OK) return ESP_FAIL;
+  for (size_t off = 0; off < raw.size();) {
+    size_t end = std::min(off + 192, raw.size());
+    while (end < raw.size() && ((unsigned char)raw[end] & 0xC0) == 0x80) end++;   // do not split UTF-8
+    const std::string escaped = agrigate::quote(raw.substr(off, end - off));
+    if (escaped.size() > 2 && httpd_resp_send_chunk(r, escaped.data() + 1, escaped.size() - 2) != ESP_OK) return ESP_FAIL;
+    off = end;
+  }
+  raw.clear();
+  raw.shrink_to_fit();
   const std::string crash = logged::crash();
-  return reply(r, 200, Json::object({{"version", kVersion}, {"uptimeMs", (int64_t)millis()}, {"log", std::move(lines)}, {"last", (int64_t)at},
-                                     {"crash", crash.empty() ? Json() : Json::object({{"text", crash}, {"restarted", logged::crashed()}})}}).dump());
+  part = R"(","last":)" + std::to_string((unsigned long)at) + R"(,"crash":)";
+  if (crash.empty()) part += "null}";
+  else part += R"({"text":)" + agrigate::quote(crash) + R"(,"restarted":)" + (logged::crashed() ? "true}}" : "false}}");
+  if (httpd_resp_send_chunk(r, part.data(), part.size()) != ESP_OK) return ESP_FAIL;
+  return httpd_resp_send_chunk(r, nullptr, 0);
 }
 
 /** The core dump as the crash left it in flash. */
-static esp_err_t sendCrash(httpd_req_t* r) {
+__attribute__((noinline)) static esp_err_t sendCrash(httpd_req_t* r) {
   size_t at = 0, size = 0;
   if (esp_core_dump_image_get(&at, &size) != ESP_OK) return reply(r, 404, R"({"error":"notFound","message":"there was no crash"})");
   head(r, "application/octet-stream");
-  std::string piece(512, '\0');
+  std::string piece(256, '\0');
   for (size_t done = 0; done < size; done += piece.size()) {
     const size_t n = std::min(piece.size(), size - done);
     if (esp_flash_read(nullptr, piece.data(), at + done, n) != ESP_OK || httpd_resp_send_chunk(r, piece.data(), n) != ESP_OK) return ESP_FAIL;
@@ -156,15 +190,18 @@ static esp_err_t sendCrash(httpd_req_t* r) {
 }
 
 /** The runs of the robot, as many as there are in the period that is asked for. */
-static esp_err_t sendRuns(httpd_req_t* r, const std::string& target) {
+__attribute__((noinline)) static esp_err_t sendRuns(httpd_req_t* r, const std::string& target) {
   const auto period = agrigate::RunLog::period(agrigate::Farm::query(target));
   if (!period) return reply(r, 400, R"({"error":"badRequest","message":"'from' and 'to' have to be times: 2026-12-01T00:00:00Z"})");
   head(r, "application/json");
-  std::string text = R"({"runs":[)";
+  std::string text;
+  text.reserve(600);
+  text = R"({"runs":[)";
   bool first = true, went = true;
   runs::read(*period, [&](const std::string& line) {
-    text += (std::exchange(first, false) ? "" : ",") + line;
-    if (text.size() > 1024) went = httpd_resp_send_chunk(r, text.data(), text.size()) == ESP_OK, text.clear();
+    if (!std::exchange(first, false)) text += ',';
+    text += line;
+    if (text.size() > 512) went = httpd_resp_send_chunk(r, text.data(), text.size()) == ESP_OK, text.clear();
     return went;
   });
   text += "]}";
@@ -200,30 +237,56 @@ static bool room(bool waits, bool steps) {
 }
 
 static esp_err_t handle(httpd_req_t* r) {
-  const std::string method = r->method == HTTP_GET ? "GET" : r->method == HTTP_POST ? "POST" : "?", target = r->uri, path = target.substr(0, target.find('?'));
+  const bool isGet = r->method == HTTP_GET;
+  const char* const method = isGet ? "GET" : r->method == HTTP_POST ? "POST" : "?";
+  const std::string target = r->uri;
+  const std::string path = target.substr(0, target.find('?'));
   if (const int code = gate.check(authorization(r), config().pin, millis()); code != 200)
     return reply(r, code, code == 429 ? R"({"error":"unauthorized","message":"Too many wrong PINs. Try again in a minute."})"
                                       : R"({"error":"unauthorized","message":"That is not the robot's PIN."})");
-  if (method == "GET" && path == "/api/device") {
+  if (isGet && path == "/api/device") {
     const size_t after = target.find("after=");
     return sendDevice(r, after == std::string::npos ? 0 : strtoul(target.c_str() + after + 6, nullptr, 10));
   }
-  if (method == "GET" && path == "/api/log") return sendLog(r);
-  if (method == "GET" && path == robot::path("runs")) return sendRuns(r, target);
-  if (method == "GET" && path == "/api/crash") return sendCrash(r);
-  const std::string given = body(r);
-  const auto w = std::make_shared<Parked>();
+  if (isGet && path == "/api/log") return sendLog(r);
+  if (isGet && path == robot::path("runs")) return sendRuns(r, target);
+  if (isGet && path == "/api/crash") return sendCrash(r);
+  const bool waits = target.find("wait=") != std::string::npos;
+  const bool steps = path.find("/routes/steps") != std::string::npos;
+  if (isGet && path == "/api/log/live") {
+    const auto w = std::make_shared<Parked>();
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (stopping || !room(true, false) || httpd_req_async_handler_begin(r, &w->request) != ESP_OK)
+        return reply(r, 503, R"({"error":"closed","message":"Too many ask for something at once."})");
+      w->parked = true;
+      parked.push_back(w);
+    }
+    listen(w);
+    return ESP_OK;
+  }
   {
     std::lock_guard<std::mutex> lock(mutex);
-    if (stopping || (method == "GET" && !room(target.find("wait=") != std::string::npos, path.find("/routes/steps") != std::string::npos)) || httpd_req_async_handler_begin(r, &w->request) != ESP_OK)
+    if (stopping || (isGet && !room(waits, steps)))
       return reply(r, 503, R"({"error":"closed","message":"Too many ask for something at once."})");
-    parked.push_back(w);
   }
-  if (method == "GET" && path == "/api/log/live") {
-    listen(w);
-  } else {
-    robot::ask(method, target, given, [w](const agrigate::Answer& a) { send(w, a.status, a.body.dump()); });
+  const std::string given = body(r);
+  const auto w = std::make_shared<Parked>();
+  robot::ask(method, target, given, [w](const agrigate::Answer& a) { send(w, a.status, a.body.dump()); });
+  std::unique_lock<std::mutex> lock(mutex);
+  if (w->ready) {
+    const int status = w->status;
+    const std::string ans = std::move(w->body);
+    lock.unlock();
+    return reply(r, status, ans);
   }
+  if (stopping || (isGet && !room(waits, steps)) || httpd_req_async_handler_begin(r, &w->request) != ESP_OK) {
+    w->abandoned = true;
+    lock.unlock();
+    return reply(r, 503, R"({"error":"closed","message":"Too many ask for something at once."})");
+  }
+  w->parked = true;
+  parked.push_back(w);
   return ESP_OK;
 }
 
@@ -236,6 +299,8 @@ bool start() {
   how.stack_size = 7168;   // GET /api takes 6.1 KB, most of all. What goes over it crashes the device: keep buffers on the heap
   how.task_priority = 1;
   how.core_id = 0;
+  how.max_uri_handlers = 1;
+  how.max_resp_headers = 4;
   how.lru_purge_enable = true;
   how.uri_match_fn = httpd_uri_match_wildcard;
   httpd_uri_t all = {};

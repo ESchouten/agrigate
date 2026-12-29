@@ -15,15 +15,18 @@
 RTC_NOINIT_ATTR static LogRing ring;
 static SemaphoreHandle_t lock;
 
-static int print(const char* format, va_list args) {
-  char b[256];
-  const int n = vsnprintf(b, sizeof b, format, args);
-  if (n <= 0) return n;
-  const size_t size = std::min(size_t(n), sizeof b - 1);
+static void emit(const char* b, size_t size) {
   Serial.write((const uint8_t*)b, size);
   xSemaphoreTake(lock, portMAX_DELAY);
   ring.add(b, size);
   xSemaphoreGive(lock);
+}
+
+static int print(const char* format, va_list args) {
+  char b[200];
+  const int n = vsnprintf(b, sizeof b, format, args);
+  if (n <= 0) return n;
+  emit(b, std::min(size_t(n), sizeof b - 1));
   return n;
 }
 
@@ -35,12 +38,16 @@ static void put(const char* format, ...) {
 }
 
 void say(const char* format, ...) {
-  char b[200];
+  char b[220];
+  const int head = snprintf(b, sizeof b, "(%lu) ", (unsigned long)millis());
+  if (head <= 0 || (size_t)head >= sizeof b - 1) return;
   va_list args;
   va_start(args, format);
-  vsnprintf(b, sizeof b, format, args);
+  const int n = vsnprintf(b + head, sizeof b - head - 1, format, args);
   va_end(args);
-  put("(%lu) %s\n", (unsigned long)millis(), b);
+  size_t len = (size_t)head + (n > 0 ? std::min<size_t>(n, sizeof b - head - 2) : 0);
+  b[len++] = '\n';
+  emit(b, len);
 }
 
 size_t heapFree() { return heap_caps_get_free_size(MALLOC_CAP_8BIT); }

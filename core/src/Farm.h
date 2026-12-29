@@ -3,6 +3,7 @@
 // record, and what happens anywhere is one row of events. Safe to use from any thread.
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
@@ -36,6 +37,8 @@ class Farm {
   /** For a host that shows what a source knows in its own way. */
   void look(int source, const std::function<void(const Source&)>& at);
   void stop();
+  /** Bumps whenever any source or command updates (lock-free, for lightweight UI polling). */
+  uint32_t revision() const { return rev_.load(std::memory_order_relaxed); }
 
   // ---- the consumer's
   /** Takes as long as "wait" in [target] says, or a command needs. */
@@ -129,6 +132,10 @@ class Farm {
   std::map<std::string, std::string> same_;   // machines that another source knows too, by the id they would have: the one they have
   std::string herdKey_;   // what the herd's tag was made of
   Json herdTag_;
+  uint32_t tagsRev_ = ~0u;
+  std::string tagsKey_;
+  Json machinesTag_, sourcesTag_;
+  std::atomic<uint32_t> rev_{0};
   std::mutex mu_;
   std::condition_variable news_;   // for who waits: a host for a task, a consumer for an answer
   std::vector<std::pair<Question, std::function<void(const Answer&)>>> asked_;   // of ask(), without an answer yet
