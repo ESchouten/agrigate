@@ -108,8 +108,10 @@ class Farm {
   std::optional<Answer> answer(const Question& q) const { return q.answer(stopping_ || std::chrono::steady_clock::now() >= q.until); }
   /** What [look] gives, once that says something else than [tag]. */
   static Question changed(int64_t waitMs, const std::string& tag, std::function<Answer()> look);
-  /** What answers here, and the tag of everything it has. */
-  Json about();
+  /** The tag of everything it has. */
+  Json tags();
+  /** What answers here, with those: they are made before it, as a microcontroller has no stack for both at once. */
+  Json about(Json tags) const;
   /** The things themselves, as they are now: what a GET without side effects gives. */
   Answer read(const std::string& what, const std::string& key) const;
   Answer events(int64_t after) const;

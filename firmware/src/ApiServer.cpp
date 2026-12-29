@@ -100,10 +100,10 @@ static void work(void*) {
   wake();
 }
 
-static void send(const Waiting& to, int status, const std::string& body) {
+static void send(const Waiting& to, int status, std::string body) {
   std::lock_guard<std::mutex> lock(mutex);
   if (stopping || !to->request) return;
-  outbox.push_back({to, status, body});
+  outbox.push_back({to, status, std::move(body)});
   wake();
 }
 
@@ -135,10 +135,10 @@ static void listen(const Waiting& w) {   // one at a time: a new one takes over
 /** The lines after [at], as many as one small answer holds, and the last crash. */
 static esp_err_t sendDevice(httpd_req_t* r, uint32_t at) {
   using agrigate::Json;
-  char b[1024];
-  const size_t n = logged::readLines(at, b, sizeof b);
+  std::string lines(1024, '\0');
+  lines.resize(logged::readLines(at, lines.data(), lines.size()));
   const std::string crash = logged::crash();
-  return reply(r, 200, Json::object({{"version", kVersion}, {"uptimeMs", (int64_t)millis()}, {"log", std::string(b, n)}, {"last", (int64_t)at},
+  return reply(r, 200, Json::object({{"version", kVersion}, {"uptimeMs", (int64_t)millis()}, {"log", std::move(lines)}, {"last", (int64_t)at},
                                      {"crash", crash.empty() ? Json() : Json::object({{"text", crash}, {"restarted", logged::crashed()}})}}).dump());
 }
 
@@ -147,10 +147,10 @@ static esp_err_t sendCrash(httpd_req_t* r) {
   size_t at = 0, size = 0;
   if (esp_core_dump_image_get(&at, &size) != ESP_OK) return reply(r, 404, R"({"error":"notFound","message":"there was no crash"})");
   head(r, "application/octet-stream");
-  char b[512];
-  for (size_t done = 0; done < size; done += sizeof b) {
-    const size_t n = std::min(sizeof b, size - done);
-    if (esp_flash_read(nullptr, b, at + done, n) != ESP_OK || httpd_resp_send_chunk(r, b, n) != ESP_OK) return ESP_FAIL;
+  std::string piece(512, '\0');
+  for (size_t done = 0; done < size; done += piece.size()) {
+    const size_t n = std::min(piece.size(), size - done);
+    if (esp_flash_read(nullptr, piece.data(), at + done, n) != ESP_OK || httpd_resp_send_chunk(r, piece.data(), n) != ESP_OK) return ESP_FAIL;
   }
   return httpd_resp_send_chunk(r, nullptr, 0);
 }
@@ -233,7 +233,7 @@ bool running() { return httpd; }
 
 bool start() {
   httpd_config_t how = HTTPD_DEFAULT_CONFIG();
-  how.stack_size = 7168;   // a route started by an app takes 5.3 KB
+  how.stack_size = 7168;   // GET /api takes 6.1 KB, most of all. What goes over it crashes the device: keep buffers on the heap
   how.task_priority = 1;
   how.core_id = 0;
   how.lru_purge_enable = true;
