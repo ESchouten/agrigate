@@ -629,11 +629,12 @@ class Releases(http.server.BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "https://elsewhere/files/" + name)
             return self.end_headers()
-        body = self.server.files.get(name)
-        self.send_response(200 if body else 404)
-        self.send_header("Content-Length", str(len(body or b"")))
+        body = self.server.files.get(name, b"")
+        start = int(self.headers.get("Range", "bytes=0-")[len("bytes="):-1])
+        self.send_response(404 if not body else 206 if start else 200)
+        self.send_header("Content-Length", str(len(body) - start))
         self.end_headers()
-        self.wfile.write(body or b"")
+        self.wfile.write(body[start:][:self.server.piece])
 
     def log_message(self, *_):
         pass
@@ -644,10 +645,10 @@ NAME = next(line for line in RELEASE.splitlines() if line.startswith("file=")).p
 
 
 @contextlib.contextmanager
-def with_releases(files):
-    """Buttons that find those of [files]."""
+def with_releases(files, piece=None):
+    """Buttons that find those of [files]. With [piece] the connection is lost after so many bytes."""
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Releases)
-    server.files = files
+    server.files, server.piece = files, piece
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with on_wifi(env={"M5_RELEASES": "127.0.0.1:%d" % server.server_port}) as m:
         yield m
@@ -688,6 +689,30 @@ def test_an_update_by_itself():
         until(lambda: "downloaded" in open(m.log.name).read())
         assert m.barn.connections == before   # Bluetooth stays off all the while: stopping it is asking for a crash
         until(lambda: m.barn.connections > before and api(m, "GET", "/api")[0] == 200)
+
+
+def test_an_update_on_a_poor_connection():
+    files = {"update.ini": RELEASE.encode(), NAME: b"x" * SIZE}
+    with with_releases(files, piece=SIZE // 3) as m:
+        ready(m)
+        m.hold(RIGHT)
+
+        def install(down=0):
+            choose(m, "Instellingen", "Versie dev", down=down)
+            m.shows("Nieuwe versie 1.6.245", "Updaten")
+
+        install(5)
+        m.press(RIGHT)
+        m.shows("Update niet vertrouwd")   # all of it came in, in pieces: this is another file
+        with open(m.log.name) as log:
+            assert "update: %d of %d bytes" % (SIZE // 3 * 2, SIZE) in log.read()
+        m.press(LEFT)
+        install()
+        del files[NAME]
+        m.press(RIGHT)
+        m.shows("Update mislukt")
+        with open(m.log.name) as log:
+            assert "answers 404" in log.read()
 
 
 def test_after_an_update():

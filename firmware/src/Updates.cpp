@@ -27,6 +27,7 @@ static constexpr char kReleases[] = "https://github.com/ESchouten/agrigate/relea
 static constexpr char kManifest[] = "update.ini";   // the one fixed name: that of the firmware's file is in it
 static constexpr char kBoard[] = "m5stack-core";
 static constexpr uint32_t kEveryMs = 24UL * 3600 * 1000, kSilenceMs = 15000;
+static constexpr int kTries = 3;   // to go on with a download, without a byte more of it
 
 static bool quiet = false, pressed = false;   // quiet: any button ends what goes on
 
@@ -65,8 +66,8 @@ static std::string line(WiFiClientSecure& c) {
 }
 
 /** GET over https (HTTP/1.0: no answer in chunks), and on to where GitHub sends its downloads. True: [c] is at the
- *  body, of [size] bytes (-1: not told). */
-static bool get(WiFiClientSecure& c, std::string url, long& size) {
+ *  body, or at byte [from] of it, and [size] bytes come (-1: not told). */
+static bool get(WiFiClientSecure& c, std::string url, long& size, long from = 0) {
   for (int hop = 0; hop < 5; hop++) {
     std::string host, path, value, on;
     if (!parseUrl(url, host, path)) return false;
@@ -80,14 +81,19 @@ static bool get(WiFiClientSecure& c, std::string url, long& size) {
       say("update: no connection with %s: %s", host.c_str(), why);
       return false;
     }
-    c.print(("GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nUser-Agent: agrigate\r\nConnection: close\r\n\r\n").c_str());
+    const std::string range = from ? "Range: bytes=" + std::to_string(from) + "-\r\n" : "";
+    c.print(("GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nUser-Agent: agrigate\r\n" + range + "Connection: close\r\n\r\n").c_str());
     const int code = statusCode(line(c));
     size = -1;
     for (std::string l = line(c); !l.empty(); l = line(c)) {
       if (headerValue(l, "Location", value)) on = value;
       if (headerValue(l, "Content-Length", value)) size = std::atol(value.c_str());
     }
-    if (!isRedirect(code) || on.empty()) return code == 200;
+    if (code == (from ? 206 : 200)) return true;
+    if (!isRedirect(code) || on.empty()) {
+      say("update: %s answers %d", host.c_str(), code);
+      return false;
+    }
     url = on;
   }
   return false;
@@ -137,28 +143,42 @@ Failed install(const Manifest& m, bool quietly) {
   pressed = false;
   const network::Alone alone;
   sayMemory("update");
-  WiFiClientSecure c;
-  long size = -1, done = 0, shown = -1;
-  if (!online() || !get(c, kReleases + m.file, size) || (size >= 0 && size != m.size) || !Update.begin((size_t)m.size)) return pressed ? Failed::Stopped : Failed::Broken;
+  if (!Update.begin((size_t)m.size)) {
+    say("update: %s", Update.errorString());
+    return Failed::Broken;
+  }
+  long done = 0, shown = -1;
   mbedtls_sha256_context sum;
   mbedtls_sha256_init(&sum);
   mbedtls_sha256_starts(&sum, 0);
-  receive(c, [&](const uint8_t* b, size_t n) {
-    n = std::min<size_t>(n, m.size - done);
-    mbedtls_sha256_update(&sum, b, n);
-    if (Update.write(const_cast<uint8_t*>(b), n) != n) return false;
-    done += (long)n;
-    if (done / 32768 != shown) screens::share(int(done / 1024), int(m.size / 1024));
-    shown = done / 32768;
-    return done < m.size;
-  }, 2048);
+  // the connection of a phone's hotspot falls away now and then: the download goes on from there
+  for (int tries = 0; done < m.size && tries < kTries && !Update.hasError() && !stopped();) {
+    const long from = done;
+    WiFiClientSecure c;
+    long size = -1;
+    if (online() && get(c, kReleases + m.file, size, from) && (size < 0 || size == m.size - from))
+      receive(c, [&](const uint8_t* b, size_t n) {
+        n = std::min<size_t>(n, m.size - done);
+        if (Update.write(const_cast<uint8_t*>(b), n) != n) return false;
+        mbedtls_sha256_update(&sum, b, n);
+        done += (long)n;
+        if (done / 32768 != shown) screens::share(int(done / 1024), int(m.size / 1024));
+        shown = done / 32768;
+        return done < m.size;
+      }, 2048);
+    c.stop();
+    if (done == m.size) break;
+    say("update: %ld of %ld bytes, wifi %s", done, m.size, network::up() ? "on" : "lost");
+    tries = done > from ? 0 : tries + 1;
+    delay(1000);
+  }
   sayMemory("downloaded");
   uint8_t hash[32];
   mbedtls_sha256_finish(&sum, hash);
   mbedtls_sha256_free(&sum);
-  c.stop();
   const bool right = agrigate::hex({(const char*)hash, sizeof hash}) == m.sha256;
   if (done != m.size || !right || !Update.end(true)) {
+    if (Update.hasError()) say("update: %s", Update.errorString());
     Update.abort();
     return pressed ? Failed::Stopped : done == m.size && !right ? Failed::Forged : Failed::Broken;
   }
