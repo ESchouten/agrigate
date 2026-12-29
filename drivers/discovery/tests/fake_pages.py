@@ -2,10 +2,13 @@
 maker's own app on a real robot shows, and the pages to change a route, as the log of another real robot tells them. Texts and
 places are those (Dutch; English and "xx", nonsense, are made up).
 
-Not from a real robot, as a recording does not tell: the numbers of the pictures of the corners (CORNERS), and the page of a
-step that takes in water.
+Not from a real robot, as a recording does not tell: the numbers of the pictures of the corners (CORNERS), the page of a
+step that takes in water, and what changing a step looks like. The keys for that are those of the maker's manual ("<" to
+the value, Up or Down, Esc, Yes); how much one press is (`press_by`), where it asks whether to keep it (`asks`: after the
+"step", after its "steps", or None: it does not) and with how many answers (`answers`) are up to a test.
 """
 import codecs
+from decimal import Decimal
 
 # (the numbers of the pictures are made up)
 CORNERS = {side: [[20 + 12 * i + 3 * page + col for col in range(3)] for page in range(4)] for i, side in enumerate("RL")}
@@ -74,6 +77,11 @@ class Pages:
         self.steps = {route: [(called(name, lang), values) for name, values in steps] for route, steps in STEPS.items()}
         self.lit = False          # the value that blinks
         self.entered = []         # keys that change a route: Enter within a step, a soft key on the pages to change one
+        self.press_by, self.asks, self.answers = Decimal("0.01"), "steps", 2
+        self.was = None           # the steps as they were, once one is changed and not kept yet
+        self.after = None         # where that question leads
+        self.missed = 0           # so many of the next keys on the page of a step do nothing
+        self.forgets = False      # a yes is not kept
         self.routes()
 
     # ---- where it is
@@ -162,6 +170,8 @@ class Pages:
             return self.title(t["actions"][self.sel]) + text(14, 4, t["stopped"]) + text(14, 47, t["hand"]) + text(22, 70, f"{self.driven:6}") + self.soft("SAVE", t["cancel"], "HAND")
         if self.at == "keep":
             return [can([3, 33, 0, 0, 63, 127])] + text(22, 2, t["keep"]) + text(22, 98, "14") + self.soft(t["yes"], t["cancel"], t["no"])
+        if self.at == "change?":
+            return [can([3, 33, 0, 0, 63, 127])] + text(22, 2, t["keep"]) + text(22, 98, f"{self.route:2}") + self.soft(t["yes"], t["cancel"] if self.answers == 3 else "", t["no"])
         if self.at == "path":
             return [can([3, 33, 0, 0, 63, 127])] + text(3, 12, t["path"]) + self.path_rows() + self.soft("Del", "New", ">")
         if self.at == "saving":
@@ -172,11 +182,29 @@ class Pages:
         f = self.frame() + text(3, 4, name) + text(3, 106, f"{self.step + 1:2}")
         for i, what in enumerate(values):
             f += text(14 + 8 * i, 4, f"{t[what]:<6}:") + self.value(i)
-        return f + (text(14 + 8 * self.changeable(), 118, "<") if values else []) + self.soft("", "", "<")
+        return f + (text(14 + 8 * self.changes_row, 118, "<") if values else []) + self.soft("", "", "<")
 
     def changeable(self):
-        """The row of that step that Enter changes: not the side."""
+        """The first row of that step that can be changed: not the side."""
         return int("side" in self.steps[self.route][self.step][1])
+
+    def press_step(self, key):
+        """Up, Down and "<" on the page of a step: what that sends."""
+        name, values = self.steps[self.route][self.step]
+        if self.missed:
+            self.missed -= 1
+        elif key == "soft3":
+            was, self.changes_row = self.changes_row, max(self.changeable(), (self.changes_row + 1) % len(values))
+            return self.value(was) + self.text(14 + 8 * was, 118, " ") + self.text(14 + 8 * self.changes_row, 118, "<")
+        elif key in ("up", "down"):
+            what = list(values)[self.changes_row]
+            if "." in values[what]:
+                self.was = self.was or self.steps
+                to = Decimal(values[what]) + (self.press_by if key == "up" else -self.press_by)
+                self.steps = {**self.steps, self.route: [*self.steps[self.route]]}
+                self.steps[self.route][self.step] = (name, {**values, what: f"{to:.2f}"})
+                return self.value(self.changes_row)
+        return []
 
     def value(self, row, inverse=0):
         value = list(self.steps[self.route][self.step][1].values())[row]
@@ -187,7 +215,7 @@ class Pages:
     def blink(self):
         """On the page of a step the value that can be changed does, all the time."""
         self.lit = not self.lit
-        return self.value(self.changeable(), int(self.lit)) if self.at == "step" and self.steps[self.route][self.step][1] else []
+        return self.value(self.changes_row, int(self.lit)) if self.at == "step" and self.steps[self.route][self.step][1] else []
 
     def doing(self):
         """An action of the new route, before it is driven and while it is."""
@@ -279,17 +307,26 @@ class Pages:
             self.go("steps" if key == "enter" else "changelist")
         elif self.at == "steps":
             if key == "back":
-                self.go("changelist")
-                self.sel = sorted(self.steps).index(self.route)
+                self.leave("steps", "changelist", sorted(self.steps).index(self.route))
             elif key == "enter" and self.sel < len(self.steps[self.route]):
                 self.step, self.at = self.sel, "step"
+                self.changes_row = self.changeable()
             elif key.startswith("soft"):
                 self.entered.append(key)
         elif self.at == "step":
             if key == "back":     # it is the first row now, unless the list ends before that
-                self.at, self.top = "steps", max(0, min(self.sel, len(self.steps[self.route]) - 3))
+                self.leave("step", "steps", self.sel, max(0, min(self.sel, len(self.steps[self.route]) - 3)))
             else:
                 self.entered.append(key)
+                return self.press_step(key)
+        elif self.at == "change?":
+            if key in ("soft1", "soft3"):
+                if key == "soft3" or self.forgets:
+                    self.steps = self.was
+                self.was = None
+                self.at, self.sel, self.top = self.after
+                if key == "soft1":
+                    return [self.can([3, 1]), self.can([3, 33, 0, 0, 63, 127])] + self.text(28, 32, self.t["saving"]) + self.whole(self.draw())
         elif self.at == "new":
             if key == "soft1":
                 self.new = []
@@ -385,6 +422,16 @@ class Pages:
         """The action that was driven is part of the route."""
         self.new.append((self.t["actions"][self.sel], self.angle))
         self.at = "action"
+
+    def leave(self, page, to, sel, top=0):
+        """A step, or the list of them: it may ask first whether to keep what was changed."""
+        self.after = to, sel, top
+        if self.was and self.asks == page:
+            self.at = "change?"
+        else:
+            self.at, self.sel, self.top = self.after
+            if self.was and not self.asks:
+                self.was = None
 
     def go(self, to):
         self.at, self.sel, self.top, self.field = to, 0, 0, None

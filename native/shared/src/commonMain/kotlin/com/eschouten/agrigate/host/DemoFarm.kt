@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
 
 /** [words] (app/AppStart.kt) say how it is there. The robots stay as they are when a farm closes. */
 class DemoHost(override val platform: Platform, private val words: Map<String, String> = emptyMap()) : Host {
@@ -306,6 +307,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
   val seen = MutableStateFlow(Seen())
   private val running = MutableStateFlow<Running?>(null)
   private var last: Ended? = null
+  private var own = OWN      // its own routes
 
   fun machine(c: Connection): Machine {
     val s = seen.value
@@ -314,7 +316,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
       state = when (s.screen) { "" -> MachineState.Unknown; "driving" -> MachineState.Working; "abort" -> MachineState.Assistance; else -> MachineState.Idle },
       stateRaw = OWN[0].steps[step() - 1].type.takeIf { s.screen == "driving" }, language = language.takeIf { s.at != null },
       asks = "finishRoute".takeIf { s.screen == "abort" }, batteryVolt = 13.5.takeIf { s.at != null },
-      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual", "steps", "runs"), running = running.value, lastCommand = last, sources = listOf(KnownBy(c.id, c.machine.removePrefix("${c.id}."))),
+      can = listOf("refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual", "steps", "change", "runs"), running = running.value, lastCommand = last, sources = listOf(KnownBy(c.id, c.machine.removePrefix("${c.id}."))),
       driving = Driving(
         s.schedule, "21:00".takeIf { s.at != null }, route = "1".takeIf { s.screen == "driving" }, step = step().takeIf { s.screen == "driving" }, stepTakes = (24 * pause / 1000.0).takeIf { s.screen == "driving" },
         routes = ROUTES.zip(RUNS) { id, runs -> Route(id, names[id]?.ifEmpty { null }, if (s.runs) runs.filter(Char::isDigit).toList().joinToString(" ") else null) },
@@ -326,7 +328,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
   private fun step() = (1 + (Clock.System.now() - drove).inWholeMilliseconds / (24 * pause).coerceAtLeast(1)).coerceAtMost(OWN[0].steps.size.toLong()).toInt()
 
   /** Its own routes, once they were read. */
-  fun steps(): RouteSteps = (if (seen.value.steps) OWN else emptyList()).let { RouteSteps(it, it.size.toString()) }
+  fun steps(): RouteSteps = (if (seen.value.steps) own else emptyList()).let { RouteSteps(it, it.hashCode().toString()) }
 
   private fun look() {
     val shows = if (mode == "home") schedule else if (mode == "driving" && resume) true else seen.value.schedule
@@ -358,7 +360,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
         running.value = Running(what, steps + plan(what), cancellable = !what.startsWith("answer") && what != "stop")
         for (step in steps) take(step, allowed)
         look()
-        val done = act(what)
+        val done = act(what, body)
         last = Ended(what, done, at = ago(0.seconds))
         done
       } catch (e: FarmError) {
@@ -392,7 +394,8 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
       what == "manual/off" -> if (!byHand()) emptyList() else if (resume) listOf("home", "scheduleOn") else listOf("home")
       parts[0] == "manual" -> (if (byHand()) emptyList() else (if (mode == "abort") listOf("answer", "menu") else menu) + "manual") + (if (parts[1] == "charger") listOf("charger") else emptyList())
       what == "routes/read" -> menu + back
-      what == "routes/steps/read" -> menu.dropLast(1) + "steps" + back
+      what == "routes/steps/read" -> menu + "steps" + back
+      what == "routes/steps/change" -> menu + "change" + "steps" + back
       parts[0] == "routes" -> menu + "select" + if (parts.last() == "check") back else listOf("start", "answer")
       else -> emptyList()
     }
@@ -401,7 +404,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
   private fun stops(what: String) = what == "stop" || (what.endsWith("/button") && (mode == "driving" || mode == "abort"))
 
   /** Takes the steps of [what], and says what was done. */
-  private suspend fun act(what: String): String {
+  private suspend fun act(what: String, body: String): String {
     val from = when {   // where the robot can be told so; null: anywhere
       what == "refresh" || what == "panel/open" || what == "manual/off" -> null
       stops(what) -> listOf("driving", "abort")
@@ -435,6 +438,7 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
       }
       what == "routes/read" -> "read".also { seen.update { it.copy(runs = true) } }
       what == "routes/steps/read" -> "read".also { seen.update { it.copy(steps = true) } }
+      what == "routes/steps/change" -> "changed".also { change(json.decodeFromString<StepChange>(body)) }
       what.endsWith("/check") -> "checked"
       else -> {
         resume = schedule
@@ -443,6 +447,11 @@ class DemoRobot(words: Map<String, String> = emptyMap()) {
         "started"
       }
     }
+  }
+
+  @Serializable private data class StepChange(val route: Int, val step: Int, val distance: Double)
+  private fun change(c: StepChange) {
+    own = own.map { r -> if (r.number != c.route) r else r.copy(steps = r.steps.mapIndexed { i, s -> if (i + 1 == c.step) s.copy(distance = c.distance) else s }) }
   }
 
   private fun backToRoutes() {

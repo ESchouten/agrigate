@@ -131,7 +131,7 @@ What a machine takes is in `can`. One that drives, such as a manure robot, has i
 {"id": "discovery", "name": "Barn", "kind": "manureRobot", "state": "idle", "online": true, "asks": null, "batteryVolt": 13.5, "...": "",
  "driving": {"schedule": true, "nextRun": "21:00", "nextRunAt": "2026-12-21T20:00:12.000Z", "route": null, "step": null, "stepSince": null, "stepTakes": null,
              "routes": [{"id": "A", "name": "Feed alley", "runs": "1 2 3"}, "..."]},
- "can": ["refresh", "start", "stop", "schedule", "answer", "routes", "names", "panel", "manual"], "running": null, "lastCommand": null}
+ "can": ["refresh", "start", "stop", "schedule", "answer", "routes", "steps", "change", "runs", "names", "panel", "manual"], "running": null, "lastCommand": null}
 ```
 
 | `POST /api/machines/Barn/...` | |
@@ -144,6 +144,8 @@ What a machine takes is in `can`. One that drives, such as a manure robot, has i
 | `schedule/on`, `schedule/off` | Whether it runs its routes by itself, on its own times |
 | `refresh` | Reads it now: it is let go between commands, so what it shows is as old as `updated` |
 | `routes/read` | Reads what its routes consist of |
+| `routes/steps/read` | Reads the robot's own routes, those that A to D are made of, step by step: `GET .../routes/steps` has them then |
+| `routes/steps/change` | With `{"route": 1, "step": 4, "from": 3.0, "distance": 2.95}`: how far that step goes, in meters. Only for a person who then sees the robot drive it |
 | `routes/A/name` | With `{"name": "Feed alley"}`: what the farm calls that route, for everyone who asks here. The robot is not told |
 | `manual/on`, `manual/charger`, `manual/off` | Driving it by hand, with the keys of its panel: only for a person who can see it |
 | `cancel` | Calls off what is `running`, until the route starts |

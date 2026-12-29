@@ -227,6 +227,34 @@ paths:
                 routes: { type: [array, "null"], items: { type: integer, minimum: 1, maximum: 99 }, description: "Only these; none: all it has" }
                 known: { type: array, items: { type: integer, minimum: 1, maximum: 99 }, description: "To a small device: those that are known already. New ones go first, and it says which are gone" }
       responses: *command
+  /api/machines/{machine}/routes/steps/change:
+    parameters: [{ $ref: "#/components/parameters/Machine" }]
+    post:
+      summary: Change how far a step of its own routes goes
+      operationId: changeRouteStep
+      description: |
+        Of a machine that `can` do `change`, and a step that has a `distance` (`GET .../routes/steps`), but not where it
+        fills its tank. It is changed on the robot's own display, which takes as near to the new distance as it can. The
+        route is read after that: what it became is there then. Its schedule is off meanwhile, and put back.
+
+        A machine that goes another way can bump into something: only ever pass on what a person chose, who then sees
+        it drive that route. `busy`, with nothing pressed: it is driving, or a run begins within six minutes.
+        `unexpected`: the step is another one than `from` says, so nothing was changed, or the machine did not take it.
+        `noConfirmation`: it may have been changed, read the route again.
+      parameters: [{ $ref: "#/components/parameters/WaitDone" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [route, step, from, distance]
+              properties:
+                route: { type: integer, minimum: 1, maximum: 99 }
+                step: { type: integer, minimum: 1, description: "Its number in the route, from 1" }
+                from: { type: number, description: "How far it goes now, in meters, as it was read" }
+                distance: { type: number, description: "How far it has to go: at most 1 meter less or more" }
+      responses: *command
   /api/machines/{machine}/stop:
     parameters: [{ $ref: "#/components/parameters/Machine" }]
     post:
@@ -700,9 +728,9 @@ components:
           type: array
           description: |
             What it can be told to do; empty: it can only be read. `start`: its routes' `start`, `check` and
-            `button`; `routes`: `routes/read`; `steps`: `routes/steps` and `routes/steps/read`; `runs`: its log of them; `names`: a route's `name`; the others by their own path. A machine that can `refresh` is only
+            `button`; `routes`: `routes/read`; `steps`: `routes/steps` and `routes/steps/read`; `change`: `routes/steps/change`; `runs`: its log of them; `names`: a route's `name`; the others by their own path. A machine that can `refresh` is only
             spoken to when there is something to say (over Bluetooth): it is as it was `updated`.
-          items: { type: string, enum: [refresh, start, stop, schedule, answer, routes, steps, runs, names, panel, manual] }
+          items: { type: string, enum: [refresh, start, stop, schedule, answer, routes, steps, change, runs, names, panel, manual] }
         running:
           description: The command it carries out now
           oneOf:
@@ -716,7 +744,7 @@ components:
                   items: { type: string }
                   description: |
                     All that it takes, in order: `connect`, `logIn`, `read`, `scheduleOff`, `menu`, `select`, `start`,
-                    `answer`, `stop`, `manual`, `charger`, `steps`, `home`, `scheduleOn`. Those a machine does not need
+                    `answer`, `stop`, `manual`, `charger`, `change`, `steps`, `home`, `scheduleOn`. Those a machine does not need
                     now are not among them
                 done: { type: integer, minimum: 0, description: "So many of the `steps` are done; it is at the one after those" }
                 progress: { $ref: "#/components/schemas/Count", description: "Of the step it is at, when that takes long, in percent" }

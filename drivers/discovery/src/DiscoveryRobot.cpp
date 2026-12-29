@@ -214,6 +214,7 @@ Result Robot::connect() {
   if (cancel_) return cancelled();
   if (!ok) return fail(Result::Unexpected, "De robot laat geen scherm zien.", "The robot shows no screen.");
   settle(isHome);
+  changing_ = owed_ >= 0 && inRoute();   // the line went while a step was being changed there: Esc may lead to its question
   // A notice at login ("route is not according to its specifications"): Esc, as somebody at the panel does
   for (int i = 0; i < 3 && escapable(screen); i++) tap(Key::Back, [](const Screen& s) { return !escapable(s); });
   if (screen.isMainMenu() && !cancel_) goHome();   // left open, or where those Escs ended: home, where the schedule shows
@@ -231,7 +232,7 @@ Result Robot::connect() {
 void Robot::payBack() {
   const int want = scheduleAtConnect_ = owed_;
   if (screen.isManual() || screen.isCharger()) exitManual();
-  editing_ = inEditor();
+  editing_ = changing_ || inEditor();
   if (editing_ || screen.isRouteMenu() || screen.isMainMenu()) goHome();
   if (screen.isHome() && screen.schedule() >= 0 && screen.schedule() != want) switchSchedule(want == 1);
   track();
@@ -261,13 +262,15 @@ Result Robot::goHome() {
   if (!screen.isHome() && !screen.drawn() && !screen.isDriving() && !screen.isStopQuestion()) settle();
   for (int i = 0, escapes = 0; i < 12; i++) {
     if (screen.isHome()) {
-      editing_ = false;
+      editing_ = changing_ = false;
       return !status().driving ? Result::Ok : fail(Result::Busy, "De robot rijdt een rit van zijn tijdpad. Er is niets ingedrukt.", "The robot is driving a run of its schedule. Nothing was pressed.");
     }
     if (screen.isMainMenu()) {
       mainMenuToHome();
     } else if (editing_ && inEditor()) {
       tap(Key::Back, [was = screen.text()](const Screen& s) { return s.text() != was && !s.lines().empty(); });
+    } else if (changing_ && (screen.isQuestion() || screen.isStopQuestion())) {   // whether to keep a change that did not get to its end: no
+      tap(Key::Soft3, [](const Screen& s) { return !s.isQuestion() && !s.isStopQuestion(); });
     } else if (screen.isManual()) {   // it stands still there: no key is held
       holdEnd();
       tap(Key::Back, [](const Screen& s) { return !s.isManual(); });

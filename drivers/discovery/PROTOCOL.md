@@ -23,12 +23,13 @@ Everything below was checked on a real Discovery (November 2026), unless stated 
 | `manual/on`, `manual/off` | `enterManual()`, `exitManual()` | manual driving, with the panel's keys: see below; `enterManual()` on "finish the route?" answers Nee first (the user chose to drive the robot back by hand) |
 | `manual/charger` | `enterCharger()` | onto the charger, see below |
 | `routes/read` | `readRoutes(out)` | what routes A–D consist of (only reads) |
+| `routes/steps/read`, `routes/steps/change` | `readSteps(wanted, known)`, `changeStep(route, nr, from, to)` | the robot's own routes, step by step, and how far one step of them goes: see §4 |
 | (when it is let go) | `finish()` | leave the robot as it was found: back to the home screen from a safe menu, schedule as at connect (unless `setSchedule` changed it on purpose) |
 | (after every command) | `owed()` / `setOwed(schedule)` | if the link drops before `finish()` could run, the host keeps what the robot is still "owed" (schedule 1/0, -1 = nothing) and hands it to the next connection; `connect()` then first puts the robot back. While the robot drives or shows another screen the value stays owed. In the source's `memory`, kept before the key that makes it so is sent, and at most 6 hours old. After a lost link the driver connects again at once to pay it |
 
 What a command takes, in the machine's `running.steps`: `connect`, `logIn`, `read` (the first connection
 takes the robot's images meanwhile, about 75 s, with `progress`), `scheduleOff`, `menu`, `select`, `start`,
-`answer`, `stop`, `manual`, `charger`, `home`, `scheduleOn`. Which of them, goes by the robot as it was last
+`answer`, `stop`, `manual`, `charger`, `change`, `steps`, `home`, `scheduleOn`. Which of them, goes by the robot as it was last
 seen, until it is read.
 
 Safety rules (the same in every implementation):
@@ -243,7 +244,7 @@ Routes            Route wijzigen     Route wijzigen    ROUTE:      1        WAND
    second row (Routes) → the tenth row (Route wijzigen) → the first row → the list of routes → **Enter** → a notice →
    **Enter** → its steps. The maker's manual has the same order in English.
 2. For every step **Enter** (its page), read, **Esc**, Down. **Never Enter on the page of a step, and never a soft key**:
-   those change the route. The last step is the charger, which has nothing to read: before a step with a name that was not
+   those change the route ([how far a step goes](#how-far-a-step-goes) is the one exception). The last step is the charger, which has nothing to read: before a step with a name that was not
    seen yet is opened, Down tells whether there is another one below it (nothing is selected below the last), then Up.
    Then Esc to the list of routes, and the next one, as long as no run begins within 6 minutes.
 3. Esc until the home screen, and the schedule back as it was; also after a cancel or an error.
@@ -287,3 +288,22 @@ the step goes, at the speed that the robot had on this route. A route that is re
 
 To check at the robot: the editor in another language, a step that takes in water, the numbers of the pictures of
 the corners, the charger and the wheel, and that the number of its runs begins at 1 when it is switched on (the note "began anew").
+
+#### How far a step goes
+`routes/steps/change` changes the distance of one step, so that the route does not have to be taught again. **Not tried on a
+real robot yet**: it goes by the maker's manual ("Modify route", and the drawing of the page of a step above).
+
+1. As above to the page of that step. The distance there has to be the one that the user saw (`from`), otherwise it stops:
+   the route is another one by now. A change is at most 1 meter at once, a limit of ours against a slip of the finger.
+2. **Soft3** (its label is `<`, otherwise it stops) until the `<` stands in the row of the distance. **Up** or **Down**, one tap at
+   a time, until it shows the new one, or the nearest that it has. How much one tap is, the manual does not tell: it is
+   measured at the first. A tap to the wrong side, or three that do nothing, and it stops.
+3. **Esc**, and **Soft1** (Yes) to the question whether to keep it, wherever that comes on the way back to the list of routes.
+4. The route is read again, all of it: the step has to have the new distance then, otherwise the command failed.
+
+Whatever stops it before 3 is answered with **Soft3** (No), also at the next connection when the link dropped there, and
+the robot keeps what it had. By the manual the robot itself can go back too: "Reset wijzigen", below "Route
+wijzigen", puts the route back as it was before it was changed.
+
+To see at the robot, the first time: how much one tap is (and whether a tap that comes soon after another one is
+missed), whether `<` goes round the rows, on which page the question comes, and what its answers are.

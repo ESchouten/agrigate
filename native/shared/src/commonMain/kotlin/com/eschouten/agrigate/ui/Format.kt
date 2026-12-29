@@ -28,6 +28,12 @@ object Fmt {
     return if (tenths % 10 == 0L && !decimal) "$sign${tenths / 10}" else "$sign${tenths / 10}${tr.decimal}${tenths % 10}"
   }
 
+  /** 12.5 -> "12,50 m" (NL) / "12.50 m" (EN): to the centimeter. */
+  fun meters(n: Double): String {
+    val cm = (abs(n) * 100).roundToLong()
+    return "${cm / 100}${tr.decimal}${(cm % 100).toString().padStart(2, '0')} m"
+  }
+
   fun volts(volt: Double) = "${number(volt, decimal = true)} V"
 
   /** 3240 -> "3,2 s" (NL) / "3.2 s" (EN). */

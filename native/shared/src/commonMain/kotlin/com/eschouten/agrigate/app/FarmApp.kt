@@ -379,6 +379,7 @@ class FarmApp(
       "continued" -> tr.routeContinuesMsg
       "ended" -> tr.routeCancelledMsg
       "scheduleOn", "scheduleOff" -> tr.scheduleIs(word == "scheduleOn")
+      "changed" -> tr.stepChanged
       "read" -> if (what == "refresh") tr.statusUpdated else tr.routesRead
       else -> ""
     })

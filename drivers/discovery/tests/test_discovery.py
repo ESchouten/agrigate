@@ -2,6 +2,7 @@
 Run: python3 drivers/discovery/tests/test_discovery.py"""
 import contextlib, os, sys, tempfile, threading, time
 from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
@@ -449,6 +450,88 @@ def test_its_own_routes_are_not_read():
         Air.link.drop()   # the line is gone in the middle of it: the next connection puts it back
         until(lambda: Air.robot.mode == "home" and Air.robot.schedule, 30)
         assert Air.robot.pages.entered == []
+
+
+def change(farm, route, step, before, to, wait=False):
+    """Another distance for that step. What became of it, and what the simulated robot has for that step then."""
+    farm.call("POST", "/api/machines/Barn/routes/steps/change?wait=0", {"route": route, "step": step, "from": before, "distance": to})
+    if wait:
+        return None
+    last = until(lambda: not farm.machine("Barn")["running"] and farm.machine("Barn")["lastCommand"], 58)
+    until(lambda: not connected())
+    assert Air.robot.mode == "home" and Air.robot.schedule, Air.robot.mode   # as it was found, however it went
+    return last["done"] or last["error"], Air.robot.pages.steps[route][step - 1][1]
+
+
+def changed(route, step, before, to, becomes, pressed, **robot):
+    """[pressed]: the keys on the page of the step."""
+    pages = robot.pop("pages", {})
+    with barn(schedule=True, **robot) as farm:
+        vars(Air.robot.pages).update(pages)
+        others = {**Air.robot.pages.steps, route: [s for i, s in enumerate(Air.robot.pages.steps[route]) if i != step - 1]}
+        values = Air.robot.pages.steps[route][step - 1][1]
+        assert change(farm, route, step, before, to) == ("changed", {**values, "run": becomes}), Air.robot.pages.steps[route][step - 1]
+        assert Air.robot.pages.entered == pressed, Air.robot.pages.entered
+        assert {**Air.robot.pages.steps, route: [s for i, s in enumerate(Air.robot.pages.steps[route]) if i != step - 1]} == others
+        read, = farm.call("GET", "/api/machines/Barn/routes/steps")["routes"]   # the route was read after it
+        assert read["number"] == route and len(read["steps"]) == len(others[route]) + 1 and read["steps"][step - 1]["distance"] == float(becomes)
+        m = farm.machine("Barn")
+        assert m["driving"]["schedule"] is True and "change" in m["can"]
+
+
+def test_a_step_is_changed():
+    changed(1, 4, 3, 2.95, "2.95", ["down"] * 5)
+
+
+def test_a_step_is_changed_where_the_robot_asks_at_once():   # with three answers, and after a key that it missed
+    changed(2, 2, 12, 12.1, "12.10", ["soft3", "soft3", "up", "up"], lang="xx", slow=True, pages=dict(asks="step", answers=3, press_by=Decimal("0.05"), missed=1))
+
+
+def test_a_step_is_changed_as_near_as_it_goes():   # by a robot that does not ask
+    changed(1, 2, 20, 19.88, "19.90", ["down"] * 2, lang="en", pages=dict(asks=None, press_by=Decimal("0.05")))
+
+
+def test_another_step_is_not_changed():
+    with barn(schedule=True) as farm:
+        steps = Air.robot.pages.steps
+        assert change(farm, 1, 4, 3.5, 3.4)[0] == "unexpected"      # it goes 3 meters
+        assert change(farm, 1, 3, 3, 2.9)[0] == "unexpected"        # a corner
+        assert change(farm, 4, 2, 3, 2.9)[0] == "unexpected"        # the charger, that is never opened
+        assert Air.robot.pages.steps is steps and Air.robot.pages.entered == [] and not [k for k in Air.robot.pressed if k.startswith("soft")]
+
+
+def test_what_is_no_change():
+    with barn(schedule=True) as farm:
+        for body in {}, {"route": 1, "step": 4, "distance": 2.9}, {"route": 1, "step": 4, "from": 3, "distance": 3}, {"route": 1, "step": 0, "from": 3, "distance": 2.9}, \
+                {"route": 1.5, "step": 4, "from": 3, "distance": 2.9}, {"route": 1, "step": 4, "from": 3, "distance": 1.9}, {"route": 1, "step": 4, "from": 0.5, "distance": -0.1}:
+            assert refused(farm.call, "POST", "/api/machines/Barn/routes/steps/change", body) == "badRequest", body
+        assert Air.tries == 0
+    for robot in dict(next_run="20:24:00"), dict(mode="driving", step=3):
+        with barn(**robot) as farm:
+            assert refused(farm.command, "Barn", "routes/steps/change", {"route": 1, "step": 4, "from": 3, "distance": 2.9}) == "busy" and Air.robot.pressed == []
+
+
+def test_a_change_that_does_not_go():
+    for pages, error in (dict(press_by=Decimal("0.25")), "unexpected"), (dict(missed=99), "unexpected"), (dict(forgets=True), "unexpected"):   # too large a press; no key does anything; it did not keep it
+        with barn(schedule=True) as farm:
+            vars(Air.robot.pages).update(pages)
+            assert change(farm, 4, 1, 8, 7.9) == (error, {"side": "right", "run": "8.00"}), pages
+
+
+def test_a_change_that_breaks_off():
+    with barn(schedule=True) as farm:
+        change(farm, 4, 1, 8, 7.2, wait=True)
+        until(lambda: Air.robot.pages.entered.count("down") > 3, 30)
+        assert refused(farm.command, "Barn", "cancel") == "busy"   # too late for that
+        Air.link.drop()   # the next connection finds the page of that step, and answers no
+        until(lambda: Air.robot.mode == "home" and Air.robot.schedule, 30)
+        assert Air.robot.pages.steps[4][0][1]["run"] == "8.00" and Air.robot.pressed.count("soft3") == 1 and "soft1" not in Air.robot.pressed
+    with barn(schedule=True) as farm:
+        change(farm, 4, 1, 8, 7.9, wait=True)
+        until(lambda: Air.robot.mode == "pages", 20)
+        farm.command("Barn", "cancel")
+        until(lambda: farm.machine("Barn")["lastCommand"], 20)
+        assert farm.machine("Barn")["lastCommand"]["error"] == "cancelled" and Air.robot.mode == "home" and Air.robot.schedule and Air.robot.pages.entered == []
 
 
 def test_the_step_it_is_at():

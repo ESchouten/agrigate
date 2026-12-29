@@ -297,7 +297,7 @@ struct FieldView: View {
           if secret && !show { SecureField(hint, text: $text) } else { TextField(hint, text: $text) }
         }
         .font(pin ? .system(size: scaled(24), weight: .bold) : .system(size: scaled(17)))
-        .keyboardType(pin ? .numberPad : f.kind == .address ? .URL : f.kind == .password ? .asciiCapable : .default)
+        .keyboardType(pin ? .numberPad : f.kind == .number ? .decimalPad : f.kind == .address ? .URL : f.kind == .password ? .asciiCapable : .default)
         .textInputAutocapitalization(f.kind == .text ? .sentences : .never)
         .autocorrectionDisabled(f.kind != .text)
         .submitLabel(search ? .search : .done)

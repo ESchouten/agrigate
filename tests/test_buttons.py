@@ -437,6 +437,11 @@ def test_the_routes_for_its_map():
             assert m.barn.robot.mode == "home" and m.barn.robot.schedule and m.barn.robot.pages.entered == []
         with Farm([through]) as app:   # kept by the app, for the next time
             assert steps(app.call("GET", "/api/machines/Barn/routes/steps")["routes"]) == both
+            app.call("POST", "/api/machines/Barn/routes/steps/change?wait=0", {"route": 4, "step": 1, "from": 8, "distance": 7.95})
+            m.shows("Route aanpassen")
+            until(lambda: app.call("GET", "/api/machines/Barn/routes/steps")["routes"][1]["steps"][0]["distance"] == 7.95, 60)
+            until(lambda: app.machine("Barn")["lastCommand"]["done"] == "changed", 20)
+            assert m.barn.robot.pages.steps[4][0][1]["run"] == "7.95" and m.barn.robot.schedule
         api(m, "POST", at + "/routes/steps/read?wait=0")   # and nobody takes them
         until(lambda: api(m, "GET", at)[1]["lastCommand"]["error"] == "unexpected", 60)
         m.shows("Het lezen is gestopt")

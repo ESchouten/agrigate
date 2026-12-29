@@ -197,7 +197,7 @@ class ScreensTest {
     page("map").blocks.filterIsInstance<Empty>().single().action!!.tap()
     dialog<Confirm>().confirmed()
     val read = page("map") { has("map-route-1") && buttons.any { it.enabled } }
-    assertEquals(listOf("1", "2", "3", "4"), read.rows.map { it.testId.substringAfterLast('-') })
+    assertEquals(List(4) { "map-route-${it + 1}" } + List(10) { "map-step-${it + 1}" }, read.rows.map { it.testId })   // and the steps of the first
     assertTrue(read.row("map-route-1").checked)
     fun Page.robots() = blocks.filterIsInstance<Drawn>().single().drawing.shapes.count { it is Filled && it.ink == Ink.Robot }
     assertEquals(0, read.robots())

@@ -198,6 +198,7 @@ class Tr(val code: String) {
     "select" -> t("Route kiezen", "Choosing route")
     "start" -> t("Start indrukken", "Pressing Start")
     "answer" -> t("Vraag beantwoorden", "Answering question")
+    "change" -> t("Afstand aanpassen", "Changing the distance")
     "steps" -> t("Routes lezen", "Reading routes")
     "home" -> t("Terugzetten", "Putting back")
     else -> t("Afronden", "Finishing")
@@ -213,6 +214,7 @@ class Tr(val code: String) {
     "select" -> t("$title gekozen", "$title chosen")
     "start" -> t("Start ingedrukt", "Start pressed")
     "answer" -> t("Vraag over het tijdpad beantwoord", "Schedule question answered")
+    "change" -> t("Afstand aangepast", "Distance changed")
     "steps" -> t("Routes gelezen", "Routes read")
     "home" -> t("Alles teruggezet", "Everything put back")
     else -> step
@@ -284,6 +286,24 @@ class Tr(val code: String) {
   val ownRoutes: String get() = t("Routes", "Routes")
   fun ownRoute(route: Int): String = t("Route $route", "Route $route")
   fun ownRouteLine(steps: Int, meters: Int): String = t("$steps stappen, $meters m", "$steps steps, $meters m")
+  fun stepsOf(route: Int): String = t("Stappen van route $route", "Steps of route $route")
+  val stepsHelp: String get() = t(
+    "Tik op een stap om te veranderen hoe ver de robot daar rijdt. De route hoeft daarvoor niet opnieuw ingeleerd te worden.",
+    "Tap a step to change how far the robot drives there. The route does not have to be taught again for that.",
+  )
+  fun stepNr(step: Int, what: String): String = t("Stap $step: $what", "Step $step: $what")
+  fun stepNow(far: String, untilBump: Boolean): String = t(
+    "Nu $far. Per keer hooguit 1 meter korter of langer." + if (untilBump) " De robot rijdt in deze stap tot hij ergens tegenaan komt." else "",
+    "Now $far. At most 1 meter shorter or longer at a time." + if (untilBump) " In this step the robot drives until it bumps into something." else "",
+  )
+  val stepLimits: String get() = t("Vul meters in, hooguit 1 meter korter of langer dan nu.", "Fill in meters, at most 1 meter less or more than now.")
+  fun changeStepQ(route: Int, step: Int, far: String): String = t("Stap $step van route $route naar $far?", "Step $step of route $route to $far?")
+  fun changeStepBody(now: String): String = t(
+    "Nu is het $now. De app past de route op de robot zelf aan en leest hem daarna terug. Het tijdpad gaat zolang uit en daarna weer terug. De robot moet stilstaan op zijn beginscherm.\n\nWat na deze stap komt, schuift mee. Kijk de eerste keer mee als de robot deze route rijdt.",
+    "Now it is $now. The app changes the route on the robot itself, and reads it back after that. The schedule is off meanwhile, and put back. The robot has to stand still on its home screen.\n\nWhat comes after this step moves along with it. Watch the robot the first time it drives this route.",
+  )
+  val changeStep: String get() = t("Aanpassen", "Change")
+  val stepChanged: String get() = t("De stap is aangepast. Kijk de eerste keer mee als de robot deze route rijdt.", "The step was changed. Watch the robot the first time it drives this route.")
   /** What the robot does in a step. [meters], [degrees]: "" when it does not tell. */
   fun step(kind: String, left: Boolean, meters: String, degrees: String, wall: String): String {
     val side = if (left) t("links", "left") else t("rechts", "right")
