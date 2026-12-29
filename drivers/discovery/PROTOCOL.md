@@ -87,7 +87,7 @@ otherwise).
    screen.
 5. Back: Esc → route menu → Esc → home screen, schedule back as it was.
 
-### Onto the charger (charger approach, NOT yet seen at the robot)
+### Onto the charger (charger approach)
 From the robot maker's manual: the menu after manual driving, for a robot 1.5–3 m in front of
 its charger, pointing at it. `manual/charger`: manual driving (above), then **Enter**.
 1. The screen: title, battery voltage and current (`12.9 V`, `0.0 A`), **Soft1** = charger on
@@ -98,8 +98,8 @@ its charger, pointing at it. `manual/charger`: manual driving (above), then **En
    leaves this screen when the session went there itself: a robot found there at connect may be
    on its way.
 
-To check at the robot: that Enter on the manual screen opens it, what Esc does there, whether
-Start must be held or a tap starts the approach, and what the screen shows while it drives.
+Used at a real robot (December 2026). Not written down there: what Esc does on this screen, whether a
+tap of Start is enough, and what the screen shows while it drives.
 
 ### Its runs
 With a clock (`FakeRobot(clock=)`) the simulated robot drives the runs of its time path, step by step, and keeps what it
