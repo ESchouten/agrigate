@@ -53,7 +53,8 @@ it is [linked to the buttons](#with-wifi), under **Log of runs**, and makes a fi
 It works without. With it the buttons
 
 - update themselves: once a day they look for a new release, and take only one that is signed with the
-  release key. The API is away for half a minute then, so they do not look while the robot drives;
+  release key. Without an answer they ask again, and a download that breaks off goes on where it was. The API
+  is away for half a minute then, so they do not look while the robot drives;
 - answer [the API](api.md) at `http://agrigate-1a2b.local`, so that the app and other programs
   reach the robot from the whole network. The access code is the robot's PIN. **Settings > Link the app**
   shows the name, and a QR code that adds the buttons to the app.

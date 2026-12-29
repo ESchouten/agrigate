@@ -311,6 +311,8 @@ jobs:
 
           New after 2.1.316: a log of the manure robot's runs, by day and by month, also to a CSV file; the M5 buttons keep it too. The map knows how long the robot takes for each step. DeLaval DelPro as a source, read only and experimental. The log of a connection can be shared.
 
+          New after 2.1.326: the M5 buttons finish an update over a poor connection, such as a phone's hotspot. An update is done by the version that is on them, so put this one on over good wifi.
+
           New in 2.0: one app for all machines on the farm, on phone and computer. Programs of your own read all of it from one API (docs/api.md).
 
           New after 2.0.276: the app on Windows, Mac and Android no longer updates an older one. Install this version by hand, once: first remove the Agrigate that is there. A computer keeps its settings; on a phone you connect your machines again, and place the widgets again.

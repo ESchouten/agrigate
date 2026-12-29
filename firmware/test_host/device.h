@@ -149,6 +149,7 @@ class Wifi {
   std::string SSID(int i);
   std::string SSID();
   std::string psk();
+  int RSSI() { return -48; }
   int RSSI(int i) { return -48 - 19 * i; }
   int encryptionType(int i);
   void scanDelete() {}
@@ -197,6 +198,8 @@ class Updater {
   bool begin(size_t size) { return size > 0; }
   size_t write(uint8_t*, size_t n) { return n; }
   bool end(bool) { return true; }
+  bool hasError() { return false; }
+  const char* errorString() { return "No Error"; }
   void abort() {}
 };
 extern Updater Update;
