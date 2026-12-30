@@ -205,6 +205,11 @@ class Discovery : public Source {
       hear(robot_->news());
       if (over) {
         robot_.reset();
+        seen_.screen.clear();
+        seen_.screen.shrink_to_fit();
+        seen_.highlighted.clear();
+        seen_.highlighted.shrink_to_fit();
+        seen_.display.reset();
         if (open()) hangUp();
         // the line was gone with the robot not as it was found: another connection puts it back, now
         if (std::exchange(lost_, false) && !leaving_ && tasks_.empty() && owed_ >= 0) {
@@ -829,7 +834,11 @@ class Discovery : public Source {
       running->cancellable = phase_ != Phase::Acting || (t.cancellable && seen_.cancellable);
     }
     std::optional<Running>& shown = machines.front().running;
-    if ((running ? json(*running) : Json()).dump() == (shown ? json(*shown) : Json()).dump()) return;
+    const auto same = [](const std::optional<Running>& a, const std::optional<Running>& b) {
+      if (a.has_value() != b.has_value()) return false;
+      return !a || (a->what == b->what && a->steps == b->steps && a->done == b->done && a->progress == b->progress && a->cancellable == b->cancellable);
+    };
+    if (same(running, shown)) return;
     shown = std::move(running);
     news = true;
   }

@@ -203,6 +203,7 @@ Farm::~Farm() {
 
 void Farm::tell() {
   told_ = true;
+  rev_.fetch_add(1, std::memory_order_relaxed);
   news_.notify_all();
 }
 
@@ -458,7 +459,14 @@ Json Farm::tags() {
     key += "," + std::to_string(s->report(Animals).updated) + "," + std::to_string(s->readings) + "," + std::to_string(s->report(Machines).updated) + (s->online() ? "+" : "-");
   const auto tag = [this](const char* what) { return Json(read(what, "").body["tag"]); };   // one answer in memory at a time
   if (std::exchange(herdKey_, key) != key) herdTag_ = tag("animals");
-  return Json::object({{"machines", tag("machines")}, {"animals", herdTag_}, {"sources", tag("sources")}});
+  const uint32_t rev = rev_.load(std::memory_order_relaxed);
+  if (tagsRev_ != rev || tagsKey_ != key) {
+    tagsRev_ = rev;
+    tagsKey_ = key;
+    machinesTag_ = tag("machines");
+    sourcesTag_ = tag("sources");
+  }
+  return Json::object({{"machines", machinesTag_}, {"animals", herdTag_}, {"sources", sourcesTag_}});
 }
 
 Json Farm::about(Json tags) const {
@@ -546,8 +554,8 @@ Farm::Question Farm::question(const std::string& method, const std::string& targ
   std::vector<std::string> path = split(target.substr(0, mark), '/');   // "", "api", what, key, then
   for (std::string& p : path) p = unescape(p);
   if (path.size() > 1 && path.back().empty()) path.pop_back();
-  const Question nothing = at(refuse(404, "notFound", "nothing at " + method + " " + target.substr(0, mark)));
-  if (path.size() < 2 || path[1] != "api") return nothing;
+  const auto nothing = [&] { return at(refuse(404, "notFound", "nothing at " + method + " " + target.substr(0, mark))); };
+  if (path.size() < 2 || path[1] != "api") return nothing();
   const std::string what = path.size() > 2 ? path[2] : "", key = path.size() > 3 ? path[3] : "";
   std::string then;
   for (size_t i = 4; i < path.size(); i++) then += (i > 4 ? "/" : "") + path[i];
@@ -612,7 +620,7 @@ Farm::Question Farm::question(const std::string& method, const std::string& targ
     Source* s = source(key);
     return s ? setUp(*s, Json::parse(body)) : at(refuse(404, "notFound", "no source '" + key + "'"));
   }
-  return nothing;
+  return nothing();
 }
 
 Farm::Question Farm::changed(int64_t waitMs, const std::string& tag, std::function<Answer()> look) {

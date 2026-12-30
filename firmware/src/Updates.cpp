@@ -58,10 +58,18 @@ static void receive(WiFiClientSecure& c, const std::function<bool(const uint8_t*
 /** One line of the answer's head; "" at its end. */
 static std::string line(WiFiClientSecure& c) {
   std::string s;
-  receive(c, [&s](const uint8_t* b, size_t) {
-    if (*b != '\r' && *b != '\n') s += (char)*b;
-    return *b != '\n';
-  }, 1);
+  for (uint32_t last = millis(); millis() - last < kSilenceMs && !stopped();) {
+    uint8_t b = 0;
+    if (c.available() > 0 && c.read(&b, 1) == 1) {
+      if (b == '\n') return s;
+      if (b != '\r') s += (char)b;
+      last = millis();
+    } else if (!c.connected()) {
+      return s;
+    } else {
+      delay(2);
+    }
+  }
   return s;
 }
 
@@ -173,7 +181,7 @@ Failed install(const Manifest& m, bool quietly) {
         if (done / 32768 != shown) screens::share(int(done / 1024), int(m.size / 1024));
         shown = done / 32768;
         return done < m.size;
-      }, 2048);
+      }, 1024);
     if (done == m.size) break;
     say("update: %ld of %ld bytes, the wifi is %s, the server %s", done, m.size, network::up() ? "on" : "lost", c.connected() ? "silent" : "gone");
     sayMemory("broken off");

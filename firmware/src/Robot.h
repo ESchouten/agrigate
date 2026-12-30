@@ -42,6 +42,8 @@ Seen seen();
 bool owes();
 /** There is a connection with it, or one is being made: the radio is taken. */
 bool connected();
+/** Changes whenever the robot's state or running command changes (lock-free). */
+uint32_t revision();
 
 /** Called a few times a second, on the robot's task. */
 extern std::function<void()> beat;

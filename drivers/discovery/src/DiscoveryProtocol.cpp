@@ -74,6 +74,13 @@ std::vector<std::string> letters(const std::string& text) {
   return all;
 }
 
+size_t letterCount(const std::string& text) {
+  size_t n = 0;
+  for (const char c : text)
+    if (n == 0 || ((uint8_t)c & 0xC0) != 0x80) n++;
+  return n;
+}
+
 /** "20:21:19  ON" */
 bool startsWithClock(const std::string& line) { return line.size() >= 10 && line[2] == ':' && line[5] == ':'; }
 
@@ -133,7 +140,7 @@ std::vector<Message> Parser::feed(const uint8_t* data, size_t len) {
 // as drawing. The screen is whole_ until something on it is taken away or replaced (a selection that
 // moved, another picture): from then on it is no longer its first drawing.
 void Screen::put(int y, int x, const std::string& text, bool inverse) {
-  const Display::Area cells{y, x, Display::kCharHeight, Display::kCharWidth * (int)letters(text).size()};
+  const Display::Area cells{y, x, Display::kCharHeight, Display::kCharWidth * (int)letterCount(text)};
   // A text wipes what is under it. So a row that is drawn again loses its selection (in some menus the robot
   // draws all rows, then inverts only the new one), and a field that blinks is only that.
   if (paint(cells, inverse ? Paint::Set : Paint::Clear) && !inverse) { version_++; whole_ = false; }
@@ -305,7 +312,7 @@ int Screen::highlightedRow() const {
   for (auto& kv : items_) {
     const int y = kv.first.first, x = kv.first.second;
     if (y < 4 || y == row) continue;   // the title's bar is no selection
-    const int end = x + Display::kCharWidth * (int)letters(kv.second.text).size();
+    const int end = x + Display::kCharWidth * (int)letterCount(kv.second.text);
     bool on = false;
     for (int at = x; at < end && !on; at += Display::kCharWidth) on = inverted(y + 1, at + 1);
     if (!on) continue;
