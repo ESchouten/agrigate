@@ -82,6 +82,7 @@ class Pages:
         self.after = None         # where that question leads
         self.missed = 0           # so many of the next keys on the page of a step do nothing
         self.forgets = False      # a yes is not kept
+        self.inserts = "New"      # what its key for that says; a short word stands where a question has its "no"
         self.routes()
 
     # ---- where it is
@@ -151,7 +152,7 @@ class Pages:
         if rows := self.rows():
             title, x, width, all_rows = rows
             f = self.title(title) if title else self.frame() + text(3, 32, f"{t['route'].upper()}:") + text(3, 84, f"{self.route:2}")
-            return f + self.list(all_rows, x, width) + (self.soft("", "EXIT", "") if self.at == "what" else self.soft("Del", "New", "") if self.at == "steps" else [])
+            return f + self.list(all_rows, x, width) + (self.soft("", "EXIT", "") if self.at == "what" else self.soft("Del", self.inserts, "") if self.at == "steps" else [])
         if self.at == "new":
             return self.title(t["new"]) + text(18, 4, t["number"]) + text(18, 94, "14") + [can([3, 33, 28, 0, 0, 127])] + text(34, 4, t["first"]) + self.soft("START", "", t["charger"])
         if self.at in ("bumps", "same", "day", "units"):

@@ -487,8 +487,8 @@ def test_a_step_is_changed_where_the_robot_asks_at_once():   # with three answer
     changed(2, 2, 12, 12.1, "12.10", ["soft3", "soft3", "up", "up"], lang="xx", slow=True, pages=dict(asks="step", answers=3, press_by=Decimal("0.05"), missed=1))
 
 
-def test_a_step_is_changed_as_near_as_it_goes():   # by a robot that does not ask
-    changed(1, 2, 20, 19.88, "19.90", ["down"] * 2, lang="en", pages=dict(asks=None, press_by=Decimal("0.05")))
+def test_a_step_is_changed_as_near_as_it_goes():   # by a robot that does not ask, and with a list of steps that looks like a question
+    changed(1, 2, 20, 19.88, "19.90", ["down"] * 2, lang="en", pages=dict(asks=None, press_by=Decimal("0.05"), inserts="+"))
 
 
 def test_another_step_is_not_changed():

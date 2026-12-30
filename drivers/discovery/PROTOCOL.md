@@ -299,6 +299,7 @@ real robot yet**: it goes by the maker's manual ("Modify route", and the drawing
    a time, until it shows the new one, or the nearest that it has. How much one tap is, the manual does not tell: it is
    measured at the first. A tap to the wrong side, or three that do nothing, and it stops.
 3. **Esc**, and **Soft1** (Yes) to the question whether to keep it, wherever that comes on the way back to the list of routes.
+   Never where a row is selected: that is a list, and in the list of steps Soft1 deletes.
 4. The route is read again, all of it: the step has to have the new distance then, otherwise the command failed.
 
 Whatever stops it before 3 is answered with **Soft3** (No), also at the next connection when the link dropped there, and

@@ -396,7 +396,8 @@ bool Robot::setDistance(RouteStep& step, double to) {
 /** Out of the page of a step that was changed. The robot asks whether to keep it, there or a page further back. */
 bool Robot::keepStep() {
   for (int i = 0; i < 8; i++) {
-    const bool asks = screen.isQuestion() || screen.isStopQuestion();   // with two answers or three: yes is the left one
+    // with two answers or three: yes is the left one. On a list, where a row is selected, that key deletes
+    const bool asks = (screen.isQuestion() || screen.isStopQuestion()) && screen.highlightedRow() < 0;
     if (!asks && (listedRoute(screen) >= 0 || !inEditor())) return t_.linkUp();
     if (!tap(asks ? Key::Soft1 : Key::Back, [was = screen.text()](const Screen& s) { return s.text() != was && !s.lines().empty(); })) return false;
     if (asks) waitUntil([](const Screen& s) { return s.highlightedRow() >= 0; }, 8000);   // it says that it saves first
