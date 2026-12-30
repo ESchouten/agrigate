@@ -79,11 +79,11 @@ std::string routeName(const robot::Seen& s, char letter) {
   return "";
 }
 
-std::string homeText(const robot::Seen& s, const Note& note) {
+std::string homeText(const robot::Seen& s, const Note& note, bool early) {
   const Driving d = s.machine.driving.value_or(Driving());
   std::string names;
   for (const char letter : kLetters) names += routeName(s, letter) + "|";
-  return (tx::dutch ? "nl" : "en") + std::to_string((int)about(s)) + (d.schedule ? *d.schedule ? "+" : "-" : "?") + d.nextRun + "|" + until(s.wait()) + "|" + battery(s) + "|" + ago(s) + "|" + names + note.about + note.text;
+  return (tx::dutch ? "nl" : "en") + std::to_string((int)about(s)) + (d.schedule ? *d.schedule ? "+" : "-" : "?") + d.nextRun + "|" + until(s.wait()) + "|" + battery(s) + "|" + ago(s) + "|" + names + (early ? "early|" : "|") + note.about + note.text;
 }
 
 /** How long ago it was read, and its battery: small, at the right; the x where they begin. */
@@ -94,7 +94,7 @@ static int small(const std::string& ago, bool old, const std::string& battery, i
   return end - textW(ago, kSmall);
 }
 
-void home(const robot::Seen& s, const Note& note) {
+void home(const robot::Seen& s, const Note& note, bool early) {
   const Driving d = s.machine.driving.value_or(Driving());
   const bool drives = about(s) == Home::Drives, asks = about(s) == Home::Asks, off = d.schedule && !*d.schedule;
   const bool rests = !drives && !asks && d.schedule && !off;
@@ -130,7 +130,7 @@ void home(const robot::Seen& s, const Note& note) {
   hold(2, tx::settings);
   if (asks) return anyKey(Look::Main, tx::answerIt);
   const bool named = std::any_of(std::begin(kLetters), std::end(kLetters), [&s](char letter) { return !routeName(s, letter).empty(); });
-  for (int i = 0; i < 3; i++) key(i, kTap, Look::Main, std::string(1, kLetters[i]), named ? kTitle : kBig, fit(routeName(s, kLetters[i]), kSmall, kKeyW - 8));   // the names under them
+  for (int i = 0; i < 3; i++) key(i, kTap, early ? Look::Off : Look::Main, std::string(1, kLetters[i]), named ? kTitle : kBig, fit(routeName(s, kLetters[i]), kSmall, kKeyW - 8));   // the names under them
 }
 
 void progress(const std::string& title, const std::string& now, int done, int total, bool cancellable) {

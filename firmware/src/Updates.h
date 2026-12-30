@@ -20,7 +20,7 @@ enum class Failed { Broken, Forged, Stopped };
 Failed install(const Manifest& release, bool quietly);
 
 /** Installs a newer version by itself: looked for once a day, and after a start. Never while somebody is at the
- *  buttons or the robot is owed something; a press stops it, and true says so. */
+ *  buttons or the robot is owed something; a press stops it. True: that was on the screen. */
 bool tick();
 
 }  // namespace updates

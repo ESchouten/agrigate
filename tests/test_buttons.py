@@ -16,10 +16,16 @@ READY = {"pin": "4321", "lang": "nl", "addr": "00:12:ff:a0:80:01", "name": "Barn
 WIFI = {**READY, "wssid": "Stal", "wpass": "geheim"}
 
 
+def rested(m):
+    """The keys of the routes are red again: just after another screen they start nothing."""
+    time.sleep(2.4)
+
+
 def ready(m):
     """The robot was read, and nothing goes on."""
     m.shows("Tijdpad", "zojuist")
     until(lambda: not m.barn.line)
+    rested(m)
 
 
 # ---- the robot
@@ -82,6 +88,27 @@ def test_a_route_that_was_started_elsewhere():
         m.press(RIGHT)
         m.shows("Tijdpad uit", "Rijdt niet vanzelf", "Route afgebroken", "A")
         assert robot.mode == "home" and not robot.schedule
+
+
+def test_back_pressed_once_too_often():
+    with M5(**READY) as m:
+        robot = m.barn.robot
+        ready(m)
+        m.hold(RIGHT)
+        m.shows("Instellingen", "Terug")
+        m.press(LEFT)
+        m.press(LEFT, 0.05)   # the key of route A, by now
+        m.shows("Tijdpad aan", "A", "B", "C")
+        m.press(LEFT)
+        time.sleep(1)
+        assert robot.pressed == [] and m.barn.connections == 1
+        m.hold(LEFT)   # that is no slip
+        m.shows("Tijdpad uit", "Klaar in")
+        m.press(LEFT)
+        rested(m)
+        assert robot.mode == "home"
+        m.press(LEFT)
+        m.shows("Route A gestart")
 
 
 def test_a_stop_pressed_twice():
@@ -189,6 +216,7 @@ def test_a_robot_out_of_reach():
         m.barn.away = False
         m.press(LEFT)
         m.shows("Tijdpad aan", "Route A mislukt")
+        rested(m)
         m.press(LEFT)
         m.shows("Route A gestart")
         m.barn.away = True
@@ -202,6 +230,7 @@ def test_a_robot_out_of_reach():
 def test_a_robot_that_speaks_english():
     with M5(**READY, barn=Barn(lang="en")) as m:
         m.shows("Schedule on", "13.5 V", "21:00 Next run in 38 min", "just now")
+        rested(m)
         m.press(RIGHT)
         m.shows("Driving", "Route C started in")
         assert m.settings()["lang"] == "en"
@@ -237,6 +266,7 @@ def test_the_first_time():
 def test_a_pin_that_is_refused():
     with M5(**{**READY, "pin": "0000"}) as m:
         until(lambda: m.barn.connections == 1 and not m.barn.line)
+        rested(m)
         m.press(LEFT)
         m.shows("Geweigerd. Probeer opnieuw:")
         type_pin(m, "4321")
@@ -542,6 +572,7 @@ def test_what_the_farm_calls_its_routes():
         m.shows("Route afgebroken", "A Wachtruimte")
         m.crash()
         m.shows("A Wachtruimte", "C Jongvee’s")
+        rested(m)
         m.barn.away = True
         m.press(MIDDLE)
         m.shows("Geen verbinding met de robot")
@@ -550,6 +581,7 @@ def test_what_the_farm_calls_its_routes():
         m.shows("Doorsteek", "... mislukt")
         name("B", "")
         name("C", "🐄")   # nothing of it can be written here
+        rested(m)
         m.press(RIGHT)
         m.shows("Route C gestart in")
         (robot,) = api(m, "GET", "/api/machines")[1]["machines"]
@@ -694,6 +726,20 @@ def test_an_update_by_itself():
         until(lambda: "downloaded" in open(m.log.name).read())
         assert m.barn.connections == before   # Bluetooth stays off all the while: stopping it is asking for a crash
         until(lambda: m.barn.connections > before and api(m, "GET", "/api")[0] == 200)
+
+
+def test_an_update_by_itself_is_stopped():
+    with with_releases({"update.ini": RELEASE.encode(), NAME: b"x" * SIZE}, piece=SIZE // 9) as m:
+        ready(m)
+        until(lambda: not m.barn.line and api(m, "GET", "/api")[0] == 200)
+        m.tell("later 120")
+        m.shows("wordt geïnstalleerd", "Stoppen")
+        m.press(MIDDLE, 1.3)   # it is over before the finger is up
+        m.shows("Tijdpad aan", "zojuist")
+        rested(m)
+        assert "robot: routes" not in open(m.log.name).read() and m.barn.robot.pressed == []
+        m.press(MIDDLE)
+        m.shows("Route B gestart")
 
 
 def test_an_update_on_a_poor_connection():

@@ -16,6 +16,8 @@ no app, no account. One robot per M5Stack; [which robots](../README.md#what-it-c
   every 2 minutes while it drives. In between other apps can reach it.
 - **While it drives, any button is a safety stop**, at once. The robot then asks whether to finish the route:
   Yes, Later or No. That is never answered by itself.
+- Back from another screen the keys of the routes are grey for two seconds: a tap starts no route yet, as it may have
+  been meant for that screen. Holding a button works at once.
 - Any button cancels what is under way, until the robot starts the route. It is then put back as it was.
 - **By hand**: tap left / middle / right for the left motor, the direction and the right motor; hold
   the middle one to drive. Hold right for the way onto the charger (choose its side with left / right,
