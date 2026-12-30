@@ -13,6 +13,8 @@
 // One without a PIN needs an access code of the buttons' own for the API (PinGate.h).
 #include <M5Unified.h>
 
+#include <utility>
+
 #include "ApiServer.h"
 #include "BtLink.h"
 #include "Buttons.h"
@@ -41,19 +43,22 @@ bool btClassicInUse() {
 static std::string shown;   // on the home screen; "": something else is on
 static screens::Home about = screens::Home::Routes;   // that screen, so what a button does
 static uint32_t aboutSince = 0;
+/** A tap this soon after another screen starts no route: it was meant for that one, where "back" is the button of
+ *  route A. Their keys are grey until then. Holding a button works at once, and so does a stop. */
+static constexpr uint32_t kEarlyMs = 2000;
+static bool early = false;
 
 /** The home screen, when it is not there or the robot is not as it shows. True: the buttons do something else now. */
 static bool home() {
   const robot::Seen s = robot::seen();
   const screens::Note news = commands::news();
-  const std::string now = screens::homeText(s, news);
-  if (now == shown) return false;
-  shown = now;
-  screens::home(s, news);
-  if (screens::about(s) == about) return false;
-  about = screens::about(s);
-  aboutSince = millis();
-  return true;
+  const screens::Home before = std::exchange(about, screens::about(s));
+  const bool routes = about == screens::Home::Routes;
+  if (about != before || (routes && shown.empty())) aboutSince = millis();
+  early = routes && millis() - aboutSince < kEarlyMs;
+  const std::string now = screens::homeText(s, news, early);
+  if (now != std::exchange(shown, now)) screens::home(s, news, early);
+  return about != before;
 }
 
 /** The robot's language is known once it was read. */
@@ -105,9 +110,11 @@ void loop() {
     lastTick = now;
     if (about == screens::Home::Routes) buttons::dim();
     network::tick();
-    if (updates::tick()) {   // the press that stopped it counts
+    if (updates::tick()) {
       shown.clear();
-      for (int i = 0; i < 3; i++) since[i] = buttons::at(i).isPressed() ? millis() : 0;
+    } else {   // it may have looked for one, unseen: a press meanwhile was meant for this screen
+      for (int i = 0; i < 3; i++)
+        if (!since[i] && buttons::at(i).isPressed()) since[i] = millis();
     }
   }
   const bool changed = rev != lastRev || shown.empty() || due;
@@ -127,6 +134,10 @@ void loop() {
     } else {
       const bool held = buttons::held(i, since[i]);
       if (!held && !(since[i] && b.wasReleased())) continue;
+      if (!held && (early || shown.empty())) {
+        since[i] = 0;
+        continue;
+      }
       if (held) i == 0 ? commands::schedule() : i == 1 ? commands::manual() : menus::settings();
       else if (about == screens::Home::Asks) commands::answer();
       else commands::route("ABC"[i]);

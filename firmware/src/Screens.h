@@ -28,11 +28,12 @@ struct Note {
   std::string about, text;   // "Route A", which is cut short when they do not fit; "started in 0.8 s"
   bool good = true;
 };
-void home(const robot::Seen& robot, const Note& note);
+/** [early]: a tap starts no route yet. */
+void home(const robot::Seen& robot, const Note& note, bool early);
 /** What the farm calls route [letter], as far as it can be written here; "" for nothing. */
 std::string routeName(const robot::Seen& robot, char letter);
 /** The same text as long as that screen is the same: for who draws it again when it changed. */
-std::string homeText(const robot::Seen& robot, const Note& note);
+std::string homeText(const robot::Seen& robot, const Note& note, bool early);
 
 /** Any button cancels it, when it can be. */
 void progress(const std::string& title, const std::string& now, int done, int total, bool cancellable);

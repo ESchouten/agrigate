@@ -215,12 +215,13 @@ bool tick() {
   const network::Alone alone;   // for both at once: in between, the robot would be read again
   const Latest found = latest();
   say("update: %s", pressed ? "stopped by a button" : found.is == Is::Unknown ? "no answer" : (found.release.version + (found.is == Is::Newer ? ", installing" : ", not needed")).c_str());
-  if (found.is == Is::Newer && !pressed) {
+  const bool newer = found.is == Is::Newer && !pressed;
+  if (newer) {
     screens::busy(tx::newVersion + " " + found.release.version + " " + tx::autoUpdating, true);
     install(found.release, true);
   }
-  quiet = false;
-  return std::exchange(pressed, false);
+  quiet = pressed = false;
+  return newer;
 }
 
 }  // namespace updates
