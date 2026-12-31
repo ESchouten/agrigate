@@ -218,7 +218,14 @@ void Farm::collect(Source& source) {
     });
     if (at == machines.end()) continue;
     const bool ofMachine = h.event == Event::StateChanged || h.event == Event::AlarmRaised;
-    if (!ofMachine && at->place() && at->place()->source != &source) continue;   // another source's word goes first: this one only repeats it
+    if (const Part* first = at->place(); !ofMachine && first && first->source != &source) {   // another source's word goes first: this one only repeats it,
+      const Place& here = source.places.at(h.machine, at->kind);
+      if (h.event != Event::Identified || !here.afterwards) continue;
+      Places& places = first->source->places;   // but it may know that she is out where that one does not say so
+      places.doneWith(places.at(first->id(), at->kind), h.animal, h.time);
+      collect(*first->source);
+      continue;
+    }
     seq_ = std::max(seq_ + 1, now_);   // rising, also after a restart
     events_.push_back({seq_, h, at->json()});
   }

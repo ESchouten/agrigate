@@ -92,14 +92,15 @@ class T4c : public HttpSource {
   }
 
   // ---- presence: the last cow each robot dealt with (astronaut/overviews: AniUserNumber at
-  // LastProcessTime). A new one is told when it is seen, at the time of the read; what a robot had at
-  // the first read is only noted (it may be hours old).
+  // LastProcessTime), once it is done with her. A new one is told when it is seen, at the time of the
+  // read; what a robot had at the first read is only noted (it may be hours old).
   void readPresence() override {
     get("/t4capi/astronaut/overviews", [this](const Json& answer) {
       if (refused(answer, "robots")) return;
       for (const Json& o : answer["data"].items()) {
         Place& p = places.at(o["id"].str(), Kind::MilkingRobot);
         p.name = o["name"].str();
+        p.afterwards = true;
         const std::string number = o["aniUserNumber"].str(), now_ = number + " " + o["lastProcessTime"].str();
         std::string& last = last_[p.id];
         const bool first = last.empty(), same = last == now_;

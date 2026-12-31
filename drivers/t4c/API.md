@@ -39,16 +39,21 @@ as written). An error comes as HTTP 200 with `ServerEror.Code` other than 200: t
 The server says only which cow a robot dealt with last, not when she leaves or what the robot
 did. A new number or time is `identified`, at the time of the read: `LastProcessTime` is the farm's
 own time without a zone. What a robot had at the first read is only noted, as it may be hours
-old. Read it every few seconds (the core asks every 5 s). Not checked yet: whether
-"processed" is the moment the cow is identified or the end of her visit, how soon the server
-has it, and what `VisitResult` (1, 2, ...) means:
+old. Read it every few seconds (the core asks every 5 s). Not checked yet: what `VisitResult`
+(1, 2, ...) means:
 
 ```bash
 agrigate follow t4c://10.4.1.1 --record t4c-live.json   # while cows come in
 ```
 
 On a farm whose robot can be reached itself, the `astronaut` driver tells it as it happens, with
-the start and end of each milking and the refusals.
+the start and end of each milking and the refusals. When both are the same machine, T4C adds the end of
+a visit that the robot itself says nothing of: that of a heifer that only gets used to the robot.
+
+Next to the messages of both robots (31 December 2026, three hours, some 250 changes): T4C names a cow once
+the robot is done with her, 0 to 5 s after a refusal, and a few seconds before a milking's visit end. After a
+milking it does so again once or more, the last time as she walks out. Two heifers in the robot to get used to
+it were named 3 minutes after the robot identified them, and again 16 and 41 s after that.
 
 ## The herd
 

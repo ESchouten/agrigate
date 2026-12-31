@@ -114,6 +114,8 @@ Good to know:
 - `visitStarted` has the start as its `time` but comes about 10 seconds later: by then it is sure
   whose visit it is.
 - A cow walks through a gate, so there an `identified` comes with a `visitEnded` of the same `time`.
+- A heifer that only gets used to a robot (Astronaut) has a `visitEnded` without a `visitStarted`, and only when
+  the farm's T4C server is the same machine: the robot itself does not say that she is done.
 - When a source does not answer, what it said before stays, with `online` false; `/api/sources`
   tells what is wrong.
 - **Why something shows, or does not**, is in the log of its source, `/api/sources/<id>/log`: when it answered and

@@ -14,9 +14,12 @@ SERVER = {"driver": "t4c", "address": "10.4.1.1", "password": "key"}
 HERD = {"driver": "dairyplan"}
 
 
+def message(id, data):
+    return struct.pack("<IHHHH", 0xD156, id, 3, 1, len(data)) + data
+
+
 def cow(responder, number, name):
-    data = struct.pack("<II", responder, number) + name.encode("utf-16-le") + b"\0\0"
-    return struct.pack("<IHHHH", 0xD156, 0x116, 3, 1, len(data)) + data
+    return message(0x116, struct.pack("<II", responder, number) + name.encode("utf-16-le") + b"\0\0")
 
 
 def overview(*robots):
@@ -52,6 +55,52 @@ def test_a_robot_and_its_server_are_one_machine():
     farm.tasks(T0 + 60_000, 1)
     serve(farm, 0, T0 + 60_000, robots)
     assert farm.events()[3:] == [("identified", "astronaut", "77", T0 + 60_000)] and farm.machines()[0]["animal"]["number"] == "77"
+
+
+def test_the_server_ends_a_visit_that_the_robot_says_nothing_of():
+    """As on a real farm (31 December 2026): of a heifer that gets used to the robot it only says who she is.
+    The server tells every cow once she is done, some of them twice."""
+    farm = Bench(SERVER, ROBOT, same={"t4c.101": "astronaut"})
+    farm.opened(T0, 1)
+    when = iter(range(100))
+
+    def server(t, number):
+        farm.received(t, message(0x13B, b"\0"), 1)   # the robot is there
+        serve(farm, 0, t, {"overviews": overview((101, "Robot 1", number, f"2026-11-22T10:00:{next(when):02}"))})
+
+    def robot(t, data):
+        farm.received(t, data, 1)
+        farm.tasks(t, 1)
+
+    def new():
+        nonlocal known
+        known, before = farm.events(), known
+        return [(kind, number, (t - T0) // 1000) for kind, _, number, t in known[len(before):]]
+
+    known = []
+    server(T0, 9)
+    robot(T0 + 10_000, cow(1003055, 3055, "GLORIA 3"))
+    server(T0 + 15_000, 9)            # still about the one before her
+    server(T0 + 196_000, 3055)
+    server(T0 + 237_000, 3055)        # and once she has walked out
+    assert new() == [("identified", "3055", 10), ("visitEnded", "3055", 196)]
+    robot(T0 + 250_000, cow(1003055, 3055, "GLORIA 3"))   # she comes back at once
+    server(T0 + 255_000, 3055)        # may be about her visit before
+    assert new() == [("identified", "3055", 250)]
+    server(T0 + 430_000, 3055)
+    assert new() == [("visitEnded", "3055", 430)]
+    # a refusal and a milking the robot tells itself
+    robot(T0 + 500_000, cow(1000015, 15, "DINA 1"))
+    robot(T0 + 511_000, message(0x3F7, bytes(6) + struct.pack("<HI", 18, 1000015) + bytes(18)))
+    server(T0 + 513_000, 15)
+    server(T0 + 560_000, 15)
+    assert new() == [("identified", "15", 500), ("refused", "15", 511)]
+    robot(T0 + 600_000, cow(1000041, 41, "JANNA 2"))
+    robot(T0 + 600_000, message(0x002, bytes(38)))
+    server(T0 + 890_000, 41)          # a few seconds before the robot
+    robot(T0 + 896_000, message(0x402, bytes([1, 0, 0, 0])))
+    server(T0 + 930_000, 41)
+    assert new() == [("identified", "41", 600), ("visitStarted", "41", 600), ("visitEnded", "41", 896)]
 
 
 def test_a_machine_keeps_its_id():
