@@ -87,6 +87,19 @@ def test_robots_alarms_and_figures():
     assert (two["group"], two["alarms"], two["milking"]) == (None, [], {"kg": None, "count": None, "failed": None})
 
 
+def test_what_a_real_server_reports_newest_first():
+    from datetime import datetime
+    t4c = server()
+    t4c.routes["GET /t4capi/alarms/astronaut/102"] = answer([
+        {"DevId": "102", "IndicationId": code, "Type": what, "CreationDate": when} for code, what, when in (
+            ("13", "Attention", "30-12-26 18:51:58"), ("79", "Pulse Alarm", "31-12-26 08:26:27"), ("97", "Report", "30-12-26 07:50:37"),
+            ("307", "Alarm", "31-12-26 02:23:16"), ("4", "Attentie", "31-12-26 01:26:29"))])
+    alarms = machines(t4c)[1]["alarms"]
+    assert [(a["code"], a["severity"], a["text"]) for a in alarms] == [
+        ("79", "error", None), ("307", "error", None), ("4", "unknown", None), ("13", "warning", None), ("97", "info", None)]
+    assert datetime.fromisoformat(alarms[0]["time"].replace("Z", "+00:00")) == datetime(2026, 12, 31, 8, 26, 27).astimezone()
+
+
 def test_the_servers_times_are_the_farms_own():
     from datetime import datetime
     one = machines(server())[0]

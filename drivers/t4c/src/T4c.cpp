@@ -3,6 +3,8 @@
 #include "HttpSource.h"
 #include "Icar.h"
 
+#include <algorithm>
+
 namespace agrigate {
 namespace {
 
@@ -22,6 +24,21 @@ Production production(const std::string& p) {
   if (p == "Dry Off") return Production::Dry;
   if (p == "Young Stock") return Production::Young;
   return Production::Unknown;
+}
+
+// What it reports of a robot comes in one list: from a note for the farmer to a robot that stands still. The words of
+// the licence key; to a user the server says them in that user's language, and then it is not known.
+Severity severity(const std::string& type) {
+  if (type == "Report") return Severity::Info;
+  if (type == "Attention") return Severity::Warning;
+  if (type == "Alarm" || type == "Pulse Alarm") return Severity::Error;
+  return Severity::Unknown;
+}
+
+// When it reported something, which it writes its own way: "31-12-26 02:39:59".
+int64_t reportedAt(const std::string& s) {
+  const bool own = s.size() == 17 && s[2] == '-' && s[5] == '-';
+  return timeMs(own ? "20" + s.substr(6, 2) + "-" + s.substr(3, 2) + "-" + s.substr(0, 2) + s.substr(8) : s, true);
 }
 
 class T4c : public HttpSource {
@@ -78,8 +95,11 @@ class T4c : public HttpSource {
       for (size_t i = 0; i < found.machines.size(); i++) {
         const std::string id = found.machines[i].id;
         get("/t4capi/alarms/astronaut/" + id, [this, i](const Json& answer) {
+          auto& alarms = found.machines[i].alarms;
           for (const Json& a : answer["data"].items())
-            found.machines[i].alarms.push_back({timeMs(a["creationDate"].str(), true), Severity::Unknown, a["indicationId"].str(), a["description"].str()});
+            alarms.push_back({reportedAt(a["creationDate"].str()), severity(a["type"].str()), a["indicationId"].str(), a["description"].str()});
+          // the server has them by code
+          std::stable_sort(alarms.begin(), alarms.end(), [](const Alarm& a, const Alarm& b) { return a.time > b.time; });
         }, true);
         get("/t4capi/astronaut/" + id + "/detail", [this, i](const Json& answer) {
           const Json& detail = answer["data"];

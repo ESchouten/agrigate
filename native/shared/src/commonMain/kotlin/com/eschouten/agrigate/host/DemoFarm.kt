@@ -111,7 +111,7 @@ private class DemoFarm(private val settings: AppSettings, private val robots: Ma
 
   private fun events(): List<Event> = milking.flatMap { m ->
     listOfNotNull(
-      m.alarms.firstOrNull()?.let { Event(0, it.time, EventKind.Alarm, m.place(), state = m.state, alarm = it) },
+      m.alarms.firstOrNull { it.text != null }?.let { Event(0, it.time, EventKind.Alarm, m.place(), state = m.state, alarm = it) },
       m.animal?.let { Event(0, it.since, EventKind.Identified, m.place(), it) },
       m.visitSince?.let { Event(0, it, EventKind.VisitStarted, m.place(), m.animal) },
     )
@@ -259,7 +259,7 @@ private fun demoMilking(source: String, herd: List<Animal>): List<Machine> {
   )
   return listOf(
     robot("101", "Robot 1", MachineState.Working, herd[0], 4.minutes, Milking(1812.4, 158.0, 3.0)),
-    robot("102", "Robot 2", MachineState.Idle, herd[5], null, Milking(1764.0, 151.0, 2.0)),
+    robot("102", "Robot 2", MachineState.Idle, herd[5], null, Milking(1764.0, 151.0, 2.0), listOf(Alarm(ago(26.minutes), "info", "97"), Alarm(ago(50.minutes), "error", "307"))),
     robot("103", "Robot 3", MachineState.Alarm, herd[11], null, Milking(1290.6, 112.0, 9.0), listOf(Alarm(ago(26.minutes), "error", "4021", if (tr.code == "nl") "Melkfilter verstopt" else "Milk filter is blocked"))),
   )
 }
