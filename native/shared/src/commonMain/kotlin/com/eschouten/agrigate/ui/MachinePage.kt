@@ -2,6 +2,7 @@
 // machines or a herd with all of them.
 package com.eschouten.agrigate.ui
 
+import com.eschouten.agrigate.api.Alarm
 import com.eschouten.agrigate.api.Animal
 import com.eschouten.agrigate.api.Event
 import com.eschouten.agrigate.api.EventKind
@@ -81,9 +82,13 @@ internal fun glyph(kind: MachineKind) = when (kind) {
   else -> Glyph.Robot
 }
 
+/** The alarms that say something. T4C lists all since yesterday with only a code; that is kept for when a robot is in alarm. */
+private val Machine.told: List<Alarm>
+  get() = alarms.filter { it.text != null || state == MachineState.Alarm || state == MachineState.Emergency || state == MachineState.Assistance }
+
 private fun tone(m: Machine): Tone = when {
-  m.state == MachineState.Alarm || m.state == MachineState.Emergency || m.alarms.any { it.severity == "error" } -> Tone.Error
-  m.state == MachineState.Assistance || m.state == MachineState.Paused || m.alarms.isNotEmpty() -> Tone.Warn
+  m.state == MachineState.Alarm || m.state == MachineState.Emergency || m.told.any { it.severity == "error" } -> Tone.Error
+  m.state == MachineState.Assistance || m.state == MachineState.Paused || m.told.isNotEmpty() -> Tone.Warn
   m.state == MachineState.Working -> Tone.Ok
   else -> Tone.Neutral
 }
@@ -99,7 +104,7 @@ private fun line(m: Machine, now: Long): String {
     ).joinToString(" · ")
   }
   if (!m.online) return listOfNotNull(tr.state(MachineState.Offline, m.kind), read?.let { Fmt.ago(it, now) }).joinToString(" · ")
-  val alarm = m.alarms.firstOrNull()?.let { it.text ?: it.code }
+  val alarm = m.told.firstOrNull()?.let { it.text ?: it.code }
   val animal = m.animal?.let { if (m.visitSince != null || m.state == MachineState.Unknown) called(it) else null }
   val since = if (m.state == MachineState.Unknown) m.animal?.since else m.visitSince ?: m.stateSince
   return listOfNotNull(tr.state(m.state, m.kind).takeIf { m.state != MachineState.Unknown }, alarm ?: animal, moment(since)?.let { if (m.state == MachineState.Unknown) Fmt.ago(it, now) else Fmt.lasting(it, now) }).joinToString(" · ").ifEmpty { tr.kind(m.kind) }
@@ -123,7 +128,7 @@ internal fun Shell.machinePage(s: FarmState, u: Ui, m: Machine, now: Long, first
         Action(tr.dontFinishRoute, "choice-no", primary = false, enabled = !busy) { tell(ref, "answer/no") },
       )))
     }
-    for (a in m.alarms) add(Note(Glyph.Alarm, listOfNotNull(a.code, moment(a.time)?.let { Fmt.whenText(it, now) }).joinToString(" · "), if (a.severity == "info") Tone.Neutral else if (a.severity == "warning") Tone.Warn else Tone.Error, a.text ?: tr.state(MachineState.Alarm, m.kind)))
+    for (a in m.told) add(Note(Glyph.Alarm, listOfNotNull(a.code, moment(a.time)?.let { Fmt.whenText(it, now) }).joinToString(" · "), if (a.severity == "info") Tone.Neutral else if (a.severity == "warning") Tone.Warn else Tone.Error, a.text ?: tr.state(MachineState.Alarm, m.kind)))
     m.animal?.let { a ->
       val since = moment(m.visitSince ?: a.since)
       add(Rows(if (m.visitSince != null) tr.nowInside else tr.lastRead, listOf(animalRow(s, u, a, since?.let { if (m.visitSince != null) Fmt.lasting(it, now) else Fmt.clock(it, now) }.orEmpty())), cards = true))
@@ -137,7 +142,7 @@ internal fun Shell.machinePage(s: FarmState, u: Ui, m: Machine, now: Long, first
     )
     if (own.isNotEmpty()) add(Rows(tr.ofRobot, own, cards = true))
     if (first) widgetTip(s)?.let { add(it) }
-    val events = s.events.filter { it.machine.id == m.id && it.kind != EventKind.Unknown }.take(12)
+    val events = s.events.filter { it.machine.id == m.id && it.kind != EventKind.Unknown && (it.kind != EventKind.Alarm || it.alarm?.text != null) }.take(12)
     if (events.isNotEmpty()) add(Rows(tr.recently, events.map { eventRow(it, now) }, action = logOf(s, u, m)))
     if (m.milking != null || m.identifies) add(Rows(tr.about, listOfNotNull(
       Row("kind", tr.kindTitle, value = tr.kind(m.kind)), m.group?.let { Row("group", tr.group, value = it) },

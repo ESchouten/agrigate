@@ -178,7 +178,7 @@ with Farm([{"driver": "discovery", "password": "<the robot's PIN>", "name": "Bar
 |---|---|---|---|
 | `discovery` | the state (`assistance`: it asks something), schedule, next run, battery, routes, the log of its runs; commands | | |
 | `agrigate` | as the other one has them | as the other one has it | as the other one has them |
-| `t4c` | alarms and figures; `state` is `unknown` with the server's number in `stateRaw` | the last cow each robot dealt with, by number, as often as it is asked | everything; `workNumber` is empty (in the Netherlands it is usually the last four digits before the check digit of the life number) |
+| `t4c` | what each robot reported since yesterday (which may be over; often a code without a text) and figures; `state` is `unknown` with the server's number in `stateRaw` | the last cow each robot dealt with, by number, as often as it is asked | everything; `workNumber` is empty (in the Netherlands it is usually the last four digits before the check digit of the life number) |
 | `fullsense` | the state, the last alarm (which may be over) and the figures of the last 24 hours | as it happens, by number and name. A cow let go without being milked is a `visitEnded` without an animal: the server does not say which | no group, sires or expected calving; day counts counted by the driver |
 | `delpro` | the VMS robots: `working` while one milks; no alarms or figures | as it happens (asked every 5 seconds): number, name, responder and visits. A cow let go without being milked is a `visitEnded` without an animal | no life number; of inseminations and heats only the last; day counts counted by the driver |
 | `astronaut` | | as it happens: number, name, responder, visits and refusals | |

@@ -305,6 +305,14 @@ class ScreensTest {
     assertEquals(listOf("4", "20", "1"), home.header!!.facts.map { it.value })   // machines, animals, one alarm
     assertEquals("Milking · 104 Bertha 12 · 4 min", home.row("machine-server.101").subtitle)
     assertEquals(Tone.Error, home.row("machine-server.103").tone)
+    assertEquals(Tone.Neutral, home.row("machine-server.102").tone)   // only codes
+    assertEquals("Idle · 26 min", home.row("machine-server.102").subtitle)
+    home.row("machine-server.102").press()
+    assertEquals(emptyList(), page("machine").blocks.filterIsInstance<Note>())
+    shell.back()
+    home.row("machine-server.103").press()
+    assertEquals(listOf("Milk filter is blocked"), page("machine") { blocks.any { it is Note } }.blocks.filterIsInstance<Note>().map { it.title })
+    shell.back()
     home.row("machine-server.101").press()
     val robot = page("machine") { has("animal-104") }
     assertEquals(listOf("158", "1812 kg", "3"), robot.header!!.facts.map { it.value })

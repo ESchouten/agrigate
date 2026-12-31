@@ -27,7 +27,7 @@ as written). An error comes as HTTP 200 with `ServerEror.Code` other than 200: t
 | Call | For |
 |---|---|
 | `GET /t4capi/astronaut/overviews` | The robots: `Id`, `Name`, `BarnName` (group), `RobotStatus` (raw), `LastProcessTime` (last visit); `AniUserNumber`, the last cow's number, tells who is at the robot (below) |
-| `GET /t4capi/alarms/astronaut/{id}` | Its alarms: `creationDate`, `indicationId` (code), `description` (text) |
+| `GET /t4capi/alarms/astronaut/{id}` | What it reported since the start of yesterday, by code, also what is long over: `indicationId` (code), `type` (`Report`, `Attention`, `Alarm`, `Pulse Alarm`), `creationDate` (`31-12-26 02:39:59`, day first). A real server leaves out `description` (text) |
 | `GET /t4capi/astronaut/{id}/detail` | Its figures: the first of `AstronautKpis` (`TotalMilkProduced`, `NumberOfMilking`) and `FailedMilkingKpi.TotalFailedMilkingCount` |
 
 ## Which cow is at the robot
@@ -96,7 +96,8 @@ Still open:
 
 - what the numbers of `RobotStatus` mean: both robots, milking normally, gave `0`; every robot's
   state stays `unknown`, with the number in `raw`;
-- what an alarm's `type` says about its severity (now `unknown`);
+- what the codes of the alarms mean, as the server gives no text with them, in no language asked for
+  (2026-12-31); and their `type` for a user name, who gets it in his own language (now `unknown`);
 - over which time the figures run (they looked like the last 24 hours);
 - the login with a user name and password;
 - what a real server answers to a licence key it does not know (a `401` ends as "login rejected");
