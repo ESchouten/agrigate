@@ -28,7 +28,8 @@ Four messages are read:
 A cow identified at robot 1 without a milking and without a refusal walked through to robot 2 (a
 TCS passage). In a 45-minute recording of both robots every identification without a milking at
 robot 2 had its table-18 record with the same responder; at robot 1 so had the cows that stayed, not
-the ones that walked through.
+the ones that walked through. Of a heifer that only gets used to the robot it also says no more than who she
+is; next to the farm's T4C server her visit ends once that says so ([when](../t4c/API.md#which-cow-is-at-the-robot)).
 
 Any other message only counts as "the robot is there". The destination and sender in the header
 are mailboxes inside the robot (e.g. 17 is the robot's screen); the driver does not need them.

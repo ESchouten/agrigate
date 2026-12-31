@@ -29,10 +29,12 @@ struct Place {
   Sighting animal;
   int64_t since = 0;
   int64_t visitSince = 0;   // the place serves its animal since then (a robot: milks her); 0: it does not
+  bool afterwards = false;  // the source only tells an animal once the place is done with her
 
   // what the rules below remember
   Sighting visitor;           // the animal of that visit (or of the last one), for its end
   int64_t lastEnd = 0;        // the last visit end
+  int64_t lastRefusal = 0;    // when the animal here was refused last
   int64_t pendingStart = 0;   // a start not yet told: an identification may still come with it
   std::vector<std::pair<int64_t, Sighting>> recent;   // the last identifications here
 
@@ -72,6 +74,9 @@ class Places {
   void visitEnded(Place& p, int64_t now);
   /** [p] does not serve the animal with [responder] and lets her out. */
   void refused(Place& p, const std::string& responder, int64_t now);
+  /** Another source says that [p] is done with [a]. The end of her visit, when [p] itself told neither
+   *  that nor a refusal: a heifer that only gets used to a robot is identified, and nothing more. */
+  void doneWith(Place& p, const Sighting& a, int64_t now);
   /** Tells a start once its moment has passed (call it from the driver's tick). */
   void settle(int64_t now);
 

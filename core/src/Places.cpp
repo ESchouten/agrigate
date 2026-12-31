@@ -91,7 +91,17 @@ void Places::refused(Place& p, const std::string& responder, int64_t now) {
   const int64_t started = p.pendingStart ? p.pendingStart : p.visitSince;
   if (started && started >= id->first - kVisitorWithinMs) return;   // she is (or was just) being served
   if (p.lastEnd && p.lastEnd >= id->first) return;                // the record of a visit that just ended
+  if (same(p.animal, id->second)) p.lastRefusal = now;
   told.push_back({Event::Refused, now, p.id, id->second});
+}
+
+void Places::doneWith(Place& p, const Sighting& a, int64_t now) {
+  if (!p.occupied() || a.number.empty() || p.animal.number != a.number) return;
+  if (p.pendingStart || p.visitSince) return;       // she is served: the place tells the end of that itself
+  if (now - p.since <= kRefusedWithinMs) return;    // about her visit before this one, or a refusal may still come
+  if (p.lastEnd >= p.since || p.lastRefusal >= p.since) return;   // that she is out was told
+  p.lastEnd = now;
+  told.push_back({Event::VisitEnded, now, p.id, p.animal});
 }
 
 void Places::settle(int64_t now) {
