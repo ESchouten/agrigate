@@ -61,6 +61,7 @@ inline constexpr Text switchingSchedule{"Tijdpad omzetten", "Switching the sched
 inline constexpr Text pausingSchedule{"Tijdpad tijdelijk uitzetten", "Pausing the schedule"};
 inline constexpr Text resumingSchedule{"Tijdpad weer aanzetten", "Switching the schedule on"};
 inline constexpr Text readingRoutes{"Routes lezen", "Reading routes"};
+inline constexpr Text changingRoute{"Route aanpassen", "Changing a route"};
 inline constexpr Text openingRouteMenu{"Routemenu openen", "Opening the route menu"};
 inline constexpr Text finishing{"Afronden", "Finishing"};
 inline constexpr Text safetyYes{"Veiligheidsvraag: Ja", "Safety question: Yes"};

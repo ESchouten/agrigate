@@ -54,6 +54,7 @@ enum class Step {
   Stop,          // the route that ran was stopped
   Manual,        // it can be driven by hand
   Charger,       // it can be driven onto its charger
+  Change,        // a step of one of its own routes was changed
   Steps,         // the steps of its own routes were read: readPercent()
   Home,          // back on the home screen
   ScheduleOn,
@@ -103,7 +104,10 @@ class Robot {
    *  schedule is off meanwhile. */
   Result readSteps(std::vector<int> wanted, const std::vector<int>& known);
   std::function<void(ReadStep&&)> onRead = [](ReadStep&&) {};
-  /** How far that is, 0 to 100; -1: it does not. */
+  /** How far the step [nr] of one of its own routes goes: [to] or as near to it as the robot has, in meters. Only when it is
+   *  [from] now, as whoever asks for it saw it. The route is read after that, and given to onRead: it has to be so then. */
+  Result changeStep(int route, int nr, double from, double to);
+  /** How far it is with reading, 0 to 100; -1: it does not. */
   int readPercent() const { return readPercent_; }
   /** A safety stop: one tap on Start/Stop on the driving screen, as on the robot's own panel. It stops at
    *  once and may ask whether to finish the route. That is not answered here: yes drives on. */
@@ -128,7 +132,7 @@ class Robot {
   void driveHold(uint32_t ms);
   void holdEnd();
 
-  /** Whether a command can still be called off: not once Start was pressed. Before every command: clearCancel(). */
+  /** Whether a command can still be called off: not once Start was pressed, or a route is being changed. Before every command: clearCancel(). */
   bool cancellable() const { return !committed_; }
   void clearCancel() { cancel_ = committed_ = false; }
 
@@ -170,13 +174,21 @@ class Robot {
   Result again(const std::function<Result()>& action, int wasOn = -1);
   // DiscoveryRoutes.cpp
   bool inEditor() const;
+  bool inRoute() const;
   bool isFree();
   bool toRow(int nr);
   bool tapOnce(Key k, const Pred& until, uint32_t ms);
   Result toRouteList();
   bool nextRoute(bool down);
   Result listRoutes(std::vector<int>& all);
-  Result readRoute(int route, bool& there, const std::function<void(int)>& at);
+  Result lost(int route, const std::string& nl, const std::string& en);
+  Result openRoute(int route, bool& there);
+  std::optional<bool> nextStep();
+  bool openStep(RouteStep& step);
+  Result readRoute(int route, bool& there, const std::function<void(const ReadStep&)>& at);
+  Result toStep(int route, int nr, RouteStep& step);
+  bool setDistance(RouteStep& step, double to);
+  bool keepStep();
 
   Result fail(Result r, const char* nl, const char* en);
 
@@ -203,6 +215,7 @@ class Robot {
   bool manualWasOn_ = false;   // the schedule, before it was driven by hand
   int owed_ = -1;
   bool editing_ = false;       // in the menu Routes, where it was led from here
+  bool changing_ = false;      // a step of a route there may have been changed, and not be kept yet
   int readPercent_ = -1;
   uint32_t freeUntil_ = 0;     // isFree()
   std::set<std::string> passed_;   // names of steps that are not the last one of a route

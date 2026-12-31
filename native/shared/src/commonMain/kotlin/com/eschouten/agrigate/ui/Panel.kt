@@ -106,9 +106,9 @@ internal fun Shell.disconnectPanel() {
   panels { PanelState(it.ref, it.byHand) }
 }
 
-internal fun Shell.tellPanel(ref: String, what: String, quietly: Boolean = false) = scope.launch {
+internal fun Shell.tellPanel(ref: String, what: String, body: String = "", quietly: Boolean = false) = scope.launch {
   try {
-    app.using(app.state.value.connection(ref)) { it.command(id(ref), what) }
+    app.using(app.state.value.connection(ref)) { it.command(id(ref), what, body) }
   } catch (e: FarmError) {
     if (!quietly) say(e.message.orEmpty())
   }

@@ -57,6 +57,7 @@ class Asked {
 
 static std::string titleOf(const std::string& what) {
   if (what == "routes/steps/read") return tx::readingRoutes;
+  if (what == "routes/steps/change") return tx::changingRoute;
   if (starts(what, "routes/") && what != "routes/read") {
     const char letter = (char)toupper(what[7]);
     const std::string name = screens::routeName(robot::seen(), letter);
@@ -70,7 +71,7 @@ static const tx::Text& inWords(const std::string& step, const std::string& what)
   static const struct { const char* step; const tx::Text& text; } steps[] = {
       {"connect", tx::connecting}, {"logIn", tx::checkingPin}, {"read", tx::readingStatus}, {"scheduleOff", tx::pausingSchedule},
       {"scheduleOn", tx::resumingSchedule}, {"menu", tx::openingRouteMenu}, {"select", tx::choosingRoute}, {"start", tx::pressingStart},
-      {"answer", tx::answeringQuestion}, {"stop", tx::stopping}, {"manual", tx::safetyYes}, {"charger", tx::charger}, {"steps", tx::readingRoutes}};
+      {"answer", tx::answeringQuestion}, {"stop", tx::stopping}, {"manual", tx::safetyYes}, {"charger", tx::charger}, {"change", tx::changingRoute}, {"steps", tx::readingRoutes}};
   if (starts(what, "schedule/") && starts(step, "schedule")) return tx::switchingSchedule;
   for (const auto& s : steps)
     if (step == s.step) return s.text;

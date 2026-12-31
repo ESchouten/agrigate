@@ -303,7 +303,7 @@ class FakeRobot:
         if (self.slow or self.clock) and not self._live:
             self._live = True
             threading.Thread(target=self._live_values, daemon=True).start()
-        if not self.slow:
+        if not self.slow or not f:
             self._send(*f)
             return
         splash_end = 0.0

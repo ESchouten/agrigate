@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <deque>
 
@@ -35,6 +36,7 @@ constexpr int64_t kOwedForMs = 6 * 3600000;   // what the robot is owed after a 
 constexpr int64_t kSameMs = 2000;         // the time of the next run, by the second of the robot's clock
 constexpr int64_t kPassing = 16, kAtOnce = 3;   // steps of its own routes that a small device has room for, and gives in one answer
 constexpr int64_t kPassedMs = 20000;      // after the last one it needs that room again
+constexpr double kMostChange = 1;         // of how far a step goes, at once, in meters: more is a slip of the finger
 constexpr int64_t kRunsMs = 400 * kDayMs;   // its runs are kept for this long: a year, and the month to compare it with
 constexpr size_t kNameBytes = 40;         // of a route: four of them are kept in the little memory of the buttons (firmware/)
 
@@ -52,7 +54,7 @@ using Steps = std::vector<Step>;
 const Steps kConnecting = {Step::Connect, Step::LogIn, Step::Read};
 
 const char* name(Step s) {
-  static const char* const words[] = {"connect", "logIn", "read", "scheduleOff", "menu", "select", "start", "answer", "stop", "manual", "charger", "steps", "home", "scheduleOn"};
+  static const char* const words[] = {"connect", "logIn", "read", "scheduleOff", "menu", "select", "start", "answer", "stop", "manual", "charger", "change", "steps", "home", "scheduleOn"};
   return words[(int)s];
 }
 
@@ -123,7 +125,7 @@ class Discovery : public Source {
     m.id = s.id;
     m.name = s.name;
     m.kind = driver.machine;
-    m.can = {"refresh", "start", "stop", "schedule", "answer", "routes", "steps", "runs", "names", "panel", "manual"};
+    m.can = {"refresh", "start", "stop", "schedule", "answer", "routes", "steps", "change", "runs", "names", "panel", "manual"};
     Driving& d = m.driving.emplace();
     const Json& seen = memory["seen"];   // the last time, until it is read again
     if (!seen["schedule"].isNull()) d.schedule = seen["schedule"].isTrue();
@@ -328,6 +330,7 @@ class Discovery : public Source {
       return tasks_.push_back(std::move(t));
     }
     if (what == "steps/read") return readSteps(c);
+    if (what == "steps/change") return changeStep(c);
     const int number = what.empty() ? -1 : toupper((unsigned char)what[0]) - 'A';
     const std::string then = what.size() > 2 && what[1] == '/' ? what.substr(2) : "";
     const bool check = then == "check", button = then == "button";
@@ -371,7 +374,24 @@ class Discovery : public Source {
     t.plan = [this] { return toMenu() + Steps{Step::Steps} + backHome(); };
     tasks_.push_back(std::move(t));
   }
-  bool readsSteps() const { return !tasks_.empty() && tasks_.front().from && tasks_.front().from->what == "routes/steps/read"; }
+  /** How far one of them goes. The route is read after that. */
+  void changeStep(const std::shared_ptr<Command>& c) {
+    const auto whole = [&c](const char* key, int most) {
+      const double n = c->body[key].num(0);
+      return n >= 1 && n <= most && n == std::floor(n) ? (int)n : 0;
+    };
+    const int route = whole("route", 99), step = whole("step", 250);
+    const double from = c->body["from"].num(0), to = c->body["distance"].num(0);
+    if (!route || !step || from <= 0 || to <= 0 || from == to) return c->refuse(400, "badRequest", tr("Hier hoort een route, een stap, hoe ver die nu gaat en hoe ver hij moet gaan.", "This takes a route, a step, how far that goes now and how far it has to go."));
+    if (std::abs(to - from) > kMostChange + 0.0005) return c->refuse(400, "badRequest", tr("Een stap kan per keer hooguit 1 meter korter of langer.", "A step can be made at most 1 meter shorter or longer at once."));
+    Task t{c, [=](Robot& r, std::string& done) {
+      done = "changed";
+      return r.changeStep(route, step, from, to);
+    }};
+    t.plan = [this] { return toMenu() + Steps{Step::Change, Step::Steps} + backHome(); };
+    tasks_.push_back(std::move(t));
+  }
+  bool readsSteps() const { return !tasks_.empty() && tasks_.front().from && tasks_.front().from->what.rfind("routes/steps/", 0) == 0; }
 
   void take(ReadStep s) {
     if (!settings.device) {

@@ -216,6 +216,21 @@ final class ScenarioTests: XCTestCase {
     waitFor("home")
   }
 
+  func test_change_step() {
+    launch("setup=done")
+    tapInList("screen-map")
+    tap("map-read")
+    tap("confirm-ok")
+    waitFor("map-drawing")
+    tapInList("map-step-8")
+    type("field-dialog", "7.90", replace: true)
+    tap("dialog-save")
+    tap("confirm-ok")
+    waitFor("map-changed")
+    back()
+    waitFor("home")
+  }
+
   func test_drive_by_hand() {
     launch("setup=done")
     tapInList("screen-by-hand")

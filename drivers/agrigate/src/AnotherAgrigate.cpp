@@ -161,7 +161,7 @@ class AnotherAgrigate : public HttpSource {
 
   // ---- a robot's own routes, step by step: buttons on a wall have no room to keep them and pass them on once, so they are kept here
   void takeRoutes() {
-    const bool reads = device_ && !machines.empty() && machines.front().running && machines.front().running->what == "routes/steps/read";
+    const bool reads = device_ && !machines.empty() && machines.front().running && machines.front().running->what.rfind("routes/steps/", 0) == 0;
     if (reads && !takes_) {
       takes_ = true;
       passed_.clear();

@@ -323,7 +323,7 @@ fun FieldView(f: Field, modifier: Modifier = Modifier, done: (() -> Unit)? = nul
     visualTransformation = if (secret && !show) PasswordVisualTransformation() else VisualTransformation.None,
     keyboardOptions = KeyboardOptions(
       autoCorrectEnabled = if (f.kind == Field.Kind.Text) null else false,
-      keyboardType = when (f.kind) { Field.Kind.Pin -> KeyboardType.NumberPassword; Field.Kind.Password -> KeyboardType.Password; Field.Kind.Address -> KeyboardType.Uri; else -> KeyboardType.Text },
+      keyboardType = when (f.kind) { Field.Kind.Pin -> KeyboardType.NumberPassword; Field.Kind.Password -> KeyboardType.Password; Field.Kind.Address -> KeyboardType.Uri; Field.Kind.Number -> KeyboardType.Decimal; else -> KeyboardType.Text },
       imeAction = if (f.kind == Field.Kind.Search) ImeAction.Search else if (done != null) ImeAction.Done else ImeAction.Unspecified,
     ),
     keyboardActions = KeyboardActions(onDone = { done?.invoke() }),

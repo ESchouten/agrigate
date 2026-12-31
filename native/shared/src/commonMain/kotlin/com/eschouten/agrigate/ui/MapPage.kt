@@ -24,6 +24,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** [shown]: the route that was chosen. [looks]: how often the map was asked for. */
 internal data class MapState(
@@ -37,7 +39,11 @@ internal data class MapState(
 private const val SPEED = 0.2        // meters and
 private const val TURN = 20.0        // degrees in a second, when nobody knows how long a step takes
 private const val LONGEST_MS = 900_000L
-private const val STEPS_READ = "routes/steps/read"
+private const val STEPS = "routes/steps/"   // what is done with its routes, step by step:
+private const val STEPS_READ = "${STEPS}read"
+private const val STEP_CHANGE = "${STEPS}change"
+private const val MOST_CHANGE = 1.0  // of a step at once, in meters: the driver takes no more
+private const val TOLD_MS = 600_000L // so long it says that a step was changed
 
 private fun Shell.maps(change: (MapState) -> MapState) = ui.update { it.copy(map = it.map?.let(change)) }
 private fun Shell.following(u: Ui, ref: String) = u.panel?.takeIf { it.ref == ref && it.open != null }?.panel?.open == true
@@ -81,35 +87,46 @@ internal fun Shell.mapPage(s: FarmState, u: Ui, m: Machine, ref: String, now: Lo
   val barn = state.barn
   val live = following(u, ref)
   val connecting = u.panel?.open != null && !live
-  val reading = m.running?.takeIf { it.what == STEPS_READ }
+  val reading = m.running?.takeIf { it.what.startsWith(STEPS) }
   val way = barn?.run { way(state.shown) ?: ways.firstOrNull() }
   val at = state.at?.let { a -> barn?.way(a.route)?.stretches?.getOrNull(a.step - 1)?.let { it to a } }
   val read = Action(tr.readSteps, "map-read", primary = way == null, enabled = !s.busy(m) && !live && !connecting) {
-    ask(Confirm(Glyph.Map, tr.readStepsQ, tr.readStepsBody, tr.readSteps, tr.cancel) { tellPanel(ref, "$STEPS_READ?wait=0") })
+    ask(Confirm(Glyph.Map, tr.readStepsQ, tr.readStepsBody, tr.readSteps, tr.cancel) { have(ref, STEPS_READ) })
   }
   var top = 0   // where the map begins, with what there is to say about it
   return Page(
     "map", tr.map,
     buildList {
+      if (way != null) {
+        add(Rows(tr.ownRoutes, barn.ways.map { w ->
+          Row("own-${w.number}", tr.ownRoute(w.number), tr.ownRouteLine(w.stretches.size, round(w.length).toInt()), checked = w == way, testId = "map-route-${w.number}") { maps { it.copy(shown = w.number, looks = it.looks + 1) } }
+        }, action = read))
+        top = size
+      }
       if (reading != null) {
         add(Underway(tr.doing(reading.step) + (reading.progress?.let { " ${it.toInt()}%" } ?: "") + "...", ((reading.progress ?: 0.0) / 100).coerceIn(0.03, 1.0).toFloat(), emptyList()))
         if (reading.cancellable) add(Press(Action(tr.cancel, "map-cancel", primary = false) { scope.launch { app.cancel(ref) } }))
       }
-      m.lastCommand?.takeIf { reading == null && it.what == STEPS_READ && it.error != null && it.error != "cancelled" }?.let { add(Note(Glyph.Error, it.message.orEmpty(), Tone.Error, testId = "map-error")) }
+      m.lastCommand?.takeIf { reading == null && it.what.startsWith(STEPS) }?.let {
+        if (it.error != null && it.error != "cancelled") add(Note(Glyph.Error, it.message.orEmpty(), Tone.Error, testId = "map-error"))
+        else if (it.what == STEP_CHANGE && it.error == null && now - (moment(it.at) ?: 0) < TOLD_MS) add(Note(Glyph.Check, tr.stepChanged, Tone.Ok, testId = "map-changed"))
+      }
       if (way == null) {
         if (state.routes != null && reading == null) add(Empty(Glyph.Map, tr.noMap, tr.noMapHelp, "map-empty", read))
         return@buildList
       }
-      add(Rows(tr.ownRoutes, barn.ways.map { w ->
-        Row("own-${w.number}", tr.ownRoute(w.number), tr.ownRouteLine(w.stretches.size, round(w.length).toInt()), checked = w == way, testId = "map-route-${w.number}") { maps { it.copy(shown = w.number, looks = it.looks + 1) } }
-      }, action = read))
-      top = size
       u.panel?.takeIf { it.ref == ref }?.error?.let { add(Note(Glyph.BluetoothOff, it, Tone.Error)) }
       val here = if (!live) null else if (state.at == null) Spot(0.0, 0.0, 0.0).takeIf { m.driving?.route == null } else at?.takeIf { barn.way(it.second.route)!!.known || it.second.route == way.number }
         ?.let { (stretch, a) -> stretch.at(((now - a.since).toDouble() / a.lasts(stretch)).coerceIn(0.0, 1.0)) }
       if (live) add(Note(Glyph.Robot, state.says(at), if (state.at == null) Tone.Neutral else Tone.Ok, testId = "map-status"))
       add(Drawn(barn.drawing(way, here, state.at?.takeIf { it.route == way.number }?.step), tr.mapOf(way.number), "map-drawing"))
       add(Note(Glyph.Visibility, listOfNotNull(tr.mapInfo, when (way.lies) { Lies.Back -> tr.mapFromEnd; Lies.Unknown -> tr.mapNowhere; else -> null }).joinToString(" ")))
+      val changes = m.can("change")
+      add(Rows(tr.stepsOf(way.number), way.stretches.map { it.step }.mapIndexed { i, step ->
+        val far = step.distance?.takeIf { step.kind != "water" }
+        Row("step-${i + 1}", "${i + 1}. ${line(step, far = false).replaceFirstChar { it.uppercase() }}", far?.let(Fmt::meters).orEmpty(), enabled = !s.busy(m) && !live && !connecting, testId = "map-step-${i + 1}",
+          tap = far?.takeIf { changes }?.let { { askDistance(ref, way.number, i + 1, step, it) } })
+      }, footer = if (changes) tr.stepsHelp else ""))
     },
     buttons = if (way == null || reading != null || !m.can("panel")) emptyList() else listOf(
       if (live) Action(tr.stopFollowing, "map-unfollow") { disconnectPanel() }
@@ -122,6 +139,24 @@ internal fun Shell.mapPage(s: FarmState, u: Ui, m: Machine, ref: String, now: Lo
   )
 }
 
+/** Has the robot do that, and shows how it goes. */
+private fun Shell.have(ref: String, what: String, body: String = "") {
+  tellPanel(ref, "$what?wait=0", body)
+  maps { it.copy(looks = it.looks + 1) }
+}
+
+/** How far the robot has to drive in that step, instead of [now]. It is changed on the robot once that is confirmed. */
+private fun Shell.askDistance(ref: String, route: Int, nr: Int, step: RouteStep, now: Double) {
+  val shown = Fmt.meters(now)
+  ask(TextDialog(tr.stepNr(nr, line(step, far = false)), Field("dialog", "", shown.removeSuffix(" m"), Field.Kind.Number, "m", tr.stepNow(shown, step.untilBump)), tr.changeStep, tr.cancel) { typed ->
+    val to = typed.trim().replace(',', '.').toDoubleOrNull()?.let { round(it * 100) / 100 }
+    if (to == null || to <= 0 || abs(to - now) > MOST_CHANGE + 0.001) say(tr.stepLimits)
+    else if (abs(to - now) > 0.001) ask(Confirm(Glyph.Map, tr.changeStepQ(route, nr, Fmt.meters(to)), tr.changeStepBody(shown), tr.changeStep, tr.cancel) {
+      have(ref, STEP_CHANGE, buildJsonObject { put("route", route); put("step", nr); put("from", now); put("distance", to) }.toString())
+    })
+  })
+}
+
 /** In milliseconds. */
 private fun MapState.At.lasts(s: Stretch): Double =
   1000 * (takes?.takeIf { it > 0 } ?: max(1.5, s.length / SPEED + if (s.step.kind == "corner") abs(s.step.angle ?: 0.0) / TURN else 0.0))
@@ -132,9 +167,10 @@ private fun MapState.says(at: Pair<Stretch, MapState.At>?): String = when {
   else -> tr.mapStep(this.at.route, this.at.step, barn!!.way(this.at.route)!!.stretches.size, line(at.first.step))
 }
 
-private fun line(s: RouteStep): String {
+/** What the robot does in it; [far]: how far, too. */
+private fun line(s: RouteStep, far: Boolean = true): String {
   fun number(n: Double?, decimal: Boolean = true) = n?.takeIf { it != 0.0 }?.let { Fmt.number(abs(it), decimal) }.orEmpty()
-  return tr.step(s.kind, if (s.kind == "corner") (s.angle ?: 0.0) < 0 else s.side == "left", number(s.distance), number(s.angle, false), number(s.wall))
+  return tr.step(s.kind, if (s.kind == "corner") (s.angle ?: 0.0) < 0 else s.side == "left", if (far) number(s.distance) else "", number(s.angle, false), number(s.wall))
 }
 
 // ---- its drawing

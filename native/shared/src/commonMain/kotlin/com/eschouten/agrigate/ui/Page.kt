@@ -100,7 +100,7 @@ data class Empty(val glyph: Glyph, val title: String, val text: String, val test
 data class Field(
   val id: String, val label: String, val value: String, val kind: Kind = Kind.Text, val hint: String = "", val help: String = "", val changed: (String) -> Unit = {},
 ) : Block {
-  enum class Kind { Text, Address, Password, Pin, Search }
+  enum class Kind { Text, Number, Address, Password, Pin, Search }
   val testId: String get() = "field-$id"
 }
 

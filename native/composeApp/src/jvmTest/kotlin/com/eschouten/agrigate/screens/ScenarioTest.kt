@@ -231,6 +231,20 @@ class ScenarioTest {
     waitFor("home")
   }
 
+  @Test fun change_step() = scenario("setup=done") {
+    readMap()
+    tapInList("map-step-8")
+    waitFor("field-dialog")
+    onNodeWithTag("field-dialog").performTextReplacement("7.90")
+    tap("dialog-save")
+    tap("confirm-ok")
+    waitFor("map-changed")
+    scrollTo("map-step-8")
+    waitText("map-step-8", "7.90 m")
+    tap("back")
+    waitFor("home")
+  }
+
   private fun ComposeUiTest.readMap() {
     tapInList("screen-map")
     tap("map-read")

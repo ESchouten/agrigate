@@ -8,7 +8,8 @@ English.
 - **Manure robots**: start a route with one tap, switch the schedule, stop, drive by hand, the robot's
   own panel, a logbook, widgets on the home screen, Siri and Shortcuts.
 - **A map of the barn**: drawn from the robot's own routes, that the app reads once from its display, also through
-  [the buttons](buttons.md). It shows where the robot is while you follow it.
+  [the buttons](buttons.md). It shows where the robot is while you follow it. A tap on a step of a route changes how
+  far the robot drives there, by a few centimetres for instance, without teaching it the route again.
 - **A log of its runs**: how often a manure robot drove and how long, by day and by month, with a file of the month to
   share. For that something near the robot has to stay on: [the buttons](buttons.md), or
   [a computer](farm.md). A phone only sees the runs while the app is open.
