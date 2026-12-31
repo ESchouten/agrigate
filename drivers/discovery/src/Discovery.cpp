@@ -581,7 +581,7 @@ class Discovery : public Source {
       const Json p = passes ? passing(w.from->tag) : steps(w) ? read : shown;
       if (p["tag"].str() == w.from->tag && !due(w.until)) continue;
       if (passes) {
-        taken_ = std::max(taken_, (int64_t)p["tag"].num(0));
+        taken_ = std::max(taken_, (int64_t)std::atoll(p["tag"].str().c_str()));   // a tag is text: num() is 0 of it
         passedAt_ = now;
       }
       w.from->answered(200, p);

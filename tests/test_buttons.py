@@ -451,8 +451,9 @@ def test_the_routes_for_its_map():
     with on_wifi() as m:
         ready(m)
         until(lambda: api(m, "GET", "/api")[0] == 200)
+        m.barn.robot.pages.steps[4][:1] *= 17   # more steps than the buttons have room for
         through = {"driver": "agrigate", "address": f"127.0.0.1:{m.port}", "password": "4321"}
-        both = [(2, ["water", "alongWall", "corner", "straight", "corner", "charger"]), (4, ["followWall", "charger"])]
+        both = [(2, ["water", "alongWall", "corner", "straight", "corner", "charger"]), (4, ["followWall"] * 17 + ["charger"])]
         with Farm([{**through, "memory": {}}]) as app, Farm([{**through, "memory": {}}]) as another:
             def last():
                 (robot,) = app.machines()
